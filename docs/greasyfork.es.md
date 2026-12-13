@@ -1,0 +1,33 @@
+## X (Twitter) Enhancer — Descargar Medios, Bloqueador de Anuncios, UI Limpia y Filtros
+
+Una suite práctica todo en uno para X (Twitter) con panel de control extensible (abre **Mejoras** en la barra lateral izquierda o desde el menú de tu gestor de scripts). Detecta automáticamente y permite cambiar en vivo entre **Español, 简体中文, 繁體中文, English, 日本語 y 한국어**.
+
+### Funciones principales
+
+- **Mejoras de publicaciones**
+  - **Copiar enlace**: Botón en la derecha de la barra de acciones para copiar la URL limpia en un clic.
+  - **Descargar imágenes y videos**: Guarda fotos en calidad original, GIFs o videos en la máxima calidad disponible.
+  - **Bloqueo rápido de autor**: Botón en la esquina superior derecha para bloquear en un clic con opción de deshacer y ocultado inmediato en el timeline.
+  - **Medios en alta calidad**: Carga imágenes grandes en el feed, originales en vista previa/detalle y prioriza la máxima calidad de video.
+  - **Mostrar contenido sensible automáticamente** *(desactivado por defecto)*: Revela avisos de contenido sensible y respuestas ocultas si lo activas.
+- **Interfaz limpia**
+  - Oculta botones nativos de publicaciones (Explicar con Grok, Responder, Repostear, Me gusta, Vistas, Guardar, Compartir).
+  - Oculta elementos de la barra lateral izquierda, módulos de la barra derecha y los paneles flotantes de Grok y Mensajes.
+  - Oculta banners promocionales de verificación en perfiles y tendencias promocionadas en *Qué está pasando*; también permite ocultar el acceso *Mejoras* de la barra lateral.
+- **Perfil**
+  - **Expandir subpestañas de medios**: Muestra Videos, Fotos y En directo como pestañas principales del perfil y oculta automáticamente las vacías.
+  - **Restaurar pestaña Me gusta** *(desactivado por defecto)*: Recupera **Me gusta** junto a **Reposts** en tu propio perfil con reproducción automática de videos y liberación de memoria al salir de pantalla.
+- **Listas de seguidos y seguidores**
+  - **Desbloquear listas completas**: Elimina el corte artificial de paginación en listas de seguimiento.
+  - **Barra de filtro y búsqueda**: Añade el interruptor **Solo no seguidos**, búsqueda instantánea en **nombres, @usuarios y biografías** con coincidencias resaltadas, y carga automática de la lista completa.
+- **Bloqueo de anuncios y sincronización multicuenta** *(desactivado por defecto, opcional)*
+  - Bloquea en cola cuentas promocionadas que no sigues (nunca afecta a cuentas seguidas), con aviso discreto en el pie derecho y botón Deshacer.
+  - Comparte la lista de bloqueo entre cuentas del mismo navegador, verifica seguidos antes de sincronizar y admite importar/exportar en JSON.
+- **Reintento automático tras límite de frecuencia**
+  - Encola acciones limitadas (seguir/dejar de seguir, bloquear/desbloquear) aisladas por cuenta y las reintenta despacio tras el enfriamiento; reanuda la carga de listas tras errores 429.
+- **General**
+  - Selector de idioma en vivo, importar/exportar configuración JSON y restablecimiento con un clic.
+
+### Cómo empezar
+1. Instala el script y visita `https://x.com/` o `https://twitter.com/`.
+2. Haz clic en **Mejoras** en la barra lateral izquierda (o en el menú del gestor de scripts) para activar las funciones que prefieras.

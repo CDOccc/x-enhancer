@@ -1,0 +1,65 @@
+# X (Twitter) Enhancer Suite
+
+English | [简体中文](./README.zh-CN.md)
+
+A practical all-in-one userscript suite for **X (Twitter)** featuring an extensible in-page control panel, original-quality media downloads, ad blocking with multi-account sync, UI decluttering, profile media/likes enhancements, follow-list filtering & bio search, and account-isolated rate-limit auto-retry.
+
+Supports automatic language detection and live switching across **English, 简体中文, 繁體中文, 日本語, 한국어, and Español**.
+
+## Installation
+
+1. Install a userscript manager extension such as [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/).
+2. Install from Greasy Fork (recommended, with automatic updates):
+   - **[Install from Greasy Fork](https://greasyfork.org/scripts/610674-x-twitter-enhancer-suite)**
+3. Open `https://x.com/` and click **Enhancer** in the left navigation bar (or open it from your userscript manager menu) to customize any option.
+
+## Key Features
+
+- **Post Enhancements**
+  - **Copy Post Link**: One-click clean URL copy button on the right side of the action bar.
+  - **Download Photos & Videos**: Adds a download button to media posts to save original-resolution photos, GIFs, or highest-quality videos.
+  - **Quick-Block Author**: One-click block button in the top-right corner of posts with instant undo and optional immediate timeline hiding.
+  - **High-Quality Media**: Loads high-res images in timelines, original images in lightbox/detail views, and prefers highest video quality.
+  - **Auto-Show Sensitive Content** *(off by default)*: Optionally reveals sensitive media warnings and collapsed replies.
+- **Clean UI**
+  - Selectively hide native post buttons (Grok Explain, Reply, Repost, Like, Views, Bookmark, Share).
+  - Hide left navigation items, right sidebar modules, and floating Grok / Messages drawers.
+  - Hide profile verification upsell banners and filter promoted entries inside *What's happening*; optionally hide the left sidebar *Enhancer* entry.
+- **Profile Enhancements**
+  - **Flatten Media Sub-Tabs**: Promotes Videos, Photos, and Live into top-level profile tabs and automatically hides empty ones.
+  - **Restore Likes Tab** *(off by default)*: Restores the **Likes** tab next to **Reposts** on your own profile with native-fidelity action bar, inline browsing, video autoplay, and offscreen resource unloading.
+- **Following & Followers Lists**
+  - **Unlock Full Lists**: Removes pagination cutoffs on Following/Followers pages.
+  - **Filter & Search Bar**: Adds an **Unfollowed only** toggle, instant search across **names, @handles, and bios** with highlighted matches, and automatic full-list pagination.
+- **Ad Blocker & Multi-Account Sync** *(off by default, opt-in)*
+  - Queues unfollowed promoted accounts for automatic blocking (never touches followed accounts), with a subtle footer notice and one-click undo.
+  - Shares an ad blocklist across accounts in the same browser, verifies follow relationships to skip followed accounts before syncing, and supports JSON import/export.
+- **Account-Isolated Rate-Limit Auto-Retry**
+  - Automatically queues rate-limited follow/unfollow and block/unblock actions per account and retries gently after cooldown; auto-resumes follow-list loading after HTTP 429 cooldowns.
+- **General**
+  - Live 6-language selector, JSON config import/export, and one-click reset to defaults.
+
+## Screenshots
+
+| Post Enhancements | Control Panel — Posts |
+| :---: | :---: |
+| ![Post Enhancements](./screenshots/01-tweet-enhancements.png) | ![Control Panel — Posts](./screenshots/02-panel-tweets.png) |
+
+| Profile Media Tabs & Likes | Follow List Filter & Bio Search |
+| :---: | :---: |
+| ![Profile Media Tabs & Likes](./screenshots/03-profile-media-likes.png) | ![Follow List Filter & Bio Search](./screenshots/04-follow-filter-search.png) |
+
+| Ad Blocker & Multi-Account Sync |
+| :---: |
+| ![Ad Blocker & Multi-Account Sync](./screenshots/05-panel-ads-sync.png) |
+
+## Repository Structure
+
+- [`x-enhancer.user.js`](./x-enhancer.user.js) — Main userscript source
+- [`docs/`](./docs/) — Localized Greasy Fork descriptions (`en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`)
+- [`screenshots/`](./screenshots/) — Feature showcase screenshots
+- [`LICENSE`](./LICENSE) — MIT License
+
+## License
+
+[MIT](./LICENSE) © 2026 CDOccc

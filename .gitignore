@@ -9,3 +9,4 @@ desktop.ini
 # Intermediate local build/packaging files
 localized-descriptions.json
 localized-descriptions.md
+tools/screenshots/

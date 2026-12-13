@@ -19,7 +19,7 @@ Una suite práctica todo en uno para X (Twitter) con panel de control extensible
   - **Restaurar pestaña Me gusta** *(desactivado por defecto)*: Recupera **Me gusta** junto a **Reposts** en tu propio perfil con reproducción automática de videos y liberación de memoria al salir de pantalla.
 - **Listas de seguidos y seguidores**
   - **Desbloquear listas completas**: Elimina el corte artificial de paginación en listas de seguimiento.
-  - **Barra de filtro y búsqueda**: Añade el interruptor **Solo no seguidos**, búsqueda instantánea en **nombres, @usuarios y biografías** con coincidencias resaltadas, y carga automática de la lista completa.
+  - **Filtro y búsqueda en la cabecera**: Integrado directamente en la barra de título de las listas con cápsula **Solo no seguidos** (también en tu pestaña Seguidores), insignia unificada de conteo/coincidencias, búsqueda instantánea resaltada en **nombres, @usuarios y biografías**, y carga automática completa.
 - **Bloqueo de anuncios y sincronización multicuenta** *(desactivado por defecto, opcional)*
   - Bloquea en cola cuentas promocionadas que no sigues (nunca afecta a cuentas seguidas), con aviso discreto en el pie derecho y botón Deshacer.
   - Comparte la lista de bloqueo entre cuentas del mismo navegador, verifica seguidos antes de sincronizar y admite importar/exportar en JSON.

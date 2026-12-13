@@ -6,7 +6,7 @@
 // @name:ko            X (Twitter) 실용 확장 스위트
 // @name:es            X (Twitter) Suite de Mejoras
 // @namespace          https://greasyfork.org/users/1672847
-// @version            3.3.4
+// @version            3.3.5
 // @description        Practical X (Twitter) enhancement suite: HD media downloader, ad blocker & multi-account sync, clean UI, profile media/likes tabs, follow filter & bio search, and rate-limit auto-retry.
 // @description:zh-CN  X (Twitter) 实用增强套件：原图/视频下载、自动广告屏蔽与跨账号同步、界面净化、主页展开媒体与恢复喜欢、关注筛选与简介搜索、限频自动重试，内置多语言控制面板。
 // @description:zh-TW  X (Twitter) 實用增強套件：原圖/影片下載、自動廣告封鎖與跨帳號同步、介面淨化、個人檔案展開媒體與恢復喜歡、跟隨篩選與簡介搜尋、限流自動重試，內建多語言控制面板。
@@ -42,7 +42,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.3.4';
+  const SCRIPT_VERSION = '3.3.5';
   const pageWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
   const rawWin = pageWin && pageWin.wrappedJSObject ? pageWin.wrappedJSObject : pageWin;
   const hasExportFunction = typeof exportFunction === 'function';
@@ -1104,8 +1104,7 @@
       ensureControlPanelEntry();
     }
     if ((changedKey === 'enableFollowFilterBar' || changedKey === 'all') && !state.config.enableFollowFilterBar) {
-      const host = document.getElementById('xenh-follow-filter-host');
-      if (host && host.parentNode) host.parentNode.removeChild(host);
+      removeFollowFilterUI();
       state.followSearchQuery = '';
       state.followSearchStopRequested = true;
       clearFollowSearchOverlay();
@@ -1191,6 +1190,17 @@
       changedKey === 'all'
     ) {
       scheduleRateLimitTick();
+    }
+    if (
+      (changedKey === 'hideFollowing' ||
+        changedKey === 'enableFollowFilterBar' ||
+        changedKey === 'language' ||
+        changedKey === 'all') &&
+      typeof document !== 'undefined' &&
+      document.readyState !== 'loading' &&
+      parseFollowRoute()
+    ) {
+      applyFollowListFilter();
     }
     scheduleScan({ full: true });
     if (options && options.remote) {
@@ -2151,14 +2161,17 @@
     follow_only_unfollowed_aria: { 'zh-CN': '仅看未关注，忽略已关注', 'zh-TW': '僅看未跟隨，忽略已跟隨', en: 'Show unfollowed accounts only', ja: '未フォローのみ表示（フォロー済みを隠す）', ko: '미팔로우 계정만 보기', es: 'Mostrar solo cuentas no seguidas' },
     follow_ignore_followed_tip: { 'zh-CN': '忽略已关注', 'zh-TW': '忽略已跟隨', en: 'Hide followed', ja: 'フォロー済みを隠す', ko: '팔로우 중 숨기기', es: 'Ocultar seguidos' },
     follow_search_ph: { 'zh-CN': '搜索当前列表用户...', 'zh-TW': '搜尋目前清單使用者...', en: 'Search users in this list...', ja: 'この一覧のユーザーを検索...', ko: '이 목록의 사용자 검색...', es: 'Buscar en esta lista...' },
+    follow_search_ph_short: { 'zh-CN': '搜索当前列表...', 'zh-TW': '搜尋目前清單...', en: 'Search list...', ja: '一覧を検索...', ko: '목록 검색...', es: 'Buscar lista...' },
     follow_search_clear: { 'zh-CN': '清空搜索', 'zh-TW': '清空搜尋', en: 'Clear search', ja: '検索をクリア', ko: '검색 지우기', es: 'Limpiar búsqueda' },
-    follow_hide_new: { 'zh-CN': '收起新关注', 'zh-TW': '收合新跟隨', en: 'Hide newly followed', ja: '新規フォローを隠す', ko: '새 팔로우 숨기기', es: 'Ocultar recién seguidos' },
     follow_hide_new_n: { 'zh-CN': '收起新关注 ({n})', 'zh-TW': '收合新跟隨 ({n})', en: 'Hide new ({n})', ja: '新規を隠す ({n})', ko: '새 팔로우 숨기기 ({n})', es: 'Ocultar nuevos ({n})' },
+    follow_kept_new_note: { 'zh-CN': '已保留本页刚关注的 {n} 位用户', 'zh-TW': '已保留本頁剛跟隨的 {n} 位使用者', en: 'Keeping {n} newly followed user(s) visible', ja: 'このページでフォローした {n} 人を表示中', ko: '이 페이지에서 방금 팔로우한 {n}명 유지 중', es: 'Mostrando {n} usuario(s) recién seguido(s)' },
     follow_hide_new_tip: { 'zh-CN': '隐藏本页刚关注的用户', 'zh-TW': '隱藏本頁剛跟隨的使用者', en: 'Collapse accounts you just followed on this page', ja: 'このページでフォローしたユーザーを折りたたむ', ko: '이 페이지에서 방금 팔로우한 사용자 숨기기', es: 'Ocultar usuarios que acabas de seguir aquí' },
     follow_match_stat: { 'zh-CN': '匹配 {m} / {t}', 'zh-TW': '符合 {m} / {t}', en: '{m} / {t}', ja: '一致 {m} / {t}', ko: '일치 {m} / {t}', es: '{m} / {t}' },
     follow_unlocked: { 'zh-CN': '完整列表已解锁 ({n}人{end})', 'zh-TW': '完整清單已解鎖 ({n}人{end})', en: 'Full list unlocked ({n}{end})', ja: '全件解除済み ({n}人{end})', ko: '전체 목록 해제됨 ({n}명{end})', es: 'Lista completa ({n}{end})' },
+    follow_unlocked_short: { 'zh-CN': '已解锁 {n}', 'zh-TW': '已解鎖 {n}', en: 'Unlocked {n}', ja: '解除済 {n}', ko: '해제됨 {n}', es: 'Completo {n}' },
     follow_end_mark: { 'zh-CN': ' · 已到底', 'zh-TW': ' · 已到底', en: ' · End', ja: ' · 最後まで', ko: ' · 끝', es: ' · Fin' },
     follow_loaded_n: { 'zh-CN': '已加载 {n}人', 'zh-TW': '已載入 {n}人', en: 'Loaded {n}', ja: '{n}人読み込み済', ko: '{n}명 로드됨', es: '{n} cargados' },
+    follow_loaded_short: { 'zh-CN': '已加载 {n}', 'zh-TW': '已載入 {n}', en: 'Loaded {n}', ja: '取得 {n}', ko: '로드 {n}', es: 'Cargados {n}' },
     follow_all_hidden: { 'zh-CN': '当前列表已加载的 {n} 位用户均已关注（或为本人），关闭上方开关可查看全部。', 'zh-TW': '目前清單已載入的 {n} 位使用者均已跟隨（或為本人），關閉上方開關可查看全部。', en: 'All {n} loaded users are already followed (or yourself). Turn off the switch above to view all.', ja: '読み込み済みの {n} 人はすべてフォロー済み（または本人）です。上のスイッチをオフにすると全員表示されます。', ko: '로드된 {n}명이 모두 팔로우 중(또는 본인)입니다. 위 스위치를 끄면 전체를 볼 수 있습니다.', es: 'Los {n} usuarios cargados ya están seguidos (o eres tú). Desactiva el interruptor para ver todos.' },
     follow_loading_native: { 'zh-CN': '正在加载完整列表（原生续载 · 已索引 {loaded} 人）· 已匹配 {matched} 人', 'zh-TW': '正在載入完整清單（原生續載 · 已索引 {loaded} 人）· 已符合 {matched} 人', en: 'Loading full list (native · {loaded} indexed) · {matched} matched', ja: '全件読み込み中（ネイティブ · {loaded}人取得）· 一致 {matched}人', ko: '전체 목록 불러오는 중 (네이티브 · {loaded}명) · 일치 {matched}명', es: 'Cargando lista (nativo · {loaded}) · {matched} coincidencias' },
     follow_loading_api: { 'zh-CN': '正在加载完整列表（已索引 {loaded} 人）· 已匹配 {matched} 人', 'zh-TW': '正在載入完整清單（已索引 {loaded} 人）· 已符合 {matched} 人', en: 'Loading full list ({loaded} indexed) · {matched} matched', ja: '全件読み込み中（{loaded}人取得）· 一致 {matched}人', ko: '전체 목록 불러오는 중 ({loaded}명) · 일치 {matched}명', es: 'Cargando lista ({loaded}) · {matched} coincidencias' },
@@ -2330,8 +2343,7 @@
     });
     state.downloadedMediaEpoch++;
     // Rebuild follow filter bar & search overlay so placeholders/labels switch immediately
-    const filterHost = document.getElementById('xenh-follow-filter-host');
-    if (filterHost && filterHost.parentNode) filterHost.parentNode.removeChild(filterHost);
+    removeFollowFilterUI();
     state.lastFollowSearchRenderSig = '';
     if (typeof followSearchFastCache === 'object' && followSearchFastCache) {
       followSearchFastCache.sig = '';
@@ -2726,18 +2738,6 @@
       }
     } catch (_) {}
     return 'unknown';
-  }
-
-  function hasCursorParam(url) {
-    try {
-      const u = new URL(url, location.origin);
-      const varsRaw = u.searchParams.get('variables');
-      if (varsRaw) {
-        const vars = JSON.parse(varsRaw);
-        return Boolean(vars && vars.cursor);
-      }
-    } catch (_) {}
-    return false;
   }
 
   function getFollowRouteIndexKey(routeHandle, op) {
@@ -6216,7 +6216,8 @@
     }
   }
 
-  function invalidateThemePalette() {
+  function invalidateThemePalette(mutations) {
+    const prevMode = themePaletteCache ? themePaletteCache.mode : '';
     themePaletteCache = null;
     cachedRootFontSizeKey = '';
     try {
@@ -6244,6 +6245,27 @@
         }
         if (typeof schedulePagePass === 'function') {
           schedulePagePass({ chrome: true });
+        }
+      }
+      if (prevMode && Array.isArray(mutations)) {
+        let maybeThemeAttrChanged = false;
+        for (let i = 0; i < mutations.length; i++) {
+          const m = mutations[i];
+          if (m && (m.target === document.body || m.attributeName === 'style')) {
+            maybeThemeAttrChanged = true;
+            break;
+          }
+        }
+        if (
+          maybeThemeAttrChanged &&
+          typeof parseFollowRoute === 'function' &&
+          parseFollowRoute() &&
+          typeof scheduleFilterBarUpdate === 'function'
+        ) {
+          const nextTheme = getThemePalette();
+          if (nextTheme && nextTheme.mode !== prevMode) {
+            scheduleFilterBarUpdate();
+          }
         }
       }
     } catch (_) {}
@@ -6671,46 +6693,79 @@
 
       /* (Early UI hiding & virtualized collapse rules live in buildEarlyHideCss() above) */
 
-      /* Feature 2: Sticky Filter Bar under Follow Tabs */
+      /* Feature 2: Follow Filter & Search Bar (Header-Inline on Desktop, Tab-Below Fallback on Narrow) */
+      [data-xenh-follow-title-slot="1"] {
+        flex: 0 1 auto !important;
+        min-width: 72px !important;
+        max-width: 145px !important;
+        overflow: hidden !important;
+      }
+      [data-xenh-follow-title-slot="1"] > * {
+        max-width: 100%;
+        min-width: 0;
+      }
+      [data-xenh-follow-empty-spacer="1"] {
+        display: none !important;
+      }
       #xenh-follow-filter-host {
-        width: 100%;
         box-sizing: border-box;
+      }
+      #xenh-follow-filter-host.is-inline {
+        flex: 1 1 auto;
+        min-width: 0;
+        margin-left: 12px;
+        display: flex;
+        align-items: center;
+        align-self: center;
+      }
+      #xenh-follow-filter-host.is-inline.has-trailing-native {
+        margin-right: 8px;
+      }
+      #xenh-follow-filter-host.is-fallback {
+        width: 100%;
       }
       #xenh-follow-filter-bar {
         display: flex;
         align-items: center;
-        justify-content: space-between;
+        justify-content: flex-start;
         gap: 8px;
-        padding: 7px 14px;
+        width: 100%;
+        min-width: 0;
         font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         font-size: 13px;
         line-height: 1.3;
-        border-bottom: 1px solid var(--xenh-border-color, rgb(47, 51, 54));
         color: var(--xenh-text-color, rgb(231, 233, 234));
         box-sizing: border-box;
         user-select: none;
+      }
+      #xenh-follow-filter-host.is-inline #xenh-follow-filter-bar {
+        padding: 0;
+        border-bottom: 0;
+        flex-wrap: nowrap;
+      }
+      #xenh-follow-filter-host.is-fallback #xenh-follow-filter-bar {
+        padding: 8px 14px;
+        border-bottom: 1px solid var(--xenh-border-color, rgb(47, 51, 54));
         flex-wrap: wrap;
       }
       .xenh-filter-left {
         display: inline-flex;
         align-items: center;
-        gap: 8px;
         flex-shrink: 0;
       }
       #xenh-follow-search-wrap {
         position: relative;
         display: inline-flex;
         align-items: center;
-        flex: 1 1 135px;
-        min-width: 115px;
-        max-width: 225px;
-        height: 28px;
-        padding: 0 7px 0 9px;
+        flex: 1 1 120px;
+        min-width: 100px;
+        height: 32px;
+        padding: 0 8px 0 10px;
         border-radius: 9999px;
-        border: 1px solid var(--xenh-border-color, rgb(47, 51, 54));
+        border: 1px solid var(--xenh-ctrl-border-color, var(--xenh-border-color, rgb(47, 51, 54)));
         background: var(--xenh-surface-color, rgba(32, 35, 39, 0.72));
         box-sizing: border-box;
-        gap: 6px;
+        gap: 5px;
         transition: border-color 0.15s ease, background-color 0.15s ease;
       }
       #xenh-follow-search-wrap:focus-within {
@@ -6975,12 +7030,48 @@
         opacity: 0.5;
         cursor: default;
       }
-      .xenh-toggle-label {
+      .xenh-filter-chip {
         display: inline-flex;
         align-items: center;
-        gap: 8px;
-        cursor: pointer;
+        justify-content: center;
+        gap: 4px;
+        height: 30px;
+        padding: 0 10px;
+        border-radius: 9999px;
+        border: 1px solid var(--xenh-ctrl-border-color, var(--xenh-border-color, rgb(47, 51, 54)));
+        appearance: none;
+        -webkit-appearance: none;
+        background: transparent;
+        color: var(--xenh-muted-color, rgb(113, 118, 123));
+        font-family: inherit;
+        font-size: 12px;
         font-weight: 600;
+        line-height: 1;
+        cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      }
+      .xenh-filter-chip:hover {
+        background: var(--xenh-hover-color, rgba(231, 233, 234, 0.08));
+        color: var(--xenh-text-color, rgb(231, 233, 234));
+      }
+      .xenh-filter-chip.is-on {
+        border-color: rgba(29, 155, 240, 0.55);
+        background: rgba(29, 155, 240, 0.14);
+        color: rgb(29, 155, 240);
+      }
+      .xenh-filter-chip.is-on:hover {
+        background: rgba(29, 155, 240, 0.22);
+      }
+      .xenh-filter-chip-check {
+        display: none;
+        align-items: center;
+        flex-shrink: 0;
+        pointer-events: none;
+      }
+      .xenh-filter-chip.is-on .xenh-filter-chip-check {
+        display: inline-flex;
       }
       .xenh-switch {
         position: relative;
@@ -7012,10 +7103,10 @@
       .xenh-filter-right {
         display: inline-flex;
         align-items: center;
-        gap: 8px;
+        gap: 6px;
         font-size: 12px;
         color: var(--xenh-muted-color, rgb(113, 118, 123));
-        flex-wrap: wrap;
+        flex-shrink: 0;
       }
       .xenh-pill-btn {
         border: 1px solid var(--xenh-border-color, rgb(47, 51, 54));
@@ -7030,6 +7121,8 @@
         font-weight: 600;
         cursor: pointer;
         line-height: 1.5;
+        white-space: nowrap;
+        flex-shrink: 0;
         transition: background-color 0.15s ease;
       }
       .xenh-pill-btn:hover {
@@ -7038,12 +7131,37 @@
       .xenh-badge-unlocked {
         display: inline-flex;
         align-items: center;
-        padding: 1px 7px;
+        padding: 2px 7px;
         border-radius: 9999px;
         background: rgba(0, 186, 124, 0.14);
         color: rgb(0, 186, 124);
         font-weight: 600;
         font-size: 11px;
+        line-height: 1.4;
+        white-space: nowrap;
+        flex-shrink: 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .xenh-badge-unlocked.is-loaded {
+        background: rgba(113, 118, 123, 0.18);
+        color: var(--xenh-muted-color, rgb(113, 118, 123));
+      }
+      #xenh-follow-subbar-host {
+        width: 100%;
+        box-sizing: border-box;
+      }
+      #xenh-follow-new-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 14px;
+        font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        font-size: 12px;
+        color: var(--xenh-muted-color, rgb(113, 118, 123));
+        background: var(--xenh-hover-color, rgba(231, 233, 234, 0.05));
+        border-bottom: 1px solid var(--xenh-border-color, rgb(47, 51, 54));
+        box-sizing: border-box;
       }
       #xenh-all-hidden-banner {
         padding: 10px 16px;
@@ -11552,7 +11670,7 @@
     if (btn.getAttribute('aria-disabled') === 'true' || btn.disabled) return true;
     if (
       btn.closest(
-        '#xenh-panel-backdrop, #xenh-confirm-backdrop, #xenh-profile-likes-feed, #xenh-likes-img-lightbox, #xenh-follow-filter-host, [role="group"], [data-testid="User-Name"], [data-testid="tweetText"], [data-testid="cardPoll"]'
+        '#xenh-panel-backdrop, #xenh-confirm-backdrop, #xenh-profile-likes-feed, #xenh-likes-img-lightbox, #xenh-follow-filter-host, #xenh-follow-subbar-host, [role="group"], [data-testid="User-Name"], [data-testid="tweetText"], [data-testid="cardPoll"]'
       )
     ) {
       return true;
@@ -11853,7 +11971,7 @@
   function isHideFollowingDisabledForRoute(route) {
     if (!route) return false;
     if (route.sub === 'followers_you_follow') return true;
-    if (isOwnFollowRoute(route) && (route.sub === 'following' || route.sub === 'followers')) {
+    if (isOwnFollowRoute(route) && route.sub === 'following') {
       return true;
     }
     return false;
@@ -11993,12 +12111,8 @@
       return existing;
     }
 
-    const filterHost = document.getElementById('xenh-follow-filter-host');
-    const filterRect =
-      filterHost && typeof filterHost.getBoundingClientRect === 'function'
-        ? filterHost.getBoundingClientRect()
-        : null;
-    const minTop = filterRect && filterRect.bottom > 0 ? Math.max(80, Math.round(filterRect.bottom)) : 120;
+    const stickyBottom = getFollowStickyHeaderBottom(primary);
+    const minTop = stickyBottom > 0 ? Math.max(80, stickyBottom) : 120;
     const viewH = window.innerHeight || 800;
 
     const routeIndexKey = getFollowRouteIndexKey(route.handle, route.op);
@@ -12679,10 +12793,9 @@
       return;
     }
     const col = primary || getPrimaryColumn();
-    const host = document.getElementById('xenh-follow-filter-host');
     const colRect = col && typeof col.getBoundingClientRect === 'function' ? col.getBoundingClientRect() : null;
-    const hostRect = host && typeof host.getBoundingClientRect === 'function' ? host.getBoundingClientRect() : null;
-    const topPx = hostRect && hostRect.bottom > 0 ? Math.max(0, Math.round(hostRect.bottom)) : 104;
+    const stickyBottom = getFollowStickyHeaderBottom(col);
+    const topPx = stickyBottom > 0 ? Math.max(0, stickyBottom) : 106;
     const leftPx = colRect ? Math.max(0, Math.round(colRect.left)) : 0;
     const widthPx = colRect && colRect.width > 0 ? Math.round(colRect.width) : window.innerWidth || 600;
     resultsEl.classList.add('xenh-fsearch-pump-pinned');
@@ -13220,6 +13333,7 @@
       followSearchFastCache.sig === preSig &&
       followSearchFastCache.result
     ) {
+      applyFollowThemeVars(existingResultsEl, null);
       return followSearchFastCache.result;
     }
 
@@ -13301,8 +13415,7 @@
         nativeSection.parentNode.insertBefore(resultsEl, nativeSection);
       }
     } else {
-      const host = document.getElementById('xenh-follow-filter-host');
-      const stickyBox = host ? host.parentElement : null;
+      const { stickyHeaderBox: stickyBox } = getFollowStickyHeaderInfo(primary);
       if (stickyBox && stickyBox.parentNode) {
         if (resultsEl.parentNode !== stickyBox.parentNode || resultsEl.previousSibling !== stickyBox) {
           stickyBox.parentNode.insertBefore(resultsEl, stickyBox.nextSibling);
@@ -13348,17 +13461,7 @@
     }
     state.lastFollowSearchRenderSig = renderSig;
     syncFollowSearchPumpLayout(primary, resultsEl);
-
-    const theme = getThemePalette();
-    const hostEl = document.getElementById('xenh-follow-filter-host');
-    const borderColor =
-      (hostEl && hostEl.style.getPropertyValue('--xenh-border-color')) || theme.border;
-    resultsEl.style.setProperty('--xenh-border-color', borderColor);
-    resultsEl.style.setProperty('--xenh-text-color', theme.text);
-    resultsEl.style.setProperty('--xenh-muted-color', theme.muted);
-    resultsEl.style.setProperty('--xenh-surface-color', theme.surface);
-    resultsEl.style.setProperty('--xenh-bg-color', theme.bg);
-    resultsEl.style.setProperty('--xenh-hover-color', theme.hover);
+    applyFollowThemeVars(resultsEl, null);
 
     const frag = document.createDocumentFragment();
 
@@ -13610,11 +13713,7 @@
 
     if (!route) {
       followFilterWasActive = false;
-      const oldHost = document.getElementById('xenh-follow-filter-host');
-      if (oldHost && oldHost.parentNode) {
-        hideHoverTooltip();
-        oldHost.parentNode.removeChild(oldHost);
-      }
+      removeFollowFilterUI();
       if (state.followSearchQuery) {
         state.followSearchQuery = '';
       }
@@ -13647,8 +13746,7 @@
     if (state.config.enableFollowFilterBar) {
       ensureFollowFilterBar(primary, route);
     } else {
-      const oldHost = document.getElementById('xenh-follow-filter-host');
-      if (oldHost && oldHost.parentNode) oldHost.parentNode.removeChild(oldHost);
+      removeFollowFilterUI();
       clearFollowSearchOverlay(primary);
     }
 
@@ -13697,69 +13795,311 @@
     updateFollowFilterBarUI(route, { hiddenCount, visibleCount, keptNewlyFollowed }, searchResult);
   }
 
-  function ensureFollowFilterBar(primary, route) {
-    const existingHost = document.getElementById('xenh-follow-filter-host');
-    if (existingHost && primary.contains(existingHost)) return existingHost;
-    if (existingHost && existingHost.parentNode) existingHost.parentNode.removeChild(existingHost);
+  const FOLLOW_HEADER_INLINE_MIN_WIDTH = 520;
 
-    const tablist = primary.querySelector('[role="tablist"]');
+  function getFollowStickyHeaderInfo(primary) {
+    const col = primary || getPrimaryColumn();
+    if (!col) return { stickyHeaderBox: null, nav: null };
+    const tablist = col.querySelector('[role="tablist"]');
     const nav = tablist ? tablist.closest('nav') : null;
     const stickyHeaderBox = nav && nav.parentElement ? nav.parentElement.parentElement : null;
+    return { stickyHeaderBox, nav };
+  }
+
+  function getFollowStickyHeaderBottom(primary) {
+    const { stickyHeaderBox } = getFollowStickyHeaderInfo(primary);
+    if (stickyHeaderBox && typeof stickyHeaderBox.getBoundingClientRect === 'function') {
+      const rect = stickyHeaderBox.getBoundingClientRect();
+      if (rect && rect.bottom > 0) return Math.round(rect.bottom);
+    }
+    const host = document.getElementById('xenh-follow-filter-host');
+    if (host && typeof host.getBoundingClientRect === 'function') {
+      const rect = host.getBoundingClientRect();
+      if (rect && rect.bottom > 0) return Math.round(rect.bottom);
+    }
+    return 0;
+  }
+
+  function findFollowHeaderTitleRow(stickyHeaderBox, nav) {
+    if (!stickyHeaderBox) return null;
+    const backBtn = stickyHeaderBox.querySelector('[data-testid="app-bar-back"]');
+    if (!backBtn || (nav && nav.contains(backBtn))) return null;
+
+    let heading = null;
+    const headingCandidates = stickyHeaderBox.querySelectorAll('h2[role="heading"], [role="heading"]');
+    for (const el of headingCandidates) {
+      if (nav && nav.contains(el)) continue;
+      if (el.closest('#xenh-follow-filter-host, #xenh-follow-subbar-host')) continue;
+      heading = el;
+      break;
+    }
+    if (!heading) return null;
+
+    const backAncestors = new Set();
+    let cur = backBtn;
+    while (cur && cur !== stickyHeaderBox) {
+      backAncestors.add(cur);
+      cur = cur.parentElement;
+    }
+
+    let titleSlot = null;
+    let headerRow = null;
+    cur = heading;
+    while (cur && cur !== stickyHeaderBox) {
+      const parent = cur.parentElement;
+      if (parent && backAncestors.has(parent)) {
+        headerRow = parent;
+        titleSlot = cur;
+        break;
+      }
+      cur = parent;
+    }
+
+    if (
+      !headerRow ||
+      !titleSlot ||
+      headerRow === stickyHeaderBox ||
+      !stickyHeaderBox.contains(headerRow) ||
+      (nav && nav.contains(headerRow)) ||
+      titleSlot === backBtn ||
+      titleSlot.contains(backBtn)
+    ) {
+      return null;
+    }
+
+    let headerRowWidth = 0;
+    try {
+      const cs = getComputedStyle(headerRow);
+      if (cs.flexDirection !== 'row' && cs.flexDirection !== 'row-reverse') {
+        const bRect = backBtn.getBoundingClientRect();
+        const tRect = titleSlot.getBoundingClientRect();
+        if (!(bRect.width > 0 && tRect.width > 0 && Math.abs(bRect.top - tRect.top) < 36)) {
+          return null;
+        }
+      }
+      const hRect = headerRow.getBoundingClientRect();
+      headerRowWidth = hRect && hRect.width > 0 ? hRect.width : 0;
+    } catch (_) {}
+
+    const INTERACTIVE_SEL = 'button, a, [role="button"], input, svg';
+    const emptySpacers = [];
+    let trailingNative = null;
+    let sib = titleSlot.nextElementSibling;
+    while (sib) {
+      if (sib.id !== 'xenh-follow-filter-host') {
+        const hasInteractive = Boolean(
+          (typeof sib.matches === 'function' && sib.matches(INTERACTIVE_SEL)) ||
+            sib.querySelector(INTERACTIVE_SEL)
+        );
+        const hasText = Boolean((sib.textContent || '').trim());
+        if (!hasInteractive && !hasText) {
+          emptySpacers.push(sib);
+        } else if (!trailingNative) {
+          trailingNative = sib;
+        }
+      }
+      sib = sib.nextElementSibling;
+    }
+
+    const minRowWidth = trailingNative ? 500 : 440;
+    if (headerRowWidth > 0 && headerRowWidth < minRowWidth) {
+      return { tooNarrow: true };
+    }
+
+    return { headerRow, titleSlot, emptySpacers, trailingNative, tooNarrow: false };
+  }
+
+  function clearFollowHeaderInlineMarkers() {
+    document
+      .querySelectorAll('[data-xenh-follow-title-slot="1"], [data-xenh-follow-empty-spacer="1"]')
+      .forEach((el) => {
+        el.removeAttribute('data-xenh-follow-title-slot');
+        el.removeAttribute('data-xenh-follow-empty-spacer');
+      });
+  }
+
+  function removeFollowFilterUI() {
+    const oldHost = document.getElementById('xenh-follow-filter-host');
+    const oldSubbar = document.getElementById('xenh-follow-subbar-host');
+    if (oldHost || oldSubbar) hideHoverTooltip();
+    if (oldHost && oldHost.parentNode) {
+      oldHost._xenhSelfRemoved = true;
+      oldHost.parentNode.removeChild(oldHost);
+    }
+    if (oldSubbar && oldSubbar.parentNode) {
+      oldSubbar._xenhSelfRemoved = true;
+      oldSubbar.parentNode.removeChild(oldSubbar);
+    }
+    clearFollowHeaderInlineMarkers();
+  }
+
+  function applyFollowThemeVars(el, nav) {
+    if (!el) return;
+    const theme = getThemePalette();
+    const sig = `${theme.mode}|${theme.bg}|${theme.text}|${theme.border}|${nav ? 1 : 0}`;
+    if (el._xenhThemeSig === sig) return;
+    let borderColor = theme.border;
+    if (nav) {
+      borderColor = getComputedStyle(nav).borderBottomColor || theme.border;
+    } else {
+      const hostEl = document.getElementById('xenh-follow-filter-host');
+      borderColor =
+        (hostEl && hostEl.style.getPropertyValue('--xenh-border-color')) || theme.border;
+    }
+    const ctrlBorderColor = theme.mode === 'light' ? 'rgb(207, 217, 222)' : borderColor;
+    el.style.setProperty('--xenh-border-color', borderColor);
+    el.style.setProperty('--xenh-ctrl-border-color', ctrlBorderColor);
+    el.style.setProperty('--xenh-text-color', theme.text);
+    el.style.setProperty('--xenh-muted-color', theme.muted);
+    el.style.setProperty('--xenh-surface-color', theme.surface);
+    el.style.setProperty('--xenh-bg-color', theme.bg);
+    el.style.setProperty('--xenh-hover-color', theme.hover);
+    el._xenhThemeSig = sig;
+  }
+
+  function mountFollowFilterHost(host, primary, stickyHeaderBox, nav) {
+    // Fast-path: skip geometry & header queries when already mounted stably for this layoutEpoch
+    const isFastStable =
+      host._xenhMountEpoch === layoutEpoch &&
+      host._xenhStickyBox === stickyHeaderBox &&
+      !host._xenhInlineRetryPending &&
+      ((host.classList.contains('is-inline') &&
+        host.parentNode &&
+        host.parentNode !== stickyHeaderBox &&
+        stickyHeaderBox.contains(host.parentNode) &&
+        host._xenhTitleSlot &&
+        host._xenhTitleSlot.isConnected &&
+        host._xenhTitleSlot.parentNode === host.parentNode &&
+        host._xenhTitleSlot.getAttribute('data-xenh-follow-title-slot') === '1' &&
+        host.parentNode.childElementCount === host._xenhHeaderChildCount &&
+        (!Array.isArray(host._xenhEmptySpacers) ||
+          host._xenhEmptySpacers.every(
+            (sp) =>
+              sp.isConnected &&
+              sp.parentNode === host.parentNode &&
+              sp.getAttribute('data-xenh-follow-empty-spacer') === '1'
+          ))) ||
+        (host.classList.contains('is-fallback') &&
+          host.parentNode === stickyHeaderBox &&
+          (host.nextElementSibling === null ||
+            host.nextElementSibling.id === 'xenh-follow-subbar-host')));
+    if (isFastStable) {
+      return;
+    }
+
+    const colRect = typeof primary.getBoundingClientRect === 'function' ? primary.getBoundingClientRect() : null;
+    const primaryWidth = (colRect && colRect.width) || window.innerWidth || 600;
+    const inlineInfo =
+      primaryWidth >= FOLLOW_HEADER_INLINE_MIN_WIDTH
+        ? findFollowHeaderTitleRow(stickyHeaderBox, nav)
+        : null;
+    const wantInline = Boolean(inlineInfo && !inlineInfo.tooNarrow);
+
+    const searchInput = host.querySelector('#xenh-follow-search-input');
+    const wasFocused = Boolean(searchInput && document.activeElement === searchInput);
+    const selStart = wasFocused ? searchInput.selectionStart : null;
+    const selEnd = wasFocused ? searchInput.selectionEnd : null;
+
+    if (wantInline) {
+      const { headerRow, titleSlot, emptySpacers, trailingNative } = inlineInfo;
+      const insertBeforeNode = trailingNative || null;
+      const spacersMarked = emptySpacers.every(
+        (sp) => sp.getAttribute('data-xenh-follow-empty-spacer') === '1'
+      );
+      const alreadyMounted =
+        host.parentNode === headerRow &&
+        host.classList.contains('is-inline') &&
+        host.classList.contains('has-trailing-native') === Boolean(trailingNative) &&
+        host.nextElementSibling === insertBeforeNode &&
+        titleSlot.getAttribute('data-xenh-follow-title-slot') === '1' &&
+        spacersMarked;
+
+      if (!alreadyMounted) {
+        clearFollowHeaderInlineMarkers();
+        titleSlot.setAttribute('data-xenh-follow-title-slot', '1');
+        for (const sp of emptySpacers) {
+          sp.setAttribute('data-xenh-follow-empty-spacer', '1');
+        }
+        host.classList.add('is-inline');
+        host.classList.remove('is-fallback');
+        host.classList.toggle('has-trailing-native', Boolean(trailingNative));
+        if (insertBeforeNode) {
+          headerRow.insertBefore(host, insertBeforeNode);
+        } else {
+          headerRow.appendChild(host);
+        }
+      }
+      if (searchInput) searchInput.placeholder = t('follow_search_ph_short');
+      host._xenhMountEpoch = layoutEpoch;
+      host._xenhStickyBox = stickyHeaderBox;
+      host._xenhTitleSlot = titleSlot;
+      host._xenhEmptySpacers = emptySpacers;
+      host._xenhHeaderChildCount = headerRow.childElementCount;
+      host._xenhInlineRetryPending = false;
+    } else {
+      const subbar = document.getElementById('xenh-follow-subbar-host');
+      const insertBeforeNode = subbar && subbar.parentNode === stickyHeaderBox ? subbar : null;
+      const alreadyMounted =
+        host.parentNode === stickyHeaderBox &&
+        host.classList.contains('is-fallback') &&
+        host.nextElementSibling === insertBeforeNode;
+
+      if (!alreadyMounted) {
+        clearFollowHeaderInlineMarkers();
+        host.classList.remove('is-inline', 'has-trailing-native');
+        host.classList.add('is-fallback');
+        if (insertBeforeNode) {
+          stickyHeaderBox.insertBefore(host, insertBeforeNode);
+        } else {
+          stickyHeaderBox.appendChild(host);
+        }
+      }
+      if (searchInput) searchInput.placeholder = t('follow_search_ph');
+      host._xenhMountEpoch = layoutEpoch;
+      host._xenhStickyBox = stickyHeaderBox;
+      host._xenhTitleSlot = null;
+      host._xenhEmptySpacers = null;
+      host._xenhHeaderChildCount = 0;
+      // Only retry inline detection when wide enough and headerRow wasn't rendered yet (not when tooNarrow)
+      host._xenhInlineRetryPending = Boolean(
+        primaryWidth >= FOLLOW_HEADER_INLINE_MIN_WIDTH && !inlineInfo
+      );
+    }
+
+    if (wasFocused && searchInput && document.activeElement !== searchInput) {
+      try {
+        searchInput.focus();
+        if (selStart !== null && selEnd !== null) searchInput.setSelectionRange(selStart, selEnd);
+      } catch (_) {}
+    }
+  }
+
+  function ensureFollowFilterBar(primary, route) {
+    const { stickyHeaderBox, nav } = getFollowStickyHeaderInfo(primary);
     if (!stickyHeaderBox) return null;
 
-    const theme = getThemePalette();
-    const borderColor = nav ? getComputedStyle(nav).borderBottomColor : theme.border;
+    const existingHost = document.getElementById('xenh-follow-filter-host');
+    if (existingHost && primary.contains(existingHost)) {
+      applyFollowThemeVars(existingHost, nav);
+      mountFollowFilterHost(existingHost, primary, stickyHeaderBox, nav);
+      return existingHost;
+    }
+    if (existingHost && existingHost.parentNode) {
+      existingHost._xenhSelfRemoved = true;
+      existingHost.parentNode.removeChild(existingHost);
+    }
+
     const host = document.createElement('div');
     host.id = 'xenh-follow-filter-host';
-    host.style.setProperty('--xenh-border-color', borderColor);
-    host.style.setProperty('--xenh-text-color', theme.text);
-    host.style.setProperty('--xenh-muted-color', theme.muted);
-    host.style.setProperty('--xenh-surface-color', theme.surface);
-    host.style.setProperty('--xenh-bg-color', theme.bg);
-    host.style.setProperty('--xenh-hover-color', theme.hover);
+    applyFollowThemeVars(host, nav);
 
     const bar = document.createElement('div');
     bar.id = 'xenh-follow-filter-bar';
 
-    const left = document.createElement('div');
-    left.id = 'xenh-follow-filter-left';
-    left.className = 'xenh-filter-left';
     const hideDisabled = isHideFollowingDisabledForRoute(route);
     const effectiveHideFollowing = !hideDisabled && state.config.hideFollowing;
-    if (hideDisabled) left.style.display = 'none';
 
-    const label = document.createElement('label');
-    label.className = 'xenh-toggle-label';
-    label.setAttribute('role', 'switch');
-    label.setAttribute('aria-checked', String(effectiveHideFollowing));
-    label.setAttribute('aria-label', t('follow_only_unfollowed_aria'));
-    label.setAttribute('data-xenh-tip', t('follow_ignore_followed_tip'));
-    label.tabIndex = 0;
-
-    const sw = document.createElement('span');
-    sw.className = effectiveHideFollowing ? 'xenh-switch is-on' : 'xenh-switch';
-    sw.id = 'xenh-hide-switch';
-
-    const titleSpan = document.createElement('span');
-    titleSpan.textContent = t('follow_only_unfollowed');
-
-    label.appendChild(sw);
-    label.appendChild(titleSpan);
-
-    const toggleHandler = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (isHideFollowingDisabledForRoute(parseFollowRoute())) return;
-      updateConfigKey('hideFollowing', !state.config.hideFollowing);
-    };
-    label.addEventListener('click', toggleHandler);
-    label.addEventListener('keydown', (e) => {
-      if (e.key === ' ' || e.key === 'Enter') toggleHandler(e);
-    });
-
-    left.appendChild(label);
-
-    // Inline Search Box (between left switch and right stats/badge)
+    // Adaptive Search Box (anchored left, expands smoothly when toggle is hidden)
     const searchWrap = document.createElement('div');
     searchWrap.id = 'xenh-follow-search-wrap';
 
@@ -13770,7 +14110,7 @@
     const searchInput = document.createElement('input');
     searchInput.type = 'text';
     searchInput.id = 'xenh-follow-search-input';
-    searchInput.placeholder = t('follow_search_ph');
+    searchInput.placeholder = t('follow_search_ph_short');
     searchInput.setAttribute('aria-label', t('follow_search_input_aria'));
     searchInput.setAttribute('autocomplete', 'off');
     searchInput.setAttribute('spellcheck', 'false');
@@ -13847,46 +14187,66 @@
       searchInput.focus();
     });
 
+    searchWrap.addEventListener('click', (e) => {
+      if (e.target === clearSearchBtn || clearSearchBtn.contains(e.target)) return;
+      if (document.activeElement !== searchInput) searchInput.focus();
+    });
+
     searchWrap.appendChild(searchIcon);
     searchWrap.appendChild(searchInput);
     searchWrap.appendChild(clearSearchBtn);
 
+    // Right cluster: optional minimal pill chip + compact count badge
     const right = document.createElement('div');
+    right.id = 'xenh-follow-filter-right';
     right.className = 'xenh-filter-right';
+    if (hideDisabled) right.style.display = 'none';
 
-    const statSpan = document.createElement('span');
-    statSpan.id = 'xenh-filter-stats';
-    statSpan.style.display = 'none';
+    const left = document.createElement('div');
+    left.id = 'xenh-follow-filter-left';
+    left.className = 'xenh-filter-left';
+    if (hideDisabled) left.style.display = 'none';
 
-    const clearNewBtn = document.createElement('button');
-    clearNewBtn.type = 'button';
-    clearNewBtn.id = 'xenh-clear-new-btn';
-    clearNewBtn.className = 'xenh-pill-btn';
-    clearNewBtn.setAttribute('data-xenh-tip', t('follow_hide_new_tip'));
-    clearNewBtn.style.display = 'none';
-    clearNewBtn.textContent = t('follow_hide_new');
-    clearNewBtn.addEventListener('click', (e) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.id = 'xenh-hide-chip';
+    chip.className = effectiveHideFollowing ? 'xenh-filter-chip is-on' : 'xenh-filter-chip';
+    chip.setAttribute('role', 'switch');
+    chip.setAttribute('aria-checked', String(effectiveHideFollowing));
+    chip.setAttribute('aria-label', t('follow_only_unfollowed_aria'));
+    chip.setAttribute('data-xenh-tip', t('follow_ignore_followed_tip'));
+
+    const checkIcon = document.createElement('span');
+    checkIcon.className = 'xenh-filter-chip-check';
+    checkIcon.appendChild(createSvgIcon(ICONS.check, '12px'));
+
+    const titleSpan = document.createElement('span');
+    titleSpan.textContent = t('follow_only_unfollowed');
+
+    chip.appendChild(checkIcon);
+    chip.appendChild(titleSpan);
+
+    chip.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      state.newlyFollowedIds.clear();
-      state.lastFollowSearchRenderSig = '';
-      applyFollowListFilter();
+      if (isHideFollowingDisabledForRoute(parseFollowRoute())) return;
+      updateConfigKey('hideFollowing', !state.config.hideFollowing);
     });
+
+    left.appendChild(chip);
 
     const unlockedBadge = document.createElement('span');
     unlockedBadge.id = 'xenh-unlocked-badge';
     unlockedBadge.className = 'xenh-badge-unlocked';
     unlockedBadge.style.display = 'none';
 
-    right.appendChild(statSpan);
-    right.appendChild(clearNewBtn);
+    right.appendChild(left);
     right.appendChild(unlockedBadge);
 
-    bar.appendChild(left);
     bar.appendChild(searchWrap);
     bar.appendChild(right);
     host.appendChild(bar);
-    stickyHeaderBox.appendChild(host);
+    mountFollowFilterHost(host, primary, stickyHeaderBox, nav);
     return host;
   }
 
@@ -13901,9 +14261,11 @@
   }
 
   function updateFollowFilterBarUI(route, counts, searchResult) {
+    const host = document.getElementById('xenh-follow-filter-host');
     const bar = document.getElementById('xenh-follow-filter-bar');
-    if (!bar) return;
+    if (!host || !bar) return;
 
+    const isInline = host.classList.contains('is-inline');
     const hideDisabled = isHideFollowingDisabledForRoute(route);
     const effectiveHideFollowing = !hideDisabled && state.config.hideFollowing;
 
@@ -13912,12 +14274,11 @@
       filterLeft.style.display = hideDisabled ? 'none' : '';
     }
 
-    const sw = document.getElementById('xenh-hide-switch');
-    if (sw) {
-      sw.className = effectiveHideFollowing ? 'xenh-switch is-on' : 'xenh-switch';
-      if (sw.parentElement) {
-        sw.parentElement.setAttribute('aria-checked', String(effectiveHideFollowing));
-      }
+    const chip = document.getElementById('xenh-hide-chip');
+    if (chip) {
+      chip.className = effectiveHideFollowing ? 'xenh-filter-chip is-on' : 'xenh-filter-chip';
+      chip.setAttribute('aria-checked', String(effectiveHideFollowing));
+      if (hideDisabled && tooltipAnchor === chip) hideHoverTooltip();
     }
 
     const searchInput = document.getElementById('xenh-follow-search-input');
@@ -13931,51 +14292,74 @@
     }
 
     const isSearching = Boolean(searchResult && searchResult.active);
-    const statSpan = document.getElementById('xenh-filter-stats');
-    if (statSpan) {
+    const unlockedBadge = document.getElementById('xenh-unlocked-badge');
+    const apiStat = findLatestApiStatForRoute(route);
+    const showUnlocked = Boolean(apiStat && apiStat.unlocked);
+    const showLoaded = Boolean(!showUnlocked && apiStat && apiStat.rawUsers > 0);
+    const showBadge = isSearching || showUnlocked || showLoaded;
+    if (unlockedBadge) {
       if (isSearching) {
-        statSpan.style.display = '';
-        statSpan.textContent = t('follow_match_stat', {
+        const matchRatio = `${searchResult.matchedCount}/${searchResult.loadedTotal}`;
+        const matchTip = t('follow_match_stat', {
           m: searchResult.matchedCount,
           t: searchResult.loadedTotal,
         });
-        statSpan.removeAttribute('data-xenh-tip');
-      } else {
-        statSpan.style.display = 'none';
-        statSpan.textContent = '';
-        statSpan.removeAttribute('data-xenh-tip');
-      }
-    }
-
-    const clearNewBtn = document.getElementById('xenh-clear-new-btn');
-    if (clearNewBtn) {
-      const keptCount = isSearching ? state.newlyFollowedIds.size : counts.keptNewlyFollowed;
-      if (effectiveHideFollowing && keptCount > 0) {
-        clearNewBtn.style.display = '';
-        clearNewBtn.textContent = t('follow_hide_new_n', { n: keptCount });
-      } else {
-        clearNewBtn.style.display = 'none';
-      }
-    }
-
-    const unlockedBadge = document.getElementById('xenh-unlocked-badge');
-    const apiStat = findLatestApiStatForRoute(route);
-    if (unlockedBadge) {
-      if (apiStat && apiStat.unlocked) {
         unlockedBadge.style.display = '';
+        if (showUnlocked) {
+          unlockedBadge.classList.remove('is-loaded');
+          const endMark = apiStat.reachedEnd ? t('follow_end_mark') : '';
+          unlockedBadge.textContent = `✓ ${matchRatio}`;
+          unlockedBadge.setAttribute(
+            'data-xenh-tip',
+            `${matchTip} · ${t('follow_unlocked', { n: apiStat.rawUsers, end: endMark })}`
+          );
+        } else {
+          unlockedBadge.classList.add('is-loaded');
+          unlockedBadge.textContent = matchRatio;
+          unlockedBadge.setAttribute('data-xenh-tip', matchTip);
+        }
+      } else if (showUnlocked) {
+        unlockedBadge.style.display = '';
+        unlockedBadge.classList.remove('is-loaded');
         const endMark = apiStat.reachedEnd ? t('follow_end_mark') : '';
-        unlockedBadge.textContent = t('follow_unlocked', { n: apiStat.rawUsers, end: endMark });
-      } else if (apiStat && apiStat.rawUsers > 0) {
+        unlockedBadge.textContent = isInline
+          ? `✓ ${apiStat.rawUsers}`
+          : t('follow_unlocked_short', { n: apiStat.rawUsers });
+        unlockedBadge.setAttribute(
+          'data-xenh-tip',
+          t('follow_unlocked', { n: apiStat.rawUsers, end: endMark })
+        );
+      } else if (showLoaded) {
         unlockedBadge.style.display = '';
-        unlockedBadge.textContent = t('follow_loaded_n', { n: apiStat.rawUsers });
+        unlockedBadge.classList.add('is-loaded');
+        unlockedBadge.textContent = isInline
+          ? String(apiStat.rawUsers)
+          : t('follow_loaded_short', { n: apiStat.rawUsers });
+        unlockedBadge.setAttribute('data-xenh-tip', t('follow_loaded_n', { n: apiStat.rawUsers }));
       } else {
         unlockedBadge.style.display = 'none';
+        unlockedBadge.classList.remove('is-loaded');
+        unlockedBadge.removeAttribute('data-xenh-tip');
+        if (tooltipAnchor === unlockedBadge) hideHoverTooltip();
       }
+      if (showBadge && tooltipVisible && tooltipAnchor === unlockedBadge) {
+        const nextTip = unlockedBadge.getAttribute('data-xenh-tip') || '';
+        const tipEl = document.getElementById('xenh-tooltip');
+        if (nextTip && (!tipEl || tipEl.textContent !== nextTip)) {
+          positionHoverTooltip(unlockedBadge, nextTip);
+        }
+      }
+    }
+
+    const filterRight = document.getElementById('xenh-follow-filter-right');
+    if (filterRight) {
+      filterRight.style.display = !hideDisabled || showBadge ? '' : 'none';
     }
 
     const primary = getPrimaryColumn();
-    const host = document.getElementById('xenh-follow-filter-host');
-    let banner = document.getElementById('xenh-all-hidden-banner');
+    const { stickyHeaderBox, nav } = getFollowStickyHeaderInfo(primary);
+    const keptCount = isSearching ? state.newlyFollowedIds.size : counts.keptNewlyFollowed;
+    const showNewBanner = Boolean(effectiveHideFollowing && keptCount > 0);
     const allHiddenDone =
       !isSearching &&
       effectiveHideFollowing &&
@@ -13983,15 +14367,72 @@
       counts.visibleCount === 0 &&
       (!primary || !primary.querySelector('[role="progressbar"]'));
 
-    if (allHiddenDone && host) {
-      if (!banner) {
-        banner = document.createElement('div');
-        banner.id = 'xenh-all-hidden-banner';
-        host.appendChild(banner);
+    let subbarHost = document.getElementById('xenh-follow-subbar-host');
+    if ((showNewBanner || allHiddenDone) && stickyHeaderBox) {
+      if (!subbarHost) {
+        subbarHost = document.createElement('div');
+        subbarHost.id = 'xenh-follow-subbar-host';
       }
-      banner.textContent = t('follow_all_hidden', { n: counts.hiddenCount });
-    } else if (banner && banner.parentNode) {
-      banner.parentNode.removeChild(banner);
+      applyFollowThemeVars(subbarHost, nav);
+      if (subbarHost.parentNode !== stickyHeaderBox) {
+        stickyHeaderBox.appendChild(subbarHost);
+      }
+
+      let newBanner = document.getElementById('xenh-follow-new-banner');
+      if (showNewBanner) {
+        if (!newBanner) {
+          newBanner = document.createElement('div');
+          newBanner.id = 'xenh-follow-new-banner';
+
+          const noteSpan = document.createElement('span');
+          noteSpan.id = 'xenh-follow-new-note';
+
+          const clearNewBtn = document.createElement('button');
+          clearNewBtn.type = 'button';
+          clearNewBtn.id = 'xenh-clear-new-btn';
+          clearNewBtn.className = 'xenh-pill-btn';
+          clearNewBtn.setAttribute('data-xenh-tip', t('follow_hide_new_tip'));
+          clearNewBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            hideHoverTooltip();
+            state.newlyFollowedIds.clear();
+            state.lastFollowSearchRenderSig = '';
+            applyFollowListFilter();
+          });
+
+          newBanner.appendChild(noteSpan);
+          newBanner.appendChild(clearNewBtn);
+          subbarHost.insertBefore(newBanner, subbarHost.firstChild);
+        }
+        const noteSpan = document.getElementById('xenh-follow-new-note');
+        const clearNewBtn = document.getElementById('xenh-clear-new-btn');
+        if (noteSpan) noteSpan.textContent = t('follow_kept_new_note', { n: keptCount });
+        if (clearNewBtn) clearNewBtn.textContent = t('follow_hide_new_n', { n: keptCount });
+      } else if (newBanner && newBanner.parentNode) {
+        newBanner.parentNode.removeChild(newBanner);
+      }
+
+      let allHiddenBanner = document.getElementById('xenh-all-hidden-banner');
+      if (allHiddenDone) {
+        if (!allHiddenBanner) {
+          allHiddenBanner = document.createElement('div');
+          allHiddenBanner.id = 'xenh-all-hidden-banner';
+          subbarHost.appendChild(allHiddenBanner);
+        }
+        allHiddenBanner.textContent = t('follow_all_hidden', { n: counts.hiddenCount });
+      } else if (allHiddenBanner && allHiddenBanner.parentNode) {
+        allHiddenBanner.parentNode.removeChild(allHiddenBanner);
+      }
+    } else if (subbarHost && subbarHost.parentNode) {
+      subbarHost._xenhSelfRemoved = true;
+      subbarHost.parentNode.removeChild(subbarHost);
+    }
+
+    // Keep pinned search overlay aligned with final stickyHeaderBox height (after subbar/mode updates)
+    if (state.followSearchPumpKey) {
+      const resEl = document.getElementById('xenh-follow-search-results');
+      if (resEl) syncFollowSearchPumpLayout(primary, resEl);
     }
   }
 
@@ -24229,6 +24670,7 @@
     '#xenh-sidebar-ad-notice',
     '#xenh-follow-search-results',
     '#xenh-follow-filter-host',
+    '#xenh-follow-subbar-host',
   ].join(', ');
   const PAGE_PASS_INTERVAL_MS = 250;
   const FULL_PASS_INTERVAL_MS = 2000;
@@ -24521,6 +24963,7 @@
             let removedLightboxBtn = false;
             let removedNavEntry = false;
             let removedDrawerEntry = false;
+            let removedFollowBar = false;
             for (const rn of m.removedNodes) {
               if (!isElementNode(rn) || rn._xenhSelfRemoved) continue;
               if (rn.getAttribute('data-xenh-lightbox-btn') === '1' && !rn.isConnected) {
@@ -24528,15 +24971,31 @@
               }
               if (rn.id === 'xenh-nav-entry' && !rn.isConnected) removedNavEntry = true;
               if (rn.id === 'xenh-drawer-entry' && !rn.isConnected) removedDrawerEntry = true;
+              if (
+                (rn.id === 'xenh-follow-filter-host' || rn.id === 'xenh-follow-subbar-host') &&
+                !rn.isConnected
+              ) {
+                removedFollowBar = true;
+              }
             }
             if (removedLightboxBtn && layers && layers.contains(t) && MEDIA_VIEWER_PATH_RE.test(location.pathname)) {
               flags.layers = true;
               any = true;
-            } else if (removedDrawerEntry) {
+            }
+            if (removedDrawerEntry) {
               flags.layers = true;
               any = true;
-            } else if (removedNavEntry && !state.config.hideNavControlPanelEntry) {
+            }
+            if (removedNavEntry && !state.config.hideNavControlPanelEntry) {
               flags.chrome = true;
+              any = true;
+            }
+            if (
+              removedFollowBar &&
+              state.config.enableFollowFilterBar &&
+              FOLLOW_ROUTE_RE.test(location.pathname)
+            ) {
+              flags.main = true;
               any = true;
             }
           }
@@ -24594,6 +25053,8 @@
     if (followRoute) {
       followListDirty = true;
       scheduleArticleFlush();
+    } else if (followFilterWasActive) {
+      applyFollowListFilter();
     }
     schedulePagePass({ full: true });
   }
@@ -24604,6 +25065,7 @@
     resizeTimer = setTimeout(() => {
       resizeTimer = 0;
       layoutEpoch++;
+      if (FOLLOW_ROUTE_RE.test(location.pathname)) applyFollowListFilter();
       schedulePagePass({ chrome: true, sidebar: true });
     }, 150);
   }

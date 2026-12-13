@@ -19,7 +19,7 @@ A practical all-in-one enhancement suite for X (Twitter) featuring an extensible
   - **Restore Likes Tab** *(off by default)*: Restores the **Likes** tab next to **Reposts** on your own profile with inline browsing, video autoplay, and offscreen resource unloading.
 - **Following & Followers Lists**
   - **Unlock Full Lists**: Removes pagination cutoffs on Following/Followers pages.
-  - **Filter & Search Bar**: Adds an **Unfollowed only** toggle, instant search across **names, @handles, and bios** with highlighted matches, and automatic full-list pagination.
+  - **Header-Inline Filter & Search**: Embedded directly in the follow-page header bar with an **Unfollowed only** pill chip (including your own Followers tab), a unified match/count badge, instant highlighted search across **names, @handles, and bios**, and automatic full-list pagination.
 - **Ad Blocker & Multi-Account Sync** *(off by default, opt-in)*
   - Queues unfollowed promoted accounts for automatic blocking (never touches followed accounts), with a subtle footer notice and one-click undo.
   - Shares an ad blocklist across accounts in the same browser, verifies follow relationships to skip followed accounts before syncing, and supports JSON import/export.

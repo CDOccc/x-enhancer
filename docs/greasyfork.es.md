@@ -28,6 +28,28 @@ Una suite práctica todo en uno para X (Twitter) con panel de control extensible
 - **General**
   - Selector de idioma en vivo, importar/exportar configuración JSON y restablecimiento con un clic.
 
+### Capturas de pantalla
+
+**Mejoras de publicaciones y aviso discreto**
+
+![Mejoras de publicaciones](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/01-tweet-enhancements.png)
+
+**Panel de control — Publicaciones**
+
+![Panel de control — Publicaciones](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
+
+**Pestañas de medios y Me gusta restaurado**
+
+![Mejoras de perfil](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/03-profile-media-likes.png)
+
+**Filtro en cabecera y búsqueda de biografías**
+
+![Filtro y búsqueda en listas](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/04-follow-filter-search.png)
+
+**Bloqueo de anuncios y sincronización multicuenta**
+
+![Bloqueo de anuncios y sincronización](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/05-panel-ads-sync.png)
+
 ### Cómo empezar
 1. Instala el script y visita `https://x.com/` o `https://twitter.com/`.
 2. Haz clic en **Mejoras** en la barra lateral izquierda (o en el menú del gestor de scripts) para activar las funciones que prefieras.

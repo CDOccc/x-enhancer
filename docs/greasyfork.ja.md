@@ -28,6 +28,28 @@
 - **一般設定**
   - 表示言語の切り替え、設定の JSON エクスポート／インポート、デフォルト初期化に対応。
 
+### スクリーンショット
+
+**ポスト拡張＆控えめな広告ブロック通知**
+
+![ポスト拡張](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/01-tweet-enhancements.png)
+
+**コントロールパネル — ポスト拡張**
+
+![コントロールパネル — ポスト拡張](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
+
+**プロフィール・メディア展開＆「いいね」復元**
+
+![プロフィール拡張](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/03-profile-media-likes.png)
+
+**フォロー一覧ヘッダーフィルター＆自己紹介検索**
+
+![フォロー一覧フィルター＆検索](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/04-follow-filter-search.png)
+
+**広告ブロック＆複数アカウント同期**
+
+![広告ブロック＆複数アカウント同期](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/05-panel-ads-sync.png)
+
 ### 使い方
 1. スクリプトをインストールし、`https://x.com/` または `https://twitter.com/` を開きます。
 2. 左サイドバーの **「拡張設定」**（または拡張機能メニュー）から各機能を好みに合わせて設定してください。

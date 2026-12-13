@@ -28,6 +28,28 @@ A practical all-in-one enhancement suite for X (Twitter) featuring an extensible
 - **General**
   - Live language selector, JSON config import/export, and one-click reset to defaults.
 
+### Screenshots
+
+**Post Enhancements & Quiet Sidebar Notice**
+
+![Post Enhancements](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/01-tweet-enhancements.png)
+
+**Control Panel — Posts**
+
+![Control Panel — Posts](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
+
+**Profile Media Tabs & Restored Likes**
+
+![Profile Media Tabs & Likes](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/03-profile-media-likes.png)
+
+**Follow List Header Filter & Bio Search**
+
+![Follow List Filter & Bio Search](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/04-follow-filter-search.png)
+
+**Ad Blocker & Multi-Account Sync**
+
+![Ad Blocker & Multi-Account Sync](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/05-panel-ads-sync.png)
+
 ### Getting Started
 1. Install the script and visit `https://x.com/` or `https://twitter.com/`.
 2. Click **Enhancer** in the left navigation bar (or open it from your userscript manager menu) to customize any option.

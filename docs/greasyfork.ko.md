@@ -28,6 +28,28 @@
 - **일반 설정**
   - 언어 전환, 설정 JSON 내보내기/가져오기, 기본값 복원 지원.
 
+### 스크린샷
+
+**게시물 확장 및 조용한 광고 차단 알림**
+
+![게시물 확장](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/01-tweet-enhancements.png)
+
+**제어판 — 게시물 확장**
+
+![제어판 — 게시물 확장](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
+
+**프로필 미디어 펼치기 및 「마음에 들어요」 복원**
+
+![프로필 확장](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/03-profile-media-likes.png)
+
+**팔로우 목록 헤더 필터 및 자기소개 검색**
+
+![팔로우 목록 필터 및 검색](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/04-follow-filter-search.png)
+
+**광고 차단 및 다중 계정 동기화**
+
+![광고 차단 및 다중 계정 동기화](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/05-panel-ads-sync.png)
+
 ### 사용 방법
 1. 스크립트를 설치한 뒤 `https://x.com/` 또는 `https://twitter.com/`에 접속합니다.
 2. 왼쪽 탐색 메뉴의 **「확장 설정」**(또는 확장 프로그램 메뉴)을 클릭해 원하는 기능을 켜거나 끌 수 있습니다.

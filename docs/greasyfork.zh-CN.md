@@ -28,6 +28,28 @@
 - **通用设置**
   - 支持多语言手动切换、配置 JSON 导入/导出与一键恢复默认设置。
 
+### 效果预览
+
+**推文增强 & 右侧静默提示**
+
+![推文增强](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/01-tweet-enhancements.png)
+
+**控制面板 — 推文增强**
+
+![控制面板 — 推文增强](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
+
+**个人主页媒体展开与「喜欢」恢复**
+
+![个人主页增强](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/03-profile-media-likes.png)
+
+**关注列表顶栏筛选与简介高亮搜索**
+
+![关注列表筛选与搜索](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/04-follow-filter-search.png)
+
+**广告屏蔽与跨账号同步**
+
+![广告屏蔽与跨账号同步](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/05-panel-ads-sync.png)
+
 ### 使用方法
 1. 安装脚本后打开 `https://x.com/` 或 `https://twitter.com/`。
 2. 点击左侧导航栏的 **「增强设置」**（或脚本管理器扩展菜单）即可按需开启或关闭各项功能。

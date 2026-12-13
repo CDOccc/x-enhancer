@@ -28,6 +28,28 @@
 - **一般設定**
   - 支援多語言切換、設定 JSON 匯入/匯出與一鍵恢復預設設定。
 
+### 效果預覽
+
+**貼文增強 & 右側靜默提示**
+
+![貼文增強](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/01-tweet-enhancements.png)
+
+**控制面板 — 貼文增強**
+
+![控制面板 — 貼文增強](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
+
+**個人檔案媒體展開與「喜歡」恢復**
+
+![個人檔案增強](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/03-profile-media-likes.png)
+
+**跟隨清單頂欄篩選與簡介高亮搜尋**
+
+![跟隨清單篩選與搜尋](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/04-follow-filter-search.png)
+
+**廣告封鎖與跨帳號同步**
+
+![廣告封鎖與跨帳號同步](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/05-panel-ads-sync.png)
+
 ### 使用方式
 1. 安裝腳本後開啟 `https://x.com/` 或 `https://twitter.com/`。
 2. 點擊左側導覽列的 **「增強設定」**（或瀏覽器腳本管理器選單）即可自由調整各項功能。

@@ -23,7 +23,7 @@ Fully compatible with both the **new X web frontend** and the **classic frontend
   - **Auto-Show Sensitive Content** *(off by default)*: Optionally reveals sensitive media warnings and collapsed replies.
 - **Clean UI**
   - Selectively hide native post buttons (Grok Explain, Reply, Repost, Like, Views, Bookmark, Share).
-  - Hide left navigation items, right sidebar modules, and floating Grok / Messages drawers.
+  - Hide left navigation items, right sidebar modules, and floating Grok / Chat drawers.
   - Hide profile verification upsell banners and filter promoted entries inside *What's happening*; optionally hide the left sidebar *Enhancer* entry.
 - **Profile Enhancements**
   - **Flatten Media Sub-Tabs**: Promotes Videos, Photos, and Live into top-level profile tabs and automatically hides empty ones.

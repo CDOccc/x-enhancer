@@ -6,7 +6,7 @@
 // @name:ko            X (Twitter) 실용 확장 스위트
 // @name:es            X (Twitter) Suite de Mejoras
 // @namespace          https://greasyfork.org/users/1672847
-// @version            3.3.6
+// @version            3.3.7
 // @description        Practical X (Twitter) enhancement suite: HD media downloader, ad blocker & multi-account sync, clean UI, profile media/likes tabs, follow filter & bio search, and rate-limit auto-retry.
 // @description:zh-CN  X (Twitter) 实用增强套件：原图/视频下载、自动广告屏蔽与跨账号同步、界面净化、主页展开媒体与恢复喜欢、关注筛选与简介搜索、限频自动重试，内置多语言控制面板。
 // @description:zh-TW  X (Twitter) 實用增強套件：原圖/影片下載、自動廣告封鎖與跨帳號同步、介面淨化、個人檔案展開媒體與恢復喜歡、跟隨篩選與簡介搜尋、限流自動重試，內建多語言控制面板。
@@ -42,7 +42,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.3.6';
+  const SCRIPT_VERSION = '3.3.7';
   const pageWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
   const rawWin = pageWin && pageWin.wrappedJSObject ? pageWin.wrappedJSObject : pageWin;
   const hasExportFunction = typeof exportFunction === 'function';
@@ -214,7 +214,7 @@
     explore: '探索',
     notifications: '通知',
     connect_follow: '关注',
-    messages: '私信',
+    messages: '聊天',
     calls: '呼叫',
     grok: 'Grok',
     money: 'Money',
@@ -241,7 +241,7 @@
     relevant_people: '相关用户',
     grok_upsell: 'Grok 推广',
     grok_drawer: '右下角 Grok',
-    chat_drawer: '右下角私信',
+    chat_drawer: '右下角聊天',
   });
 
   const TWEET_BUTTON_FALLBACK_LABELS = Object.freeze({
@@ -1916,7 +1916,7 @@
     side_explore: { 'zh-CN': '探索', 'zh-TW': '探索', en: 'Explore', ja: '話題を検索', ko: '탐색하기', es: 'Explorar' },
     side_notifications: { 'zh-CN': '通知', 'zh-TW': '通知', en: 'Notifications', ja: '通知', ko: '알림', es: 'Notificaciones' },
     side_connect_follow: { 'zh-CN': '关注', 'zh-TW': '跟隨', en: 'Connect', ja: 'フォロー', ko: '팔로우', es: 'Conectar' },
-    side_messages: { 'zh-CN': '私信', 'zh-TW': '訊息', en: 'Messages', ja: 'メッセージ', ko: '쪽지', es: 'Mensajes' },
+    side_messages: { 'zh-CN': '聊天', 'zh-TW': '聊天', en: 'Chat', ja: 'チャット', ko: '채팅', es: 'Chat' },
     side_calls: { 'zh-CN': '呼叫', 'zh-TW': '通話', en: 'Calls', ja: '通話', ko: '통화', es: 'Llamadas' },
     side_grok: { 'zh-CN': 'Grok', 'zh-TW': 'Grok', en: 'Grok', ja: 'Grok', ko: 'Grok', es: 'Grok' },
     side_money: { 'zh-CN': 'Money', 'zh-TW': 'Money', en: 'Money', ja: 'Money', ko: 'Money', es: 'Money' },
@@ -1940,7 +1940,7 @@
     rside_relevant_people: { 'zh-CN': '相关用户', 'zh-TW': '相關使用者', en: 'Relevant people', ja: '関連性の高いアカウント', ko: '관련 있는 사용자', es: 'Personas relevantes' },
     rside_grok_upsell: { 'zh-CN': 'Grok 推广', 'zh-TW': 'Grok 推廣', en: 'Grok Upsell', ja: 'Grok プロモーション', ko: 'Grok 프로모션', es: 'Promoción de Grok' },
     rside_grok_drawer: { 'zh-CN': '右下角 Grok', 'zh-TW': '右下角 Grok', en: 'Grok Floating Drawer', ja: '右下の Grok', ko: '오른쪽 하단 Grok', es: 'Panel flotante de Grok' },
-    rside_chat_drawer: { 'zh-CN': '右下角私信', 'zh-TW': '右下角訊息', en: 'Messages Floating Drawer', ja: '右下のメッセージ', ko: '오른쪽 하단 쪽지', es: 'Panel flotante de mensajes' },
+    rside_chat_drawer: { 'zh-CN': '右下角聊天', 'zh-TW': '右下角聊天', en: 'Chat Floating Drawer', ja: '右下のチャット', ko: '오른쪽 하단 채팅', es: 'Panel flotante de chat' },
     tbtn_grok_explain: { 'zh-CN': 'Grok 解释', 'zh-TW': 'Grok 解釋', en: 'Grok Explain', ja: 'Grok で説明', ko: 'Grok 설명', es: 'Explicar con Grok' },
     tbtn_reply: { 'zh-CN': '回复', 'zh-TW': '回覆', en: 'Reply', ja: '返信', ko: '답글', es: 'Responder' },
     tbtn_retweet: { 'zh-CN': '转帖', 'zh-TW': '轉發', en: 'Repost', ja: 'リポスト', ko: '재게시', es: 'Repostear' },
@@ -7157,7 +7157,18 @@
               blockBtnStyleCache = null;
             }
             if (typeof schedulePagePass === 'function') {
-              schedulePagePass({ full: true });
+              // Re-sync sidebar collapsed/expanded state on SPA route switches (e.g. /home <-> /i/chat, /i/grok)
+    const routeNavBtn = document.getElementById('xenh-nav-entry');
+    if (routeNavBtn) {
+      syncNavEntryExpandedFast(routeNavBtn, navEntryObservedTarget || routeNavBtn.parentElement);
+      requestAnimationFrame(() => {
+        const b = document.getElementById('xenh-nav-entry');
+        if (b && b.isConnected) {
+          syncNavEntryExpandedFast(b, navEntryObservedTarget || b.parentElement);
+        }
+      });
+    }
+    schedulePagePass({ full: true });
             }
             if (
               typeof parseFollowRoute === 'function' &&
@@ -9451,6 +9462,8 @@
         display: flex;
         align-items: center;
         width: 100%;
+        min-width: 48px;
+        max-width: 100%;
         margin: 0;
         padding: var(--xenh-nav-row-pad-top, 4px) 0 var(--xenh-nav-row-pad-bottom, 4px) 0;
         border: 0;
@@ -9463,6 +9476,7 @@
         outline: none;
         box-sizing: border-box;
         overflow: hidden;
+        container: xenh-nav / inline-size;
       }
       #xenh-nav-entry .xenh-nav-inner {
         display: inline-flex;
@@ -9489,9 +9503,11 @@
         pointer-events: none;
       }
       #xenh-nav-entry.is-expanded .xenh-nav-inner {
+        justify-content: flex-start;
         padding: var(--xenh-nav-pad-y, 12px) var(--xenh-nav-pad-right, 24px) var(--xenh-nav-pad-y, 12px) var(--xenh-nav-pad-left, 12px);
       }
       #xenh-nav-entry:not(.is-expanded) .xenh-nav-inner {
+        justify-content: center;
         gap: 0;
         padding: var(--xenh-nav-pad-y, 12px);
       }
@@ -9507,27 +9523,12 @@
       #xenh-nav-entry:not(.is-expanded) .xenh-nav-label {
         display: none;
       }
-      /* Zero-frame pure CSS collapse on Classic X when <nav> shrinks to compact icon-only width */
-      #xenh-nav-entry:not(.xenh-baseui-nav) {
-        container: xenh-nav / inline-size;
-        min-width: 48px;
-      }
-      @container xenh-nav (max-width: 110px) {
-        #xenh-nav-entry:not(.xenh-baseui-nav) .xenh-nav-label {
-          display: none !important;
-        }
-        #xenh-nav-entry:not(.xenh-baseui-nav) .xenh-nav-inner {
-          gap: 0 !important;
-          padding: var(--xenh-nav-pad-y, 12px) !important;
-          margin-inline: auto !important;
-        }
-      }
       /* New X (Base UI) left rail uses CSS variable --x-sidebar-expanded (0 collapsed / 1 expanded) */
       #xenh-nav-entry.xenh-baseui-nav {
         height: 48px;
         flex-shrink: 0;
         padding: 0;
-        width: calc(48px + (100% - 48px) * var(--x-sidebar-expanded, 0));
+        width: 48px;
         justify-content: flex-start !important;
       }
       #xenh-nav-entry.xenh-baseui-nav.is-expanded {
@@ -9539,22 +9540,42 @@
         gap: 0 !important;
       }
       #xenh-nav-entry.xenh-baseui-nav .xenh-nav-label {
-        display: inline-flex !important;
+        display: none;
         align-items: center;
         min-width: 0;
         flex-shrink: 1;
-        max-width: calc(200px * var(--x-sidebar-expanded, 0));
-        opacity: var(--x-sidebar-expanded, 0);
+        max-width: 0;
+        opacity: 0;
         overflow: hidden;
-        padding-inline-start: calc(20px * var(--x-sidebar-expanded, 0));
-        padding-inline-end: calc(12px * var(--x-sidebar-expanded, 0));
+        padding-inline-start: 0;
+        padding-inline-end: 0;
         box-sizing: border-box;
       }
       #xenh-nav-entry.xenh-baseui-nav.is-expanded .xenh-nav-label {
+        display: inline-flex;
         max-width: calc(200px * var(--x-sidebar-expanded, 1));
         opacity: var(--x-sidebar-expanded, 1);
         padding-inline-start: calc(20px * var(--x-sidebar-expanded, 1));
         padding-inline-end: calc(12px * var(--x-sidebar-expanded, 1));
+      }
+      /* Zero-frame pure CSS collapse shield on BOTH Classic X and New X (/i/chat, /i/grok, narrow viewports) */
+      @container xenh-nav (max-width: 125px) {
+        #xenh-nav-entry .xenh-nav-label {
+          display: none !important;
+          max-width: 0 !important;
+          opacity: 0 !important;
+          padding: 0 !important;
+        }
+        #xenh-nav-entry .xenh-nav-inner {
+          justify-content: center !important;
+          gap: 0 !important;
+          padding: var(--xenh-nav-pad-y, 12px) !important;
+          margin-inline: auto !important;
+        }
+        #xenh-nav-entry.xenh-baseui-nav .xenh-nav-inner {
+          padding: 10px !important;
+          margin-inline: 0 !important;
+        }
       }
       html.xenh-hide-nav-entry #xenh-nav-entry {
         display: none !important;
@@ -27038,58 +27059,97 @@
     navEntryObservedTarget = null;
   }
 
-  function syncNavEntryExpandedFast(btn, container, observedWidth) {
-    if (!btn || !container || !btn.isConnected || !container.isConnected) return;
-    let isBaseUi = false;
-    let expandedVar = '';
+  function detectBaseUiLeftNav(container) {
+    if (!container || !container.isConnected) return { isBaseUi: false, expandedVar: '' };
+    // Classic X pages (e.g. /i/grok) can inherit :root { --x-sidebar-expanded: 0 } from shared bundles
+    // while rendering a 259px Classic AppTabBar sidebar; never treat Classic DOM as Base UI.
+    if (
+      document.getElementById('react-root') ||
+      (container.querySelector && container.querySelector('[data-testid^="AppTabBar_"]'))
+    ) {
+      return { isBaseUi: false, expandedVar: '' };
+    }
     try {
-      expandedVar = (getComputedStyle(container).getPropertyValue('--x-sidebar-expanded') || '').trim();
-      isBaseUi = expandedVar !== '';
-    } catch (_) {}
+      const expandedVar = (
+        getComputedStyle(container).getPropertyValue('--x-sidebar-expanded') || ''
+      ).trim();
+      return { isBaseUi: expandedVar !== '', expandedVar };
+    } catch (_) {
+      return { isBaseUi: false, expandedVar: '' };
+    }
+  }
 
-    let nextExpanded;
-    if (isBaseUi) {
-      nextExpanded = parseFloat(expandedVar) > 0.5;
-    } else {
-      let w = typeof observedWidth === 'number' && observedWidth > 0 ? observedWidth : 0;
-      if (!w) {
-        try {
-          w = container.getBoundingClientRect().width || 0;
-        } catch (_) {}
+  function hasVisibleNavLabelSpan(rootEl) {
+    if (!rootEl || !rootEl.querySelectorAll) return false;
+    for (const sp of rootEl.querySelectorAll('span')) {
+      if (sp.children.length > 0) continue;
+      if (sp.closest && sp.closest('svg')) continue;
+      const txt = (sp.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!txt || /^\d+\+?$/.test(txt)) continue;
+      try {
+        const cs = getComputedStyle(sp);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') continue;
+        const sr = sp.getBoundingClientRect();
+        if (sr && sr.width > 12 && sr.height > 8) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  function computeNavExpandedFast(container, isBaseUi, expandedVar, observedWidth) {
+    let w = typeof observedWidth === 'number' && observedWidth > 0 ? observedWidth : 0;
+    if (!w) {
+      try {
+        w = container.getBoundingClientRect().width || 0;
+      } catch (_) {}
+    }
+    if (w > 0 && w < 135) return false;
+    if (isBaseUi && parseFloat(expandedVar) <= 0.5) return false;
+
+    let maxSiblingW = 0;
+    let siblingCount = 0;
+    let siblingHasLabel = false;
+    for (const ch of container.children) {
+      if (!isElementNode(ch) || ch.id === 'xenh-nav-entry') continue;
+      if (ch.getAttribute('data-xenh-nav-hidden') === '1') continue;
+      if (ch.tagName === 'H1' || (ch.querySelector && ch.querySelector('h1'))) continue;
+      if (
+        ch.getAttribute('data-testid') === 'SideNav_NewTweet_Button' ||
+        (ch.querySelector &&
+          ch.querySelector(
+            '[data-testid="SideNav_NewTweet_Button"], a[href="/compose/post"], a[href="/compose/tweet"]'
+          ))
+      ) {
+        continue;
       }
-      if (w > 0 && w < 135) {
-        nextExpanded = false;
-      } else if (w >= 135) {
-        let siblingHasWideItem = false;
-        let maxSiblingW = 0;
-        for (const ch of container.children) {
-          if (!isElementNode(ch) || ch.id === 'xenh-nav-entry') continue;
-          if (ch.getAttribute('data-xenh-nav-hidden') === '1') continue;
-          if (ch.tagName === 'H1' || (ch.querySelector && ch.querySelector('h1'))) continue;
-          if (
-            ch.getAttribute('data-testid') === 'SideNav_NewTweet_Button' ||
-            (ch.querySelector &&
-              ch.querySelector(
-                '[data-testid="SideNav_NewTweet_Button"], a[href="/compose/post"], a[href="/compose/tweet"]'
-              ))
-          ) {
-            continue;
-          }
-          try {
-            const r = ch.getBoundingClientRect();
-            if (r && r.width > maxSiblingW) maxSiblingW = r.width;
-            if (r && r.width >= 100) {
-              siblingHasWideItem = true;
-              break;
-            }
-          } catch (_) {}
-        }
-        nextExpanded = maxSiblingW > 0 ? siblingHasWideItem : w >= 140;
-      } else {
-        return;
-      }
+      let r = null;
+      try {
+        r = ch.getBoundingClientRect();
+      } catch (_) {}
+      if (!r || r.width <= 0 || r.height <= 0) continue;
+      siblingCount++;
+      if (r.width > maxSiblingW) maxSiblingW = r.width;
+      if (!siblingHasLabel && hasVisibleNavLabelSpan(ch)) siblingHasLabel = true;
+      if (maxSiblingW >= 100 && siblingHasLabel) return true;
     }
 
+    if (siblingCount > 0) {
+      if (maxSiblingW < 100) return false;
+      if (!siblingHasLabel && maxSiblingW < 150) return false;
+      return siblingHasLabel || (isBaseUi ? parseFloat(expandedVar) > 0.5 : maxSiblingW >= 100);
+    }
+    if (isBaseUi) return parseFloat(expandedVar) > 0.5;
+    if (w >= 140) return true;
+    return null;
+  }
+
+  function syncNavEntryExpandedFast(btn, container, observedWidth) {
+    if (!btn || !container || !btn.isConnected || !container.isConnected) return false;
+    const { isBaseUi, expandedVar } = detectBaseUiLeftNav(container);
+    const nextExpanded = computeNavExpandedFast(container, isBaseUi, expandedVar, observedWidth);
+    if (typeof nextExpanded !== 'boolean') return false;
+
+    const prevBaseUi = btn.classList.contains('xenh-baseui-nav');
     const prevExpanded = btn.classList.contains('is-expanded');
     btn.classList.toggle('xenh-baseui-nav', isBaseUi);
     btn.classList.toggle('is-expanded', nextExpanded);
@@ -27099,10 +27159,12 @@
       btn.setAttribute('data-xenh-tip', t('nav_entry'));
     }
     btn.style.justifyContent = nextExpanded || isBaseUi ? 'flex-start' : 'center';
-    if (prevExpanded !== nextExpanded) {
+    const changed = prevExpanded !== nextExpanded || prevBaseUi !== isBaseUi;
+    if (changed) {
       btn.removeAttribute('data-xenh-measured');
       if (typeof schedulePagePass === 'function') schedulePagePass({ chrome: true });
     }
+    return changed;
   }
 
   function observeNavContainerResize(targetContainer) {
@@ -27260,25 +27322,23 @@
     observeNavContainerResize(targetContainer);
 
     // Layout measurement below forces synchronous reflow (getBoundingClientRect /
-    // getComputedStyle on every nav item). Only redo it when placement, viewport, font or theme changed.
+    // getComputedStyle on every nav item). Only redo it when placement, viewport, font or theme changed;
+    // still run fast collapsed/expanded sync on cached hits so SPA switches (/home <-> /i/chat, /i/grok)
+    // never leave a stale expanded label.
     const themeForKey = getThemePalette();
     const rootFs = getRootFontSizeKey();
     const fontsStatus = (document.fonts && document.fonts.status) || '';
     const measureKey = `${themeForKey.mode}|${layoutEpoch}|${rootFs}|${fontsStatus}`;
     if (btn.getAttribute('data-xenh-measured') === measureKey) {
-      ensureMobileDrawerEntry();
-      return;
+      const stateChanged = syncNavEntryExpandedFast(btn, targetContainer);
+      if (!stateChanged) {
+        ensureMobileDrawerEntry();
+        return;
+      }
     }
 
     // Detect New X (Base UI) left rail whose items expand/collapse via --x-sidebar-expanded CSS var
-    let isBaseUiNav = false;
-    let expandedVarVal = '';
-    try {
-      expandedVarVal = (
-        getComputedStyle(targetContainer).getPropertyValue('--x-sidebar-expanded') || ''
-      ).trim();
-      isBaseUiNav = Boolean(expandedVarVal !== '');
-    } catch (_) {}
+    const { isBaseUi: isBaseUiNav, expandedVar: expandedVarVal } = detectBaseUiLeftNav(targetContainer);
     btn.classList.toggle('xenh-baseui-nav', isBaseUiNav);
     btn.setAttribute('data-xenh-measured', measureKey);
 
@@ -27354,18 +27414,20 @@
     }
 
     let isExpanded;
-    if (isBaseUiNav) {
-      isExpanded = parseFloat(expandedVarVal) > 0.5;
-    } else if (navWidth > 0 && navWidth < 135) {
+    if (navWidth > 0 && navWidth < 135) {
       isExpanded = false;
     } else if (maxItemWidth > 0 && maxItemWidth < 100) {
       isExpanded = false;
+    } else if (isBaseUiNav) {
+      isExpanded = parseFloat(expandedVarVal) > 0.5 && (hasVisiblyRenderedLabel || maxItemWidth >= 100 || maxItemWidth <= 0);
     } else if (navWidth <= 0 && maxItemWidth <= 0) {
       // Pre-layout microtask fallback (before first paint measures exact rect width):
       // follow X's desktop expanded sidebar breakpoint; unmeasured flag allows immediate refine on next frame.
       isExpanded = typeof window !== 'undefined' && (window.innerWidth || 0) >= 1282;
+    } else if (visibleSiblingRows.length > 0 && !hasVisiblyRenderedLabel && maxItemWidth < 150) {
+      isExpanded = false;
     } else {
-      isExpanded = navWidth >= 140 || hasVisiblyRenderedLabel;
+      isExpanded = hasVisiblyRenderedLabel || navWidth >= 140;
     }
 
     const theme = getThemePalette();
@@ -28078,6 +28140,17 @@
     } else if (followFilterWasActive) {
       applyFollowListFilter();
     }
+    // Re-sync sidebar collapsed/expanded state on SPA route switches (e.g. /home <-> /i/chat, /i/grok)
+    const routeNavBtn = document.getElementById('xenh-nav-entry');
+    if (routeNavBtn) {
+      syncNavEntryExpandedFast(routeNavBtn, navEntryObservedTarget || routeNavBtn.parentElement);
+      requestAnimationFrame(() => {
+        const b = document.getElementById('xenh-nav-entry');
+        if (b && b.isConnected) {
+          syncNavEntryExpandedFast(b, navEntryObservedTarget || b.parentElement);
+        }
+      });
+    }
     schedulePagePass({ full: true });
   }
 
@@ -28282,7 +28355,18 @@
       layoutEpoch++;
       actionBarMetricsCache.clear();
       blockBtnStyleCache = null;
-      schedulePagePass({ full: true });
+      // Re-sync sidebar collapsed/expanded state on SPA route switches (e.g. /home <-> /i/chat, /i/grok)
+    const routeNavBtn = document.getElementById('xenh-nav-entry');
+    if (routeNavBtn) {
+      syncNavEntryExpandedFast(routeNavBtn, navEntryObservedTarget || routeNavBtn.parentElement);
+      requestAnimationFrame(() => {
+        const b = document.getElementById('xenh-nav-entry');
+        if (b && b.isConnected) {
+          syncNavEntryExpandedFast(b, navEntryObservedTarget || b.parentElement);
+        }
+      });
+    }
+    schedulePagePass({ full: true });
     };
     window.addEventListener('load', bumpLayout, { once: true });
     try {
@@ -28437,6 +28521,17 @@
       if (document.visibilityState === 'visible') checkActiveAccountChanged();
     }, 3500);
 
+    // Re-sync sidebar collapsed/expanded state on SPA route switches (e.g. /home <-> /i/chat, /i/grok)
+    const routeNavBtn = document.getElementById('xenh-nav-entry');
+    if (routeNavBtn) {
+      syncNavEntryExpandedFast(routeNavBtn, navEntryObservedTarget || routeNavBtn.parentElement);
+      requestAnimationFrame(() => {
+        const b = document.getElementById('xenh-nav-entry');
+        if (b && b.isConnected) {
+          syncNavEntryExpandedFast(b, navEntryObservedTarget || b.parentElement);
+        }
+      });
+    }
     schedulePagePass({ full: true });
   }
 

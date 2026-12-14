@@ -12,7 +12,7 @@ Una suite práctica todo en uno para X (Twitter) con panel de control extensible
   - **Mostrar contenido sensible automáticamente** *(desactivado por defecto)*: Revela avisos de contenido sensible y respuestas ocultas si lo activas.
 - **Interfaz limpia**
   - Oculta botones nativos de publicaciones (Explicar con Grok, Responder, Repostear, Me gusta, Vistas, Guardar, Compartir).
-  - Oculta elementos de la barra lateral izquierda, módulos de la barra derecha y los paneles flotantes de Grok y Mensajes.
+  - Oculta elementos de la barra lateral izquierda, módulos de la barra derecha y los paneles flotantes de Grok y Chat.
   - Oculta banners promocionales de verificación en perfiles y tendencias promocionadas en *Qué está pasando*; también permite ocultar el acceso *Mejoras* de la barra lateral.
 - **Perfil**
   - **Expandir subpestañas de medios**: Muestra Videos, Fotos y En directo como pestañas principales del perfil y oculta automáticamente las vacías.

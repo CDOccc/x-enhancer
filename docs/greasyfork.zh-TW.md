@@ -30,6 +30,19 @@
 - **一般設定**
   - 支援多語言切換、設定 JSON 匯入/匯出與一鍵恢復預設設定。
 
+### 使用方式
+1. 安裝腳本後開啟 `https://x.com/` 或 `https://twitter.com/`。
+2. 點擊左側導覽列的 **「增強設定」**（或瀏覽器腳本管理器選單）即可自由調整各項功能。
+
+### 常見問題：Chrome / Edge 安裝後腳本反灰不生效？
+
+新版 Chrome / Edge 瀏覽器預設會阻擋擴充功能注入使用者腳本。如果在 Tampermonkey 選單中看到本腳本**開關已開啟但名稱呈灰色、未執行**，請依以下步驟開啟權限：
+
+1. 開啟擴充功能管理頁：`edge://extensions/`（Edge）或 `chrome://extensions/`（Chrome）。
+2. 開啟頁面中的 **「開發人員模式」**。
+3. 找到 **Tampermonkey** → 點擊 **「詳細資料」** → 開啟 **「允許使用者腳本」**，並確認 **「網站存取權」** 設為 **「在所有網站上」**（若使用無痕模式，請一併勾選允許在無痕／InPrivate 中執行）。
+4. 完全重新啟動瀏覽器（或將 Tampermonkey 擴充功能關閉後重新開啟），再按 `Ctrl + F5` 重新整理 X 頁面即可生效。
+
 ### 效果預覽
 
 **貼文增強 & 右側靜默提示**
@@ -51,20 +64,3 @@
 **廣告封鎖與跨帳號同步**
 
 ![廣告封鎖與跨帳號同步](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/05-panel-ads-sync.png)
-
-### 使用方式
-1. 安裝腳本後開啟 `https://x.com/` 或 `https://twitter.com/`。
-2. 點擊左側導覽列的 **「增強設定」**（或瀏覽器腳本管理器選單）即可自由調整各項功能。
-
-### 常見問題：Chrome / Edge 安裝後腳本反灰不生效？
-
-新版 Chrome / Edge 瀏覽器預設會阻擋擴充功能注入使用者腳本。如果在 Tampermonkey 選單中看到本腳本**開關已開啟但名稱呈灰色、未執行**，請依以下步驟開啟權限：
-
-1. 開啟擴充功能管理頁：`edge://extensions/`（Edge）或 `chrome://extensions/`（Chrome）。
-2. 開啟頁面中的 **「開發人員模式」**。
-3. 找到 **Tampermonkey** → 點擊 **「詳細資料」** → 開啟 **「允許使用者腳本」**，並確認 **「網站存取權」** 設為 **「在所有網站上」**（若使用無痕模式，請一併勾選允許在無痕／InPrivate 中執行）。
-4. 完全重新啟動瀏覽器（或將 Tampermonkey 擴充功能關閉後重新開啟），再按 `Ctrl + F5` 重新整理 X 頁面即可生效。
-
-### 開源倉庫與回饋
-- **GitHub 倉庫**：https://github.com/CDOccc/x-enhancer
-- **錯誤回報與功能建議**：https://github.com/CDOccc/x-enhancer/issues

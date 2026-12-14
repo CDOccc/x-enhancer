@@ -6,9 +6,9 @@
 // @name:ko            X (Twitter) 실용 확장 스위트
 // @name:es            X (Twitter) Suite de Mejoras
 // @namespace          https://greasyfork.org/users/1672847
-// @version            3.3.7
+// @version            3.3.8
 // @description        Practical X (Twitter) enhancement suite: HD media downloader, ad blocker & multi-account sync, clean UI, profile media/likes tabs, follow filter & bio search, and rate-limit auto-retry.
-// @description:zh-CN  X (Twitter) 实用增强套件：原图/视频下载、自动广告屏蔽与跨账号同步、界面净化、主页展开媒体与恢复喜欢、关注筛选与简介搜索、限频自动重试，内置多语言控制面板。
+// @description:zh-CN  X (Twitter) 实用增强套件：原图/视频下载、广告自动拉黑与跨账号同步、界面净化、主页展开媒体与恢复喜欢、关注筛选与简介搜索、限频自动重试，内置多语言控制面板。
 // @description:zh-TW  X (Twitter) 實用增強套件：原圖/影片下載、自動廣告封鎖與跨帳號同步、介面淨化、個人檔案展開媒體與恢復喜歡、跟隨篩選與簡介搜尋、限流自動重試，內建多語言控制面板。
 // @description:ja     X (Twitter) 用実用拡張スイート：原寸画像・高画質動画保存、広告自動ブロック＆複数アカウント同期、画面整理、メディア展開・いいねタブ復元、フォロー検索・制限自動リトライ。
 // @description:ko     X (Twitter) 실용 확장 스위트: 원본 이미지·고화질 동영상 다운로드, 광고 자동 차단 및 다중 계정 동기화, 화면 정리, 미디어 펼치기·마음에 들어요 복원, 팔로우 검색, 속도 제한 자동 재시도.
@@ -44,7 +44,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.3.7';
+  const SCRIPT_VERSION = '3.3.8';
   const pageWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
   const rawWin = pageWin && pageWin.wrappedJSObject ? pageWin.wrappedJSObject : pageWin;
   const hasExportFunction = typeof exportFunction === 'function';
@@ -282,15 +282,15 @@
     restoreProfileLikesTab: false, // 默认关闭：在自己个人主页「转帖」右侧恢复「喜欢」标签页
     profileLikesAutoplayVideos: true, // 默认开启：喜欢页视频刷到自动播放，滚出视口立即暂停并释放缓存
     hideNavControlPanelEntry: false, // 默认关闭：隐藏左侧栏「增强设置」入口（隐藏后通过油猴菜单打开）
-    hideWhatsHappeningAds: false, // 默认关闭：屏蔽右侧栏「有什么新鲜事」中的广告
+    hideWhatsHappeningAds: false, // 默认关闭：隐藏右侧栏「有什么新鲜事」中的广告
     hideProfileVerifyUpsell: false, // 默认关闭：隐藏个人主页「你尚未通过认证」等升级认证推广卡片
     autoBlockUnfollowedAds: false, // 默认关闭，需用户在控制面板手动开启
     showAutoBlockToast: true,
-    syncAdBlocksAcrossAccounts: false, // 默认关闭：跨账号自动批量屏蔽属于自动化写操作，需用户手动开启
+    syncAdBlocksAcrossAccounts: false, // 默认关闭：跨账号自动批量拉黑属于自动化写操作，需用户手动开启
     syncSkipFollowing: true,
     enableRateLimitAutoRetry: true, // 默认开启：限频后记录队列并在 CD 到期后自动重试（按账号严格隔离）
     retryFollowOnRateLimit: true, // 关注 / 取消关注限频后自动记录并重试
-    retryBlockOnRateLimit: true, // 屏蔽 / 取消屏蔽限频后自动记录并重试
+    retryBlockOnRateLimit: true, // 拉黑 / 取消拉黑限频后自动记录并重试
     autoResumeFollowListAfterCd: true, // 关注列表加载撞 429 后等待 CD 自动续载
     hiddenTweetButtons: Object.freeze({}),
     hiddenSidebarItems: Object.freeze({}),
@@ -1368,7 +1368,7 @@
       es: 'Listas de seguimiento',
     },
     tab_ads: {
-      'zh-CN': '广告屏蔽',
+      'zh-CN': '广告拉黑',
       'zh-TW': '廣告封鎖',
       en: 'Ad Blocker',
       ja: '広告ブロック',
@@ -1465,7 +1465,7 @@
       es: 'Páginas de seguidos y seguidores',
     },
     sec_auto_block: {
-      'zh-CN': '自动屏蔽',
+      'zh-CN': '自动拉黑',
       'zh-TW': '自動封鎖',
       en: 'Auto-Block',
       ja: '自動ブロック',
@@ -1481,7 +1481,7 @@
       es: 'Sincronización multicuenta',
     },
     sec_shared_pool: {
-      'zh-CN': '共享屏蔽库',
+      'zh-CN': '共享拉黑库',
       'zh-TW': '共享封鎖庫',
       en: 'Shared Ad Blocklist',
       ja: '共有ブロックリスト',
@@ -1489,7 +1489,7 @@
       es: 'Lista compartida de bloqueo',
     },
     sec_block_history: {
-      'zh-CN': '屏蔽记录',
+      'zh-CN': '拉黑记录',
       'zh-TW': '封鎖紀錄',
       en: 'Block History',
       ja: 'ブロック履歴',
@@ -1594,7 +1594,7 @@
       es: 'Añade un botón de descarga en publicaciones con medios en calidad original o máxima.',
     },
     set_enableQuickBlockBtn_t: {
-      'zh-CN': '快捷屏蔽作者',
+      'zh-CN': '快捷拉黑作者',
       'zh-TW': '快捷封鎖作者',
       en: 'Quick-block author button',
       ja: 'クイックブロックボタン',
@@ -1602,7 +1602,7 @@
       es: 'Botón de bloqueo rápido',
     },
     set_enableQuickBlockBtn_d: {
-      'zh-CN': '在推文右上角添加屏蔽按钮，点击立即屏蔽，支持随时撤销。',
+      'zh-CN': '在推文右上角添加拉黑按钮，点击立即拉黑，支持随时撤销。',
       'zh-TW': '在貼文右上角新增封鎖按鈕，點擊立即封鎖，支援隨時復原。',
       en: 'Adds a one-click block button in the top-right corner of posts with undo support.',
       ja: 'ポスト右上にワンクリックのブロックボタンを追加します（取り消し可能）。',
@@ -1610,7 +1610,7 @@
       es: 'Añade un botón de bloqueo en un clic en la esquina superior derecha con opción de deshacer.',
     },
     set_hideBlockedTweetsInDom_t: {
-      'zh-CN': '屏蔽后隐藏推文',
+      'zh-CN': '拉黑后隐藏推文',
       'zh-TW': '封鎖後隱藏貼文',
       en: 'Hide posts after blocking',
       ja: 'ブロック後にポストを非表示',
@@ -1618,7 +1618,7 @@
       es: 'Ocultar publicaciones al bloquear',
     },
     set_hideBlockedTweetsInDom_d: {
-      'zh-CN': '屏蔽账号后，立即从当前时间线隐藏其推文。',
+      'zh-CN': '拉黑账号后，立即从当前时间线隐藏其推文。',
       'zh-TW': '封鎖帳號後，立即從目前時間軸隱藏其貼文。',
       en: 'Immediately hides posts from blocked accounts in the current timeline.',
       ja: 'アカウントをブロックすると、現在のタイムラインからそのポストを即座に非表示にします。',
@@ -1658,8 +1658,8 @@
       es: 'Muestra automáticamente avisos de contenido sensible y respuestas ocultas, quitando el botón "Ocultar".',
     },
     set_hideProfileVerifyUpsell_t: {
-      'zh-CN': '屏蔽主页「你尚未通过认证」横幅',
-      'zh-TW': '封鎖個人檔案「你尚未通過認證」橫幅',
+      'zh-CN': '隐藏主页「你尚未通过认证」横幅',
+      'zh-TW': '隱藏個人檔案「你尚未通過認證」橫幅',
       en: 'Hide profile verification upsell banner',
       ja: 'プロフィールの認証促進バナーを非表示',
       ko: '프로필 인증 업그레이드 배너 숨기기',
@@ -1786,7 +1786,7 @@
       es: 'Oculta cuentas seguidas, pendientes y la tuya; sincronizado con el interruptor superior.',
     },
     set_autoBlockUnfollowedAds_t: {
-      'zh-CN': '自动屏蔽未关注广告',
+      'zh-CN': '自动拉黑未关注广告',
       'zh-TW': '自動封鎖未跟隨廣告',
       en: 'Auto-block unfollowed ads',
       ja: '未フォローの広告アカウントを自動ブロック',
@@ -1794,7 +1794,7 @@
       es: 'Bloquear anuncios no seguidos automáticamente',
     },
     set_autoBlockUnfollowedAds_d: {
-      'zh-CN': '检测到未关注的推广账号时自动排队屏蔽，不会影响已关注账号。',
+      'zh-CN': '检测到未关注的推广账号时自动排队拉黑，不会影响已关注账号。',
       'zh-TW': '偵測到未跟隨的推廣帳號時自動排隊封鎖，不會影響已跟隨帳號。',
       en: 'Queues promoted accounts you do not follow for automatic blocking; followed accounts are never touched.',
       ja: '未フォローのプロモーションアカウントを検出すると自動でブロックキューに追加します。',
@@ -1802,7 +1802,7 @@
       es: 'Bloquea en cola automáticamente las cuentas promocionadas que no sigues.',
     },
     set_showAutoBlockToast_t: {
-      'zh-CN': '屏蔽结果提示',
+      'zh-CN': '拉黑结果提示',
       'zh-TW': '封鎖結果提示',
       en: 'Show auto-block notice',
       ja: '自動ブロック通知を表示',
@@ -1810,7 +1810,7 @@
       es: 'Mostrar aviso de bloqueo automático',
     },
     set_showAutoBlockToast_d: {
-      'zh-CN': '仅在右侧栏底部显示最新屏蔽的广告账号与撤销入口（绝不弹出底部蓝色气泡），关闭后完全静默执行。',
+      'zh-CN': '仅在右侧栏底部显示最新拉黑的广告账号与撤销入口（绝不弹出底部蓝色气泡），关闭后完全静默执行。',
       'zh-TW': '僅在右側欄底部顯示最新封鎖的廣告帳號與復原入口（絕不彈出底部藍色氣泡），關閉後完全靜默執行。',
       en: 'Displays the latest auto-blocked ad and an Undo button under the right sidebar footer; silent when disabled.',
       ja: '右サイドバー下部に最新の自動ブロック結果と取り消しボタンのみ表示します。オフにすると完全に静かに動作します。',
@@ -1826,7 +1826,7 @@
       es: 'Sincronizar al cambiar de cuenta',
     },
     set_syncAdBlocksAcrossAccounts_d: {
-      'zh-CN': '切换账号时自动同步共享屏蔽库。批量操作存在一定风控风险，也可在下方手动同步。',
+      'zh-CN': '切换账号时自动同步共享拉黑库。批量操作存在一定风控风险，也可在下方手动同步。',
       'zh-TW': '切換帳號時自動同步共享封鎖庫。批次操作存在一定風控風險，也可在下方手動同步。',
       en: 'Automatically syncs the shared ad blocklist when switching accounts. Batch writes carry rate-limit risk; manual sync is also available below.',
       ja: 'アカウント切替時に共有ブロックリストを自動同期します。一括操作には制限リスクがあるため手動同期も選べます。',
@@ -1842,7 +1842,7 @@
       es: 'Omitir cuentas seguidas al sincronizar',
     },
     set_syncSkipFollowing_d: {
-      'zh-CN': '同步前校验关注关系，避免误屏蔽已关注账号；无法确认时自动暂停。',
+      'zh-CN': '同步前校验关注关系，避免误拉黑已关注账号；无法确认时自动暂停。',
       'zh-TW': '同步前校驗跟隨關係，避免誤封鎖已跟隨帳號；無法確認時自動暫停。',
       en: 'Verifies follow relationships before syncing so followed accounts are never blocked; pauses automatically if verification fails.',
       ja: '同期前にフォロー関係を確認し、フォロー中のアカウントの誤ブロックを防ぎます。確認できない場合は自動で一時停止します。',
@@ -1882,7 +1882,7 @@
       es: 'Encola acciones de seguir/dejar de seguir limitadas y las reintenta al terminar el enfriamiento.',
     },
     set_retryBlockOnRateLimit_t: {
-      'zh-CN': '屏蔽与取消屏蔽',
+      'zh-CN': '拉黑与取消拉黑',
       'zh-TW': '封鎖與取消封鎖',
       en: 'Block & Unblock',
       ja: 'ブロック / ブロック解除',
@@ -1890,7 +1890,7 @@
       es: 'Bloquear y desbloquear',
     },
     set_retryBlockOnRateLimit_d: {
-      'zh-CN': '屏蔽或取消屏蔽受限时自动排队，等待冷却结束后重试。',
+      'zh-CN': '拉黑或取消拉黑受限时自动排队，等待冷却结束后重试。',
       'zh-TW': '封鎖或取消封鎖受限時自動排隊，等待冷卻結束後重試。',
       en: 'Queues rate-limited block/unblock actions and retries after cooldown.',
       ja: 'ブロック・解除が制限されたときに自動でキューに入れ、解除後に再実行します。',
@@ -1951,7 +1951,7 @@
     tbtn_bookmark: { 'zh-CN': '书签', 'zh-TW': '書籤', en: 'Bookmark', ja: 'ブックマーク', ko: '북마크', es: 'Guardar' },
     tbtn_share: { 'zh-CN': '分享', 'zh-TW': '分享', en: 'Share', ja: '共有', ko: '공유', es: 'Compartir' },
     rlcat_follow: { 'zh-CN': '关注与取消关注', 'zh-TW': '跟隨與取消跟隨', en: 'Follow / Unfollow', ja: 'フォロー / 解除', ko: '팔로우 / 언팔로우', es: 'Seguir / Dejar de seguir' },
-    rlcat_block: { 'zh-CN': '屏蔽与取消屏蔽', 'zh-TW': '封鎖與取消封鎖', en: 'Block / Unblock', ja: 'ブロック / 解除', ko: '차단 / 차단 해제', es: 'Bloquear / Desbloquear' },
+    rlcat_block: { 'zh-CN': '拉黑与取消拉黑', 'zh-TW': '封鎖與取消封鎖', en: 'Block / Unblock', ja: 'ブロック / 解除', ko: '차단 / 차단 해제', es: 'Bloquear / Desbloquear' },
     rlcat_follow_list: { 'zh-CN': '关注列表加载', 'zh-TW': '跟隨清單載入', en: 'Follow List Loading', ja: 'フォロー一覧読み込み', ko: '팔로우 목록 로드', es: 'Carga de lista de seguimiento' },
     rlcat_media_probe: { 'zh-CN': '主页媒体检测', 'zh-TW': '個人檔案媒體偵測', en: 'Profile Media Probe', ja: 'メディアタブ検出', ko: '프로필 미디어 감지', es: 'Detección de medios del perfil' },
     // General settings & Language selector
@@ -1999,7 +1999,7 @@
     gen_cfg_imported: { 'zh-CN': '配置已导入', 'zh-TW': '設定已匯入', en: 'Config imported', ja: '設定をインポートしました', ko: '설정을 가져왔습니다', es: 'Configuración importada' },
     gen_invalid_json: { 'zh-CN': 'JSON 格式无效', 'zh-TW': 'JSON 格式無效', en: 'Invalid JSON format', ja: 'JSON 形式が無効です', ko: '유효하지 않은 JSON 형식', es: 'Formato JSON inválido' },
     gen_reset_t: { 'zh-CN': '恢复默认设置', 'zh-TW': '恢復預設設定', en: 'Reset to Defaults', ja: 'デフォルトに戻す', ko: '기본값으로 복원', es: 'Restablecer valores predeterminados' },
-    gen_reset_d: { 'zh-CN': '将所有选项重置为默认值，保留屏蔽记录。', 'zh-TW': '將所有選項重設為預設值，保留封鎖紀錄。', en: 'Resets all options to defaults while keeping block history.', ja: 'ブロック履歴を残したまま、すべての設定を初期化します。', ko: '차단 기록은 유지하면서 모든 옵션을 기본값으로 되돌립니다.', es: 'Restablece todas las opciones conservando el historial de bloqueos.' },
+    gen_reset_d: { 'zh-CN': '将所有选项重置为默认值，保留拉黑记录。', 'zh-TW': '將所有選項重設為預設值，保留封鎖紀錄。', en: 'Resets all options to defaults while keeping block history.', ja: 'ブロック履歴を残したまま、すべての設定を初期化します。', ko: '차단 기록은 유지하면서 모든 옵션을 기본값으로 되돌립니다.', es: 'Restablece todas las opciones conservando el historial de bloqueos.' },
     gen_reset_btn: { 'zh-CN': '恢复默认', 'zh-TW': '恢復預設', en: 'Reset', ja: '初期化', ko: '초기화', es: 'Restablecer' },
     gen_reset_done: { 'zh-CN': '已恢复默认设置', 'zh-TW': '已恢復預設設定', en: 'Restored default settings', ja: 'デフォルト設定に戻しました', ko: '기본 설정으로 복원했습니다', es: 'Ajustes restablecidos' },
     gen_health_t: { 'zh-CN': '网络拦截状态', 'zh-TW': '網路攔截狀態', en: 'Network Interceptor Status', ja: 'ネットワーク監視状態', ko: '네트워크 인터셉터 상태', es: 'Estado del interceptor de red' },
@@ -2060,16 +2060,16 @@
     dl_failed: { 'zh-CN': '下载失败，请检查油猴下载权限或网络', 'zh-TW': '下載失敗，請檢查腳本下載權限或網路', en: 'Download failed — check permissions or network', ja: '保存に失敗しました。権限や通信状態を確認してください', ko: '다운로드 실패 — 권한이나 네트워크를 확인하세요', es: 'Error de descarga — revisa permisos o red' },
     dl_open_new_tab: { 'zh-CN': '在新标签页打开', 'zh-TW': '在新分頁開啟', en: 'Open in new tab', ja: '新しいタブで開く', ko: '새 탭에서 열기', es: 'Abrir en nueva pestaña' },
     // Block / Unblock / Ad Sync
-    block_user: { 'zh-CN': '屏蔽 {handle}', 'zh-TW': '封鎖 {handle}', en: 'Block {handle}', ja: '{handle} をブロック', ko: '{handle} 차단', es: 'Bloquear a {handle}' },
-    unblock_user: { 'zh-CN': '取消屏蔽 {handle}', 'zh-TW': '取消封鎖 {handle}', en: 'Unblock {handle}', ja: '{handle} のブロック解除', ko: '{handle} 차단 해제', es: 'Desbloquear a {handle}' },
-    blocked_toast: { 'zh-CN': '已屏蔽 {handle}', 'zh-TW': '已封鎖 {handle}', en: 'Blocked {handle}', ja: '{handle} をブロックしました', ko: '{handle} 차단됨', es: '{handle} bloqueado' },
-    unblocked_toast: { 'zh-CN': '已取消屏蔽 {handle}', 'zh-TW': '已取消封鎖 {handle}', en: 'Unblocked {handle}', ja: '{handle} のブロックを解除しました', ko: '{handle} 차단 해제됨', es: '{handle} desbloqueado' },
-    block_failed: { 'zh-CN': '屏蔽 {handle} 失败：{err}', 'zh-TW': '封鎖 {handle} 失敗：{err}', en: 'Failed to block {handle}: {err}', ja: '{handle} のブロックに失敗: {err}', ko: '{handle} 차단 실패: {err}', es: 'Error al bloquear a {handle}: {err}' },
-    unblock_failed: { 'zh-CN': '解除屏蔽 {handle} 失败：{err}', 'zh-TW': '解除封鎖 {handle} 失敗：{err}', en: 'Failed to unblock {handle}: {err}', ja: '{handle} のブロック解除に失敗: {err}', ko: '{handle} 차단 해제 실패: {err}', es: 'Error al desbloquear a {handle}: {err}' },
+    block_user: { 'zh-CN': '拉黑 {handle}', 'zh-TW': '封鎖 {handle}', en: 'Block {handle}', ja: '{handle} をブロック', ko: '{handle} 차단', es: 'Bloquear a {handle}' },
+    unblock_user: { 'zh-CN': '取消拉黑 {handle}', 'zh-TW': '取消封鎖 {handle}', en: 'Unblock {handle}', ja: '{handle} のブロック解除', ko: '{handle} 차단 해제', es: 'Desbloquear a {handle}' },
+    blocked_toast: { 'zh-CN': '已拉黑 {handle}', 'zh-TW': '已封鎖 {handle}', en: 'Blocked {handle}', ja: '{handle} をブロックしました', ko: '{handle} 차단됨', es: '{handle} bloqueado' },
+    unblocked_toast: { 'zh-CN': '已取消拉黑 {handle}', 'zh-TW': '已取消封鎖 {handle}', en: 'Unblocked {handle}', ja: '{handle} のブロックを解除しました', ko: '{handle} 차단 해제됨', es: '{handle} desbloqueado' },
+    block_failed: { 'zh-CN': '拉黑 {handle} 失败：{err}', 'zh-TW': '封鎖 {handle} 失敗：{err}', en: 'Failed to block {handle}: {err}', ja: '{handle} のブロックに失敗: {err}', ko: '{handle} 차단 실패: {err}', es: 'Error al bloquear a {handle}: {err}' },
+    unblock_failed: { 'zh-CN': '取消拉黑 {handle} 失败：{err}', 'zh-TW': '解除封鎖 {handle} 失敗：{err}', en: 'Failed to unblock {handle}: {err}', ja: '{handle} のブロック解除に失敗: {err}', ko: '{handle} 차단 해제 실패: {err}', es: 'Error al desbloquear a {handle}: {err}' },
     undo: { 'zh-CN': '撤销', 'zh-TW': '復原', en: 'Undo', ja: '元に戻す', ko: '실행 취소', es: 'Deshacer' },
     view: { 'zh-CN': '查看', 'zh-TW': '檢視', en: 'View', ja: '表示', ko: '보기', es: 'Ver' },
-    ad_blocked_prefix: { 'zh-CN': '已屏蔽广告', 'zh-TW': '已封鎖廣告', en: 'Ad blocked', ja: '広告をブロック', ko: '광고 차단됨', es: 'Anuncio bloqueado' },
-    ad_unblocked_prefix: { 'zh-CN': '已取消屏蔽', 'zh-TW': '已取消封鎖', en: 'Unblocked', ja: 'ブロック解除', ko: '차단 해제됨', es: 'Desbloqueado' },
+    ad_blocked_prefix: { 'zh-CN': '已拉黑广告', 'zh-TW': '已封鎖廣告', en: 'Ad blocked', ja: '広告をブロック', ko: '광고 차단됨', es: 'Anuncio bloqueado' },
+    ad_unblocked_prefix: { 'zh-CN': '已取消拉黑', 'zh-TW': '已取消封鎖', en: 'Unblocked', ja: 'ブロック解除', ko: '차단 해제됨', es: 'Desbloqueado' },
     // Sync & Block History panel
     account_id_label: { 'zh-CN': '账号 {uid}', 'zh-TW': '帳號 {uid}', en: 'Account {uid}', ja: 'アカウント {uid}', ko: '계정 {uid}', es: 'Cuenta {uid}' },
     not_logged_in: { 'zh-CN': '未登录', 'zh-TW': '未登入', en: 'Not signed in', ja: '未ログイン', ko: '로그인 안 됨', es: 'Sin sesión' },
@@ -2087,13 +2087,13 @@
     sync_progress: { 'zh-CN': '正在同步 {handle} · {cur} / {total}', 'zh-TW': '正在同步 {handle} · {cur} / {total}', en: 'Syncing {handle} · {cur} / {total}', ja: '{handle} を同期中 · {cur} / {total}', ko: '{handle} 동기화 중 · {cur} / {total}', es: 'Sincronizando {handle} · {cur} / {total}' },
     sync_hard_lock: { 'zh-CN': '账号需要安全验证，同步已暂停。', 'zh-TW': '帳號需要安全驗證，同步已暫停。', en: 'Security check required; sync paused.', ja: 'アカウントのセキュリティ確認が必要なため同期を停止しました。', ko: '계정 보안 확인이 필요해 동기화를 중지했습니다.', es: 'Se requiere verificación de seguridad; sincronización pausada.' },
     sync_rl_paused: { 'zh-CN': '触发频率限制，同步已暂停，请稍后重试。', 'zh-TW': '觸發頻率限制，同步已暫停，請稍後重試。', en: 'Rate limited; sync paused. Please try again later.', ja: 'レート制限のため同期を一時停止しました。', ko: '속도 제한으로 동기화가 일시정지되었습니다.', es: 'Límite de frecuencia alcanzado; sincronización pausada.' },
-    sync_stopped: { 'zh-CN': '同步已停止 · 本次新增屏蔽 {n} 个', 'zh-TW': '同步已停止 · 本次新增封鎖 {n} 個', en: 'Sync stopped · Blocked {n} new', ja: '同期停止 · 新規ブロック {n} 件', ko: '동기화 중지 · 새로 차단 {n}개', es: 'Sincronización detenida · {n} bloqueados' },
+    sync_stopped: { 'zh-CN': '同步已停止 · 本次新增拉黑 {n} 个', 'zh-TW': '同步已停止 · 本次新增封鎖 {n} 個', en: 'Sync stopped · Blocked {n} new', ja: '同期停止 · 新規ブロック {n} 件', ko: '동기화 중지 · 새로 차단 {n}개', es: 'Sincronización detenida · {n} bloqueados' },
     sync_done: { 'zh-CN': '同步完成', 'zh-TW': '同步完成', en: 'Sync complete', ja: '同期完了', ko: '동기화 완료', es: 'Sincronización completa' },
-    sync_part_new: { 'zh-CN': '新增屏蔽 {n}', 'zh-TW': '新增封鎖 {n}', en: 'Blocked {n}', ja: '新規ブロック {n}', ko: '새로 차단 {n}', es: 'Bloqueados {n}' },
-    sync_part_already: { 'zh-CN': '原已屏蔽 {n}', 'zh-TW': '原已封鎖 {n}', en: 'Already blocked {n}', ja: 'ブロック済み {n}', ko: '이미 차단됨 {n}', es: 'Ya bloqueados {n}' },
+    sync_part_new: { 'zh-CN': '新增拉黑 {n}', 'zh-TW': '新增封鎖 {n}', en: 'Blocked {n}', ja: '新規ブロック {n}', ko: '새로 차단 {n}', es: 'Bloqueados {n}' },
+    sync_part_already: { 'zh-CN': '原已拉黑 {n}', 'zh-TW': '原已封鎖 {n}', en: 'Already blocked {n}', ja: 'ブロック済み {n}', ko: '이미 차단됨 {n}', es: 'Ya bloqueados {n}' },
     sync_part_skipped: { 'zh-CN': '跳过已关注 {n}', 'zh-TW': '略過已跟隨 {n}', en: 'Skipped followed {n}', ja: 'フォロー中スキップ {n}', ko: '팔로우 건너뜀 {n}', es: 'Seguidos omitidos {n}' },
-    sync_done_toast: { 'zh-CN': '已同步屏蔽 {n} 个广告账号到 {acct}', 'zh-TW': '已同步封鎖 {n} 個廣告帳號到 {acct}', en: 'Synced {n} ad blocks to {acct}', ja: '{acct} に {n} 件の広告ブロックを同期しました', ko: '{acct}에 광고 계정 {n}개 차단 동기화 완료', es: '{n} bloqueos sincronizados en {acct}' },
-    sync_done_notice: { 'zh-CN': '已同步屏蔽 {n} 个广告账号', 'zh-TW': '已同步封鎖 {n} 個廣告帳號', en: 'Synced {n} ad blocks', ja: '{n} 件の広告ブロックを同期しました', ko: '광고 계정 {n}개 차단 동기화됨', es: '{n} bloqueos de anuncios sincronizados' },
+    sync_done_toast: { 'zh-CN': '已同步拉黑 {n} 个广告账号到 {acct}', 'zh-TW': '已同步封鎖 {n} 個廣告帳號到 {acct}', en: 'Synced {n} ad blocks to {acct}', ja: '{acct} に {n} 件の広告ブロックを同期しました', ko: '{acct}에 광고 계정 {n}개 차단 동기화 완료', es: '{n} bloqueos sincronizados en {acct}' },
+    sync_done_notice: { 'zh-CN': '已同步拉黑 {n} 个广告账号', 'zh-TW': '已同步封鎖 {n} 個廣告帳號', en: 'Synced {n} ad blocks', ja: '{n} 件の広告ブロックを同期しました', ko: '광고 계정 {n}개 차단 동기화됨', es: '{n} bloqueos de anuncios sincronizados' },
     current_account: { 'zh-CN': '当前账号', 'zh-TW': '目前帳號', en: 'current account', ja: '現在のアカウント', ko: '현재 계정', es: 'cuenta actual' },
     pool_stats: { 'zh-CN': '共 {total} 个 · 已同步 {synced} · 待同步 {pending} · 已跳过 {skipped}', 'zh-TW': '共 {total} 個 · 已同步 {synced} · 待同步 {pending} · 已略過 {skipped}', en: '{total} total · {synced} synced · {pending} pending · {skipped} skipped', ja: '計 {total} · 同期済 {synced} · 未同期 {pending} · スキップ {skipped}', ko: '총 {total} · 동기화 {synced} · 대기 {pending} · 건너뜀 {skipped}', es: 'Total {total} · Sinc. {synced} · Pend. {pending} · Omit. {skipped}' },
     sync_stop_btn: { 'zh-CN': '停止同步', 'zh-TW': '停止同步', en: 'Stop Sync', ja: '同期を停止', ko: '동기화 중지', es: 'Detener' },
@@ -2106,19 +2106,19 @@
     pool_import_btn: { 'zh-CN': '导入名单', 'zh-TW': '匯入名單', en: 'Import', ja: 'インポート', ko: '가져오기', es: 'Importar' },
     collapse_btn: { 'zh-CN': '收起', 'zh-TW': '收合', en: 'Hide', ja: '閉じる', ko: '접기', es: 'Ocultar' },
     clear_btn: { 'zh-CN': '清空', 'zh-TW': '清空', en: 'Clear', ja: 'クリア', ko: '비우기', es: 'Limpiar' },
-    pool_cleared_status: { 'zh-CN': '共享屏蔽库已清空，不影响已屏蔽账号', 'zh-TW': '共享封鎖庫已清空，不影響已封鎖帳號', en: 'Shared blocklist cleared (already-blocked accounts unaffected)', ja: '共有リストをクリアしました（ブロック済みには影響しません）', ko: '공유 차단 목록을 비웠습니다 (이미 차단된 계정은 유지됨)', es: 'Lista vaciada (no afecta a cuentas ya bloqueadas)' },
-    pool_cleared_toast: { 'zh-CN': '已清空共享屏蔽库', 'zh-TW': '已清空共享封鎖庫', en: 'Cleared shared blocklist', ja: '共有ブロックリストをクリアしました', ko: '공유 차단 목록을 비웠습니다', es: 'Lista compartida vaciada' },
+    pool_cleared_status: { 'zh-CN': '共享拉黑库已清空，不影响已拉黑账号', 'zh-TW': '共享封鎖庫已清空，不影響已封鎖帳號', en: 'Shared blocklist cleared (already-blocked accounts unaffected)', ja: '共有リストをクリアしました（ブロック済みには影響しません）', ko: '공유 차단 목록을 비웠습니다 (이미 차단된 계정은 유지됨)', es: 'Lista vaciada (no afecta a cuentas ya bloqueadas)' },
+    pool_cleared_toast: { 'zh-CN': '已清空共享拉黑库', 'zh-TW': '已清空共享封鎖庫', en: 'Cleared shared blocklist', ja: '共有ブロックリストをクリアしました', ko: '공유 차단 목록을 비웠습니다', es: 'Lista compartida vaciada' },
     pool_hint: { 'zh-CN': '同浏览器账号自动共享名单；跨浏览器或跨设备可使用导入与导出。', 'zh-TW': '同瀏覽器帳號自動共享名單；跨瀏覽器或跨裝置可使用匯入與匯出。', en: 'Accounts in the same browser share this list automatically; use Export/Import across browsers.', ja: '同一ブラウザ内のアカウントで自動共有されます。別ブラウザにはエクスポート/インポートをご利用ください。', ko: '같은 브라우저 계정은 자동 공유되며 다른 브라우저에서는 내보내기/가져오기를 사용하세요.', es: 'Se comparte automáticamente en este navegador; usa Exportar/Importar entre dispositivos.' },
     pool_import_ph: { 'zh-CN': '粘贴导出的 JSON 名单...', 'zh-TW': '貼上匯出的 JSON 名單...', en: 'Paste exported JSON list...', ja: 'エクスポートした JSON リストを貼り付け...', ko: '내보낸 JSON 목록 붙여넣기...', es: 'Pega el JSON de la lista...' },
     pool_imported_status: { 'zh-CN': '导入完成，新增 {n} 个账号', 'zh-TW': '匯入完成，新增 {n} 個帳號', en: 'Imported {n} new accounts', ja: 'インポート完了（新規 {n} 件）', ko: '가져오기 완료 ({n}개 추가)', es: 'Importadas {n} cuentas nuevas' },
     pool_imported_toast: { 'zh-CN': '已合并 {n} 个新账号', 'zh-TW': '已合併 {n} 個新帳號', en: 'Merged {n} new accounts', ja: '{n} 件を統合しました', ko: '{n}개 새 계정 병합됨', es: '{n} cuentas combinadas' },
     history_summary: { 'zh-CN': '共 {total} 条 · 手动 {manual} · 自动 {auto} · 同步 {sync}', 'zh-TW': '共 {total} 筆 · 手動 {manual} · 自動 {auto} · 同步 {sync}', en: '{total} total · {manual} manual · {auto} auto · {sync} synced', ja: '計 {total} · 手動 {manual} · 自動 {auto} · 同期 {sync}', ko: '총 {total} · 수동 {manual} · 자동 {auto} · 동기화 {sync}', es: 'Total {total} · Manual {manual} · Auto {auto} · Sinc. {sync}' },
-    history_cleared: { 'zh-CN': '已清空当前账号记录，不影响已屏蔽账号', 'zh-TW': '已清空目前帳號紀錄，不影響已封鎖帳號', en: 'Cleared current account history (blocks unaffected)', ja: 'このアカウントの履歴をクリアしました', ko: '현재 계정 기록을 비웠습니다', es: 'Historial de la cuenta vaciado' },
-    history_empty: { 'zh-CN': '暂无屏蔽记录', 'zh-TW': '尚無封鎖紀錄', en: 'No block history yet', ja: 'ブロック履歴はありません', ko: '차단 기록이 없습니다', es: 'Sin historial de bloqueos' },
+    history_cleared: { 'zh-CN': '已清空当前账号记录，不影响已拉黑账号', 'zh-TW': '已清空目前帳號紀錄，不影響已封鎖帳號', en: 'Cleared current account history (blocks unaffected)', ja: 'このアカウントの履歴をクリアしました', ko: '현재 계정 기록을 비웠습니다', es: 'Historial de la cuenta vaciado' },
+    history_empty: { 'zh-CN': '暂无拉黑记录', 'zh-TW': '尚無封鎖紀錄', en: 'No block history yet', ja: 'ブロック履歴はありません', ko: '차단 기록이 없습니다', es: 'Sin historial de bloqueos' },
     tag_auto: { 'zh-CN': '自动', 'zh-TW': '自動', en: 'Auto', ja: '自動', ko: '자동', es: 'Auto' },
     tag_sync: { 'zh-CN': '同步', 'zh-TW': '同步', en: 'Sync', ja: '同期', ko: '동기화', es: 'Sinc.' },
     tag_manual: { 'zh-CN': '手动', 'zh-TW': '手動', en: 'Manual', ja: '手動', ko: '수동', es: 'Manual' },
-    unblock_btn: { 'zh-CN': '取消屏蔽', 'zh-TW': '取消封鎖', en: 'Unblock', ja: '解除', ko: '차단 해제', es: 'Desbloquear' },
+    unblock_btn: { 'zh-CN': '取消拉黑', 'zh-TW': '取消封鎖', en: 'Unblock', ja: '解除', ko: '차단 해제', es: 'Desbloquear' },
     processing_btn: { 'zh-CN': '处理中...', 'zh-TW': '處理中...', en: 'Working...', ja: '処理中...', ko: '처리 중...', es: 'Procesando...' },
     // Rate-limit & Retry UI
     rl_isolated: { 'zh-CN': '独立隔离', 'zh-TW': '獨立隔離', en: 'Isolated', ja: 'アカウント分離', ko: '독립 격리', es: 'Aislado' },
@@ -2146,8 +2146,8 @@
     rl_done_tag: { 'zh-CN': '已{act}', 'zh-TW': '已{act}', en: 'Done: {act}', ja: '{act}完了', ko: '{act} 완료', es: 'Hecho: {act}' },
     rl_act_follow: { 'zh-CN': '关注', 'zh-TW': '跟隨', en: 'Follow', ja: 'フォロー', ko: '팔로우', es: 'Seguir' },
     rl_act_unfollow: { 'zh-CN': '取消关注', 'zh-TW': '取消跟隨', en: 'Unfollow', ja: 'フォロー解除', ko: '언팔로우', es: 'Dejar de seguir' },
-    rl_act_block: { 'zh-CN': '屏蔽', 'zh-TW': '封鎖', en: 'Block', ja: 'ブロック', ko: '차단', es: 'Bloquear' },
-    rl_act_unblock: { 'zh-CN': '取消屏蔽', 'zh-TW': '取消封鎖', en: 'Unblock', ja: 'ブロック解除', ko: '차단 해제', es: 'Desbloquear' },
+    rl_act_block: { 'zh-CN': '拉黑', 'zh-TW': '封鎖', en: 'Block', ja: 'ブロック', ko: '차단', es: 'Bloquear' },
+    rl_act_unblock: { 'zh-CN': '取消拉黑', 'zh-TW': '取消封鎖', en: 'Unblock', ja: 'ブロック解除', ko: '차단 해제', es: 'Desbloquear' },
     rl_hard_lock_toast: { 'zh-CN': '账号需要安全验证，已暂停自动重试', 'zh-TW': '帳號需要安全驗證，已暫停自動重試', en: 'Security check required; auto-retry paused', ja: 'セキュリティ確認が必要なため自動リトライを停止しました', ko: '보안 확인이 필요해 자동 재시도를 중지했습니다', es: 'Verificación de seguridad requerida; reintentos pausados' },
     rl_draining_toast: { 'zh-CN': '正在执行重试队列，请稍候', 'zh-TW': '正在執行重試佇列，請稍候', en: 'Retry queue is already running', ja: 'リトライを実行中です。しばらくお待ちください', ko: '재시도 대기열이 실행 중입니다', es: 'La cola de reintentos ya está en curso' },
     rl_other_tab_toast: { 'zh-CN': '另一个标签页正在执行当前账号的重试队列', 'zh-TW': '另一個分頁正在執行目前帳號的重試佇列', en: 'Another tab is running retries for this account', ja: '別のタブでこのアカウントのリトライを実行中です', ko: '다른 탭에서 이 계정의 재시도를 실행 중입니다', es: 'Otra pestaña está ejecutando los reintentos' },
@@ -2273,9 +2273,9 @@
     follow_err_http: { 'zh-CN': '加载失败 (HTTP {status})', 'zh-TW': '載入失敗 (HTTP {status})', en: 'Load failed (HTTP {status})', ja: '読み込み失敗 (HTTP {status})', ko: '로드 실패 (HTTP {status})', es: 'Error de carga (HTTP {status})' },
     follow_err_net: { 'zh-CN': '网络请求异常，请稍后重试', 'zh-TW': '網路請求異常，請稍後重試', en: 'Network error; please retry later', ja: 'ネットワークエラーが発生しました。後でお試しください', ko: '네트워크 오류가 발생했습니다. 나중에 다시 시도하세요', es: 'Error de red; inténtalo más tarde' },
     follow_search_input_aria: { 'zh-CN': '搜索当前列表用户名字、用户名或简介', 'zh-TW': '搜尋目前清單使用者名稱、帳號或簡介', en: 'Search users in this list by name, handle, or bio', ja: '現在のリスト内のユーザーを名前・ID・プロフィールで検索', ko: '현재 목록의 사용자 이름, 핸들 또는 자기소개 검색', es: 'Buscar usuarios en esta lista por nombre, usuario o biografía' },
-    aria_hide_tbtn: { 'zh-CN': '屏蔽推文按钮：{label}', 'zh-TW': '隱藏貼文按鈕：{label}', en: 'Hide post button: {label}', ja: 'ポストボタンを非表示: {label}', ko: '게시물 버튼 숨기기: {label}', es: 'Ocultar botón de publicación: {label}' },
-    aria_hide_left: { 'zh-CN': '屏蔽侧边栏：{label}', 'zh-TW': '隱藏側邊欄：{label}', en: 'Hide sidebar item: {label}', ja: 'サイドバー項目を非表示: {label}', ko: '사이드바 항목 숨기기: {label}', es: 'Ocultar elemento lateral: {label}' },
-    aria_hide_right: { 'zh-CN': '屏蔽右侧栏：{label}', 'zh-TW': '隱藏右側欄：{label}', en: 'Hide right sidebar item: {label}', ja: '右サイドバー項目を非表示: {label}', ko: '오른쪽 사이드바 항목 숨기기: {label}', es: 'Ocultar elemento derecho: {label}' },
+    aria_hide_tbtn: { 'zh-CN': '隐藏推文按钮：{label}', 'zh-TW': '隱藏貼文按鈕：{label}', en: 'Hide post button: {label}', ja: 'ポストボタンを非表示: {label}', ko: '게시물 버튼 숨기기: {label}', es: 'Ocultar botón de publicación: {label}' },
+    aria_hide_left: { 'zh-CN': '隐藏侧边栏：{label}', 'zh-TW': '隱藏側邊欄：{label}', en: 'Hide sidebar item: {label}', ja: 'サイドバー項目を非表示: {label}', ko: '사이드바 항목 숨기기: {label}', es: 'Ocultar elemento lateral: {label}' },
+    aria_hide_right: { 'zh-CN': '隐藏右侧栏：{label}', 'zh-TW': '隱藏右側欄：{label}', en: 'Hide right sidebar item: {label}', ja: '右サイドバー項目を非表示: {label}', ko: '오른쪽 사이드바 항목 숨기기: {label}', es: 'Ocultar elemento derecho: {label}' },
     likes_repost_btn: { 'zh-CN': '转帖', 'zh-TW': '轉發', en: 'Repost', ja: 'リポスト', ko: '재게시', es: 'Repostear' },
     likes_views_btn: { 'zh-CN': '浏览量', 'zh-TW': '查看次數', en: 'Views', ja: '表示回数', ko: '조회수', es: 'Visualizaciones' },
     likes_share_via: { 'zh-CN': '通过以下方式分享帖子…', 'zh-TW': '透過以下方式分享貼文…', en: 'Share post via…', ja: '他の方法でポストを共有…', ko: '다음으로 게시물 공유…', es: 'Compartir publicación vía…' },
@@ -2684,15 +2684,132 @@
     }
   }
 
+  const PROFILE_MEDIA_SESSION_CACHE_KEY = 'xenh_profile_media_cache_v1';
+  const PROFILE_MEDIA_SESSION_MAX_AGE_MS = 30 * 60_000;
+  const PROFILE_MEDIA_SESSION_MAX_ENTRIES = 80;
+  const OWN_HANDLE_SESSION_KEY = 'xenh_own_handle_v1';
+  let profileMediaCacheHydratedForUid = null;
+
+  function ensureProfileMediaCacheHydrated() {
+    if (!stateInitialized) return;
+    const acctUid = getLoggedInUserId() || 'anon';
+    if (profileMediaCacheHydratedForUid === acctUid) return;
+    profileMediaCacheHydratedForUid = acctUid;
+    try {
+      const raw = sessionStorage.getItem(PROFILE_MEDIA_SESSION_CACHE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || parsed.accountUid !== acctUid || !Array.isArray(parsed.entries)) return;
+      const now = Date.now();
+      for (const item of parsed.entries) {
+        if (!Array.isArray(item) || item.length < 2) continue;
+        const [k, v] = item;
+        if (!k || !v || typeof v !== 'object' || !v.results) continue;
+        if (typeof v.ts !== 'number' || now - v.ts > PROFILE_MEDIA_SESSION_MAX_AGE_MS) continue;
+        if (state.profileMediaCache.has(k)) continue;
+        state.profileMediaCache.set(k, {
+          userId: String(v.userId || ''),
+          screenName: String(v.screenName || '').toLowerCase(),
+          ts: v.ts,
+          status: 'done',
+          hadFailure: false,
+          results: {
+            videos: v.results.videos || 'unknown',
+            photos: v.results.photos || 'unknown',
+            live: v.results.live || 'unknown',
+          },
+          inFlight: null,
+          liveEnabled: v.liveEnabled !== false,
+        });
+      }
+    } catch (_) {}
+  }
+
+  function persistProfileMediaCacheToSession() {
+    if (!stateInitialized) return;
+    try {
+      const acctUid = getLoggedInUserId() || 'anon';
+      const now = Date.now();
+      const entries = [];
+      for (const [k, v] of state.profileMediaCache.entries()) {
+        if (!v || v.status !== 'done' || v.hadFailure) continue;
+        if (typeof v.ts !== 'number' || now - v.ts > PROFILE_MEDIA_SESSION_MAX_AGE_MS) continue;
+        entries.push([
+          k,
+          {
+            userId: String(v.userId || ''),
+            screenName: String(v.screenName || '').toLowerCase(),
+            ts: v.ts,
+            results: {
+              videos: v.results?.videos || 'unknown',
+              photos: v.results?.photos || 'unknown',
+              live: v.results?.live || 'unknown',
+            },
+            liveEnabled: v.liveEnabled !== false,
+          },
+        ]);
+      }
+      const trimmed =
+        entries.length > PROFILE_MEDIA_SESSION_MAX_ENTRIES
+          ? entries.slice(entries.length - PROFILE_MEDIA_SESSION_MAX_ENTRIES)
+          : entries;
+      sessionStorage.setItem(
+        PROFILE_MEDIA_SESSION_CACHE_KEY,
+        JSON.stringify({ accountUid: acctUid, entries: trimmed })
+      );
+    } catch (_) {}
+  }
+
+  function clearPersistedProfileMediaCache() {
+    profileMediaCacheHydratedForUid = null;
+    try {
+      sessionStorage.removeItem(PROFILE_MEDIA_SESSION_CACHE_KEY);
+    } catch (_) {}
+  }
+
+  function findProfileMediaCacheEntry(uid, lowerHandle) {
+    ensureProfileMediaCacheHydrated();
+    const normUid = String(uid || '');
+    const normHandle = String(lowerHandle || '').toLowerCase();
+    const handleKey = normHandle ? `handle:${normHandle}` : '';
+    let entry = normUid ? state.profileMediaCache.get(normUid) : null;
+    if (!entry && handleKey && state.profileMediaCache.has(handleKey)) {
+      entry = state.profileMediaCache.get(handleKey);
+      if (normUid) {
+        state.profileMediaCache.delete(handleKey);
+        entry.userId = normUid;
+        state.profileMediaCache.set(normUid, entry);
+      }
+    }
+    if (!entry && normHandle) {
+      for (const [k, v] of state.profileMediaCache.entries()) {
+        if (v && v.screenName === normHandle) {
+          entry = v;
+          if (normUid && k !== normUid) {
+            state.profileMediaCache.delete(k);
+            entry.userId = normUid;
+            state.profileMediaCache.set(normUid, entry);
+          }
+          break;
+        }
+      }
+    }
+    if (entry && normHandle && !entry.screenName) {
+      entry.screenName = normHandle;
+    }
+    return entry || null;
+  }
+
   function recordPassiveMediaAvailability(userId, screenName, kind, hasContent) {
     if (typeof hasContent !== 'boolean' || !kind) return;
+    ensureProfileMediaCacheHydrated();
     const uid = String(userId || '');
     const lowerHandle = String(screenName || '').toLowerCase();
     const resolvedUid =
       uid || (lowerHandle && state.profileUserByHandle.get(lowerHandle)?.userId) || '';
     const cacheKey = resolvedUid || (lowerHandle ? `handle:${lowerHandle}` : '');
     if (!cacheKey) return;
-    let entry = state.profileMediaCache.get(cacheKey);
+    let entry = findProfileMediaCacheEntry(resolvedUid, lowerHandle);
     if (!entry) {
       entry = {
         userId: resolvedUid,
@@ -2704,9 +2821,14 @@
         liveEnabled: true,
       };
     } else {
+      const existingKey = entry.userId || (entry.screenName ? `handle:${entry.screenName}` : cacheKey);
+      state.profileMediaCache.delete(existingKey);
       state.profileMediaCache.delete(cacheKey);
+      if (resolvedUid && !entry.userId) entry.userId = resolvedUid;
+      if (lowerHandle && !entry.screenName) entry.screenName = lowerHandle;
     }
-    state.profileMediaCache.set(cacheKey, entry);
+    const storeKey = entry.userId || cacheKey;
+    state.profileMediaCache.set(storeKey, entry);
     while (state.profileMediaCache.size > 100) {
       const oldestKey = state.profileMediaCache.keys().next().value;
       if (oldestKey === undefined) break;
@@ -2720,6 +2842,8 @@
       (entry.results.live !== 'unknown' || entry.liveEnabled === false)
     ) {
       entry.status = 'done';
+      entry.hadFailure = false;
+      persistProfileMediaCacheToSession();
     }
   }
 
@@ -4202,10 +4326,19 @@
       const nativeFetch = rawWin && typeof rawWin.fetch === 'function' ? rawWin.fetch : null;
       if (nativeFetch && !origPageFetch) {
         origPageFetch = nativeFetch;
+        // Firefox/Zen Xray safety: never pass sandbox `arguments` to page-realm `nativeFetch.apply()`,
+        // which throws `Error: Permission denied to access property "length"` when page Function.prototype.apply
+        // reads `arguments.length`. Forward positional args via `.call(...)` just like XHR open/send wrappers.
+        const callNativeFetch = (ctx, argLen, input, init) => {
+          if (argLen === 0) return nativeFetch.call(ctx);
+          if (argLen === 1) return nativeFetch.call(ctx, input);
+          return nativeFetch.call(ctx, input, init);
+        };
         const fetchWrapper = function (input, init) {
-          const fetchThis = this || rawWin;
+          const argLen = arguments.length;
+          const fetchThis = !this || this === window || this === pageWin ? rawWin : this;
           if (internalFetchDepth > 0) {
-            return nativeFetch.apply(fetchThis, arguments);
+            return callNativeFetch(fetchThis, argLen, input, init);
           }
           let urlStr = '';
           try {
@@ -4216,20 +4349,25 @@
           interceptorStats.fetchOpened++;
           const kind = classifyInterceptedUrl(urlStr);
           if (!kind) {
-            return nativeFetch.apply(fetchThis, arguments);
+            return callNativeFetch(fetchThis, argLen, input, init);
           }
 
           const reqHeaders = kind === 'follow_list' ? {} : null;
-          try {
-            extractHeadersFromFetchArgs(input, init, reqHeaders);
-          } catch (_) {}
-          const sendBody = init && init.body !== undefined ? serializeRequestBodySafe(init.body) : '';
+          let sendBody = '';
+          let reqMethod = 'GET';
           const isGqlKind =
             kind === 'follow_list' || kind === 'profile_gql' || kind === 'other_gql';
-          if (isGqlKind) {
-            observeAnyGqlOpen(urlStr, sendBody);
-            if (kind === 'profile_gql') observeProfileGqlOpen(urlStr, sendBody);
-          }
+          try {
+            extractHeadersFromFetchArgs(input, init, reqHeaders);
+            if (init && init.body !== undefined) {
+              sendBody = serializeRequestBodySafe(init.body);
+            }
+            reqMethod = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+            if (isGqlKind) {
+              observeAnyGqlOpen(urlStr, sendBody);
+              if (kind === 'profile_gql') observeProfileGqlOpen(urlStr, sendBody);
+            }
+          } catch (_) {}
 
           let openRouteHandle = '';
           let followIdxKey = '';
@@ -4256,7 +4394,7 @@
           const meta = {
             url: urlStr,
             kind,
-            method: String((init && init.method) || (input && input.method) || 'GET').toUpperCase(),
+            method: reqMethod,
             routeHandle: openRouteHandle,
             reqHeaders,
             sendBody,
@@ -4284,7 +4422,7 @@
 
           let origPromise;
           try {
-            origPromise = nativeFetch.apply(fetchThis, arguments);
+            origPromise = callNativeFetch(fetchThis, argLen, input, init);
           } catch (syncErr) {
             finishFollowTrack(0);
             throw syncErr;
@@ -4744,7 +4882,28 @@
     'monetization',
   ]);
 
+  function rememberOwnHandleForUid(myUid, handle) {
+    if (!myUid || !handle) return;
+    try {
+      sessionStorage.setItem(OWN_HANDLE_SESSION_KEY, `${myUid}:${handle}`);
+    } catch (_) {}
+  }
+
+  function readRememberedOwnHandle(myUid) {
+    if (!myUid) return '';
+    try {
+      const raw = sessionStorage.getItem(OWN_HANDLE_SESSION_KEY) || '';
+      const prefix = `${myUid}:`;
+      if (raw.startsWith(prefix)) {
+        const h = raw.slice(prefix.length).trim().toLowerCase();
+        if (h && !RESERVED_X_ROOTS.has(h)) return h;
+      }
+    } catch (_) {}
+    return '';
+  }
+
   function getLoggedInHandle() {
+    const myUid = getLoggedInUserId();
     let profileLink = cachedProfileLinkEl;
     if (!profileLink || !profileLink.isConnected) {
       profileLink = document.querySelector('[data-testid="AppTabBar_Profile_Link"]');
@@ -4776,7 +4935,10 @@
     const href = profileLink ? profileLink.getAttribute('href') : '';
     if (href && href.startsWith('/')) {
       const h = href.slice(1).split('/')[0].toLowerCase();
-      if (h && !RESERVED_X_ROOTS.has(h)) return h;
+      if (h && !RESERVED_X_ROOTS.has(h)) {
+        rememberOwnHandleForUid(myUid, h);
+        return h;
+      }
     }
     try {
       const acctBtn =
@@ -4786,22 +4948,36 @@
         );
       if (acctBtn) {
         const m = String(acctBtn.textContent || '').match(/@([a-zA-Z0-9_]{1,20})\b/);
-        if (m && m[1]) return m[1].toLowerCase();
+        if (m && m[1]) {
+          const h = m[1].toLowerCase();
+          rememberOwnHandleForUid(myUid, h);
+          return h;
+        }
       }
     } catch (_) {}
     const relayViewer = getRelayViewerInfo();
     if (relayViewer && relayViewer.screenName) {
-      return relayViewer.screenName.toLowerCase();
+      const h = relayViewer.screenName.toLowerCase();
+      rememberOwnHandleForUid(myUid, h);
+      return h;
     }
-    const myUid = getLoggedInUserId();
     if (myUid) {
       const cachedProf = stateInitialized && state.profileUserById.get(myUid);
-      if (cachedProf && cachedProf.screenName) return cachedProf.screenName.toLowerCase();
+      if (cachedProf && cachedProf.screenName) {
+        const h = cachedProf.screenName.toLowerCase();
+        rememberOwnHandleForUid(myUid, h);
+        return h;
+      }
       try {
         const initialUser = rawWin?.__INITIAL_STATE__?.entities?.users?.entities?.[myUid];
         const sn = initialUser && String(initialUser.screen_name || '').trim().toLowerCase();
-        if (sn) return sn;
+        if (sn) {
+          rememberOwnHandleForUid(myUid, sn);
+          return sn;
+        }
       } catch (_) {}
+      const remembered = readRememberedOwnHandle(myUid);
+      if (remembered) return remembered;
     }
     return '';
   }
@@ -5082,7 +5258,7 @@
   // =========================================================================
   const RATE_LIMIT_CATEGORY_LABELS = Object.freeze({
     follow: '关注与取消关注',
-    block: '屏蔽与取消屏蔽',
+    block: '拉黑与取消拉黑',
     follow_list: '关注列表加载',
     media_probe: '主页媒体检测',
   });
@@ -6798,6 +6974,7 @@
       state.followSearchError = '';
       state.lastFollowSearchRenderSig = '';
       state.profileMediaCache.clear();
+      clearPersistedProfileMediaCache();
       state.profileUserByHandle.clear();
       state.profileUserById.clear();
       if (switchedAccount) {
@@ -17428,15 +17605,8 @@
     if (userRec.blocking || userRec.blockedBy) return null;
     if (userRec.protected && !userRec.following && !isOwnProfile) return null;
 
-    // Migrate any passive handle-keyed entry once userId is known
-    const handleCacheKey = lowerHandle ? `handle:${lowerHandle}` : '';
-    let entry = state.profileMediaCache.get(cacheKey);
-    if (!entry && uid && handleCacheKey && state.profileMediaCache.has(handleCacheKey)) {
-      entry = state.profileMediaCache.get(handleCacheKey);
-      state.profileMediaCache.delete(handleCacheKey);
-      entry.userId = uid;
-      state.profileMediaCache.set(uid, entry);
-    }
+    // Migrate any passive/session handle-keyed entry once userId is known (and match handle when uid isn't resolved yet)
+    let entry = findProfileMediaCacheEntry(uid, lowerHandle);
 
     const ttlMs = entry && entry.hadFailure ? 15_000 : isOwnProfile ? 5 * 60_000 : 10 * 60_000;
     if (entry && entry.status === 'done' && Date.now() - entry.ts < ttlMs) {
@@ -17467,15 +17637,15 @@
     } else {
       const expired = entry.status === 'done' && Date.now() - entry.ts >= ttlMs;
       entry.liveEnabled = Boolean(liveEnabled);
-      // Keep previously settled tabs interactive during TTL background refresh instead of freezing them
+      // Keep previously settled tabs stable during TTL background refresh instead of freezing or flashing empty tabs
       isBackgroundRefresh = expired && !entry.hadFailure;
       if (!isBackgroundRefresh) {
         entry.status = 'loading';
-      }
-      if (expired) {
-        for (const k of PROFILE_MEDIA_KINDS) {
-          if (entry.results[k] !== 'has') {
-            entry.results[k] = 'unknown';
+        if (expired) {
+          for (const k of PROFILE_MEDIA_KINDS) {
+            if (entry.results[k] !== 'has') {
+              entry.results[k] = 'unknown';
+            }
           }
         }
       }
@@ -17486,6 +17656,7 @@
       entry.hadFailure = false;
       entry.status = 'done';
       entry.ts = Date.now();
+      persistProfileMediaCacheToSession();
       return entry;
     }
 
@@ -17497,29 +17668,50 @@
       entry.results.live = 'empty';
     }
 
-    const kindsToProbe = PROFILE_MEDIA_KINDS.filter((k) => entry.results[k] === 'unknown');
+    const kindsToProbe = isBackgroundRefresh
+      ? PROFILE_MEDIA_KINDS.filter((k) => {
+          if (entry.results[k] === 'has') return false;
+          if (k === 'live' && !liveEnabled) return false;
+          if ((k === 'videos' || k === 'photos') && userRec.mediaCount === 0) return false;
+          return true;
+        })
+      : PROFILE_MEDIA_KINDS.filter((k) => entry.results[k] === 'unknown');
     if (kindsToProbe.length === 0) {
       entry.hadFailure = false;
       entry.status = 'done';
       entry.ts = Date.now();
+      persistProfileMediaCacheToSession();
       return entry;
     }
 
+    const bgResults = isBackgroundRefresh ? {} : null;
     const runPromise = Promise.all(
       kindsToProbe.map(async (kind) => {
         const verdict = await probeSingleProfileMediaKind(userRec, kind);
-        // Preserve any fresher passive XHR verdict that arrived while probing
-        if (entry.results[kind] === 'unknown') {
+        if (bgResults) {
+          bgResults[kind] = verdict;
+        } else if (entry.results[kind] === 'unknown') {
+          // Preserve any fresher passive XHR verdict that arrived while probing
           entry.results[kind] = verdict;
         }
       })
     )
       .catch(() => {})
       .finally(() => {
+        if (bgResults) {
+          for (const kind of kindsToProbe) {
+            if (bgResults[kind] === 'has' || bgResults[kind] === 'empty') {
+              entry.results[kind] = bgResults[kind];
+            }
+          }
+        }
         entry.inFlight = null;
-        entry.hadFailure = kindsToProbe.some((k) => entry.results[k] === 'unknown');
+        entry.hadFailure = bgResults
+          ? kindsToProbe.some((k) => bgResults[k] === 'unknown')
+          : kindsToProbe.some((k) => entry.results[k] === 'unknown');
         entry.status = 'done';
         entry.ts = Date.now();
+        persistProfileMediaCacheToSession();
         scheduleScan();
       });
 
@@ -17664,6 +17856,8 @@
 
   function applyBaseUiTabActiveState(link, isSelected) {
     if (!link) return;
+    link.setAttribute('aria-selected', String(Boolean(isSelected)));
+    link.setAttribute('tabindex', isSelected ? '0' : '-1');
     if (isSelected) {
       link.setAttribute('data-active', '');
       link.setAttribute('data-composite-item-active', '');
@@ -17675,6 +17869,384 @@
     if (underline) {
       underline.style.visibility = isSelected ? 'visible' : '';
     }
+  }
+
+  // Matches X's New UI (Base UI) native underline FLIP transition: 200ms Material standard curve
+  const BASE_UI_TAB_SLIDE_TIMING = Object.freeze({
+    duration: 200,
+    easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+  });
+  const baseUiTabFlipMap = new WeakMap();
+
+  function isReducedMotionPreferred() {
+    try {
+      return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isBaseUiTablist(tablist) {
+    return Boolean(tablist && tablist.querySelector('[data-tab-underline="true"]'));
+  }
+
+  function getTabLinkInSlot(slot) {
+    if (!slot) return null;
+    return slot.getAttribute('role') === 'tab' ? slot : slot.querySelector('[role="tab"], a');
+  }
+
+  function setSlotTabHref(slot, link, targetUrl) {
+    if (link && link.tagName === 'A') {
+      link.setAttribute('href', targetUrl);
+    } else if (slot && slot.tagName === 'A') {
+      slot.setAttribute('href', targetUrl);
+    } else if (link) {
+      const innerA = link.querySelector('a[href]') || (link.closest && link.closest('a[href]'));
+      if (innerA) innerA.setAttribute('href', targetUrl);
+    }
+  }
+
+  function findVisibleActiveBaseUiUnderline(tablist) {
+    if (!isBaseUiTablist(tablist)) return null;
+    const pickFromTab = (tab, isCustom) => {
+      if (!tab) return null;
+      const ul = tab.querySelector('[data-tab-underline="true"]');
+      if (!ul) return null;
+      if (
+        !isCustom &&
+        tablist.classList.contains('xenh-likes-view-active') &&
+        ul.getAttribute('data-xenh-muted-indicator') === '1'
+      ) {
+        return null;
+      }
+      const rect = ul.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return null;
+      return { tab, underline: ul, rect, isCustom };
+    };
+
+    if (tablist.classList.contains('xenh-likes-view-active')) {
+      const likesTab = tablist.querySelector('[role="tab"].xenh-likes-tab-link[data-active]');
+      const hit = pickFromTab(likesTab, true);
+      if (hit) return hit;
+    }
+
+    const mediaTab = tablist.querySelector('[role="tab"].xenh-media-tab-link[data-active]');
+    const mediaHit = pickFromTab(mediaTab, true);
+    if (mediaHit) return mediaHit;
+
+    const nativeActiveTabs = tablist.querySelectorAll(
+      '[role="tab"][data-active]:not(.xenh-media-tab-link):not(.xenh-likes-tab-link)'
+    );
+    for (const nt of nativeActiveTabs) {
+      if (nt.closest && nt.closest('[data-xenh-media-orig="1"], [data-xenh-likes-orig="1"]')) continue;
+      const hit = pickFromTab(nt, false);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function getBaseUiTabFlipTracker(tablist, handle) {
+    let tracker = baseUiTabFlipMap.get(tablist);
+    if (!tracker) {
+      tracker = {
+        handle: handle || '',
+        lastUnderline: null,
+        lastRect: null,
+        lastIsCustom: false,
+        pendingFrom: null,
+        anim: null,
+        rafId: 0,
+        observer: null,
+      };
+      baseUiTabFlipMap.set(tablist, tracker);
+    } else if (handle && tracker.handle && tracker.handle !== handle) {
+      if (tracker.rafId) cancelAnimationFrame(tracker.rafId);
+      if (tracker.anim) {
+        try {
+          tracker.anim.cancel();
+        } catch (_) {}
+      }
+      tracker.handle = handle;
+      tracker.lastUnderline = null;
+      tracker.lastRect = null;
+      tracker.lastIsCustom = false;
+      tracker.pendingFrom = null;
+      tracker.anim = null;
+      tracker.rafId = 0;
+    } else if (handle && !tracker.handle) {
+      tracker.handle = handle;
+    }
+    return tracker;
+  }
+
+  function captureBaseUiTabFlipOrigin(tablist, handle, options) {
+    if (!isBaseUiTablist(tablist)) return;
+    const tracker = getBaseUiTabFlipTracker(tablist, handle);
+    const now = Date.now();
+    const preserveRecent = Boolean(options && options.preserveRecentPending);
+    if (preserveRecent && tracker.pendingFrom && now - tracker.pendingFrom.ts < 800) {
+      return;
+    }
+    const cur = findVisibleActiveBaseUiUnderline(tablist);
+    if (cur && cur.rect.width > 0) {
+      const snap = { left: cur.rect.left, width: cur.rect.width };
+      tracker.lastUnderline = cur.underline;
+      tracker.lastRect = snap;
+      tracker.lastIsCustom = cur.isCustom;
+      tracker.pendingFrom = {
+        underline: cur.underline,
+        rect: snap,
+        isCustom: cur.isCustom,
+        targetMediaKind: (options && options.targetMediaKind) || '',
+        ignoreUnderline: (options && options.ignoreUnderline) || null,
+        ts: now,
+      };
+    } else if (tracker.lastRect && tracker.lastRect.width > 0) {
+      tracker.pendingFrom = {
+        underline: tracker.lastUnderline,
+        rect: tracker.lastRect,
+        isCustom: tracker.lastIsCustom,
+        targetMediaKind: (options && options.targetMediaKind) || '',
+        ignoreUnderline: (options && options.ignoreUnderline) || null,
+        ts: now,
+      };
+    }
+  }
+
+  function setBaseUiMediaTabActiveInPlace(tablist, activeKind) {
+    if (!tablist) return;
+    const slots = tablist.querySelectorAll('[data-xenh-media-tab]');
+    for (const slot of slots) {
+      const link = getTabLinkInSlot(slot);
+      if (!link || !isBaseUiTabLink(link)) continue;
+      const isSelected = Boolean(activeKind) && slot.getAttribute('data-xenh-media-tab') === activeKind;
+      applyBaseUiTabActiveState(link, isSelected);
+    }
+  }
+
+  function setBaseUiLikesTabActiveInPlace(tablist, isSelected) {
+    if (!tablist) return;
+    const slots = tablist.querySelectorAll('[data-xenh-likes-tab]');
+    for (const slot of slots) {
+      const link = getTabLinkInSlot(slot);
+      if (!link || !isBaseUiTabLink(link)) continue;
+      applyBaseUiTabActiveState(link, Boolean(isSelected));
+    }
+  }
+
+  function scheduleBaseUiTabFlipSync(tablist, handle, options) {
+    if (!isBaseUiTablist(tablist)) return;
+    const tracker = getBaseUiTabFlipTracker(tablist, handle);
+    ensureBaseUiTablistObserver(tablist, handle);
+    const forceCustom = Boolean(options && options.forceCustom);
+    if (tracker.rafId) {
+      cancelAnimationFrame(tracker.rafId);
+      tracker.rafId = 0;
+    }
+    tracker.rafId = requestAnimationFrame(() => {
+      tracker.rafId = 0;
+      if (!tablist.isConnected) return;
+      const cur = findVisibleActiveBaseUiUnderline(tablist);
+      if (!cur || !cur.rect || cur.rect.width <= 0) return;
+
+      const now = Date.now();
+      const hasFreshPending = Boolean(tracker.pendingFrom && now - tracker.pendingFrom.ts < 800);
+      if (hasFreshPending && tracker.pendingFrom.ignoreUnderline === cur.underline) {
+        return;
+      }
+
+      const origin = hasFreshPending
+        ? tracker.pendingFrom
+        : {
+            underline: tracker.lastUnderline,
+            rect: tracker.lastRect,
+            isCustom: tracker.lastIsCustom,
+          };
+
+      if (!origin || !origin.underline) {
+        tracker.lastUnderline = cur.underline;
+        tracker.lastRect = { left: cur.rect.left, width: cur.rect.width };
+        tracker.lastIsCustom = cur.isCustom;
+        tracker.pendingFrom = null;
+        return;
+      }
+
+      if (origin.underline === cur.underline) {
+        // Keep fresh pendingFrom only if we're still waiting for a click/exit route transition
+        if (!hasFreshPending || (!origin.targetMediaKind && !origin.ignoreUnderline)) {
+          tracker.pendingFrom = null;
+          tracker.lastRect = { left: cur.rect.left, width: cur.rect.width };
+          tracker.lastIsCustom = cur.isCustom;
+        }
+        return;
+      }
+
+      const involvesCustom = Boolean(forceCustom || origin.isCustom || cur.isCustom);
+      let prevRect = null;
+      if (hasFreshPending && origin.rect && origin.rect.width > 0) {
+        prevRect = origin.rect;
+      } else if (origin.underline && origin.underline.isConnected) {
+        const livePrev = origin.underline.getBoundingClientRect();
+        if (livePrev && livePrev.width > 0) {
+          prevRect = { left: livePrev.left, width: livePrev.width };
+        }
+      }
+      if (!prevRect && origin.rect && origin.rect.width > 0) {
+        prevRect = origin.rect;
+      }
+
+      if (
+        involvesCustom &&
+        prevRect &&
+        prevRect.width > 0 &&
+        !document.hidden &&
+        !isReducedMotionPreferred()
+      ) {
+        const dx = prevRect.left - cur.rect.left;
+        const sx = prevRect.width / cur.rect.width;
+        if (Math.abs(dx) > 0.5 || Math.abs(sx - 1) > 0.01) {
+          if (tracker.anim) {
+            try {
+              tracker.anim.cancel();
+            } catch (_) {}
+            tracker.anim = null;
+          }
+          try {
+            if (typeof cur.underline.getAnimations === 'function') {
+              cur.underline.getAnimations().forEach((a) => {
+                try {
+                  a.cancel();
+                } catch (_) {}
+              });
+            }
+          } catch (_) {}
+          if (typeof cur.underline.animate === 'function') {
+            try {
+              tracker.anim = cur.underline.animate(
+                [
+                  { transform: `translateX(${dx}px) scaleX(${sx})` },
+                  { transform: 'none' },
+                ],
+                BASE_UI_TAB_SLIDE_TIMING
+              );
+            } catch (_) {}
+          }
+        }
+      }
+
+      tracker.lastUnderline = cur.underline;
+      tracker.lastRect = { left: cur.rect.left, width: cur.rect.width };
+      tracker.lastIsCustom = cur.isCustom;
+      tracker.pendingFrom = null;
+    });
+  }
+
+  function ensureBaseUiTablistObserver(tablist, handle) {
+    if (!isBaseUiTablist(tablist)) return;
+    const tracker = getBaseUiTabFlipTracker(tablist, handle);
+    if (tracker.observer) return;
+    const obs = new MutationObserver((mutations) => {
+      if (!tablist.isConnected) {
+        obs.disconnect();
+        tracker.observer = null;
+        return;
+      }
+      let nativeVisibleActivated = false;
+      let nativeOrigMediaActivated = false;
+      let nativeVisibleDeactivated = false;
+      for (const m of mutations) {
+        const target = m.target;
+        if (!target || target.nodeType !== 1) continue;
+        if (
+          target.classList.contains('xenh-media-tab-link') ||
+          target.classList.contains('xenh-likes-tab-link')
+        ) {
+          continue;
+        }
+        if (target.getAttribute('role') !== 'tab') continue;
+        const isHiddenOrigMedia = Boolean(
+          target.closest && target.closest('[data-xenh-media-orig="1"]')
+        );
+        const isHiddenOrigLikes = Boolean(
+          target.closest && target.closest('[data-xenh-likes-orig="1"]')
+        );
+        const isActiveNow = target.hasAttribute('data-active');
+        if (isHiddenOrigMedia) {
+          if (isActiveNow) nativeOrigMediaActivated = true;
+        } else if (!isHiddenOrigLikes) {
+          if (isActiveNow) nativeVisibleActivated = true;
+          else nativeVisibleDeactivated = true;
+        }
+      }
+
+      if (!nativeVisibleActivated && !nativeOrigMediaActivated && !nativeVisibleDeactivated) return;
+      if (tablist.classList.contains('xenh-likes-view-active')) return;
+
+      if (nativeVisibleActivated) {
+        const hadActiveCustomMedia = Boolean(
+          tablist.querySelector('[role="tab"].xenh-media-tab-link[data-active]')
+        );
+        if (hadActiveCustomMedia) {
+          captureBaseUiTabFlipOrigin(tablist, tracker.handle);
+          setBaseUiMediaTabActiveInPlace(tablist, '');
+          scheduleBaseUiTabFlipSync(tablist, tracker.handle, { forceCustom: true });
+        } else {
+          scheduleBaseUiTabFlipSync(tablist, tracker.handle);
+        }
+        return;
+      }
+
+      if (nativeOrigMediaActivated || nativeVisibleDeactivated) {
+        const now = Date.now();
+        const pendingKind =
+          tracker.pendingFrom && now - tracker.pendingFrom.ts < 800
+            ? tracker.pendingFrom.targetMediaKind
+            : '';
+        let desiredKind = pendingKind;
+        if (!desiredKind && nativeOrigMediaActivated) {
+          const r = parseProfileRoute();
+          if (r && r.isMediaSub && r.activeMediaKind) {
+            desiredKind = r.activeMediaKind;
+          }
+          if (
+            desiredKind &&
+            !tablist.querySelector(`[data-xenh-media-tab="${desiredKind}"]`)
+          ) {
+            const firstSlot = tablist.querySelector('[data-xenh-media-tab]');
+            desiredKind = firstSlot ? firstSlot.getAttribute('data-xenh-media-tab') || '' : '';
+          }
+        }
+        if (desiredKind) {
+          captureBaseUiTabFlipOrigin(tablist, tracker.handle, { preserveRecentPending: true });
+          setBaseUiMediaTabActiveInPlace(tablist, desiredKind);
+          scheduleBaseUiTabFlipSync(tablist, tracker.handle, { forceCustom: true });
+        }
+      }
+    });
+    obs.observe(tablist, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-active'],
+    });
+    tracker.observer = obs;
+  }
+
+  function cleanupBaseUiTablistObserver(tablist) {
+    if (!tablist) return;
+    if (tablist.querySelector('[data-xenh-media-tab], [data-xenh-likes-tab]')) return;
+    const tracker = baseUiTabFlipMap.get(tablist);
+    if (!tracker) return;
+    if (tracker.rafId) {
+      cancelAnimationFrame(tracker.rafId);
+      tracker.rafId = 0;
+    }
+    if (tracker.observer) {
+      try {
+        tracker.observer.disconnect();
+      } catch (_) {}
+      tracker.observer = null;
+    }
+    baseUiTabFlipMap.delete(tablist);
   }
 
   function findLeafTextSpan(root) {
@@ -17956,6 +18528,8 @@
       }
     }
 
+    slot._xenhMediaNav = { targetUrl, tablist, origMediaLink, handle };
+
     link.addEventListener('click', (e) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault();
@@ -17969,7 +18543,22 @@
       ) {
         return;
       }
-      navigateProfileMediaSpa(targetUrl, tablist, origMediaLink, handle);
+      const nav = slot._xenhMediaNav || { targetUrl, tablist, origMediaLink, handle };
+      const liveTablist =
+        nav.tablist && nav.tablist.isConnected ? nav.tablist : link.closest('[role="tablist"]');
+      if (liveTablist && isBaseUiTablist(liveTablist)) {
+        const curActive = findVisibleActiveBaseUiUnderline(liveTablist);
+        captureBaseUiTabFlipOrigin(liveTablist, nav.handle, { targetMediaKind: kind });
+        ensureBaseUiTablistObserver(liveTablist, nav.handle);
+        if (curActive && curActive.isCustom) {
+          if (isInlineLikesViewRequested()) {
+            setBaseUiLikesTabActiveInPlace(liveTablist, false);
+          }
+          setBaseUiMediaTabActiveInPlace(liveTablist, kind);
+          scheduleBaseUiTabFlipSync(liveTablist, nav.handle, { forceCustom: true });
+        }
+      }
+      navigateProfileMediaSpa(nav.targetUrl, liveTablist || nav.tablist, nav.origMediaLink, nav.handle);
     });
 
     return slot;
@@ -18127,6 +18716,7 @@
       delete tablist.dataset.xenhMediaSig;
       delete tablist.dataset.xenhMediaFastSig;
     }
+    cleanupBaseUiTablistObserver(tablist);
   }
 
   let profileMediaTabsMayExist = true; // conservative initial value: first pass may clean up
@@ -18143,6 +18733,7 @@
         delete tl.dataset.xenhMediaSig;
         delete tl.dataset.xenhMediaFastSig;
       }
+      cleanupBaseUiTablistObserver(tl);
     });
   }
 
@@ -18268,7 +18859,24 @@
       return;
     }
 
-    const probeEntry = ensureProfileMediaProbe(ctx.userRec, ctx.liveEnabled);
+    let effectiveUserRec = ctx.userRec;
+    if (!effectiveUserRec) {
+      const hydrated = findProfileMediaCacheEntry('', route.handle);
+      if (hydrated && hydrated.status === 'done') {
+        effectiveUserRec = {
+          userId: hydrated.userId || '',
+          screenName: route.handle,
+          mediaCount: undefined,
+          statusesCount: undefined,
+          protected: false,
+          following: false,
+          blocking: false,
+          blockedBy: false,
+        };
+      }
+    }
+
+    const probeEntry = ensureProfileMediaProbe(effectiveUserRec, ctx.liveEnabled);
     if (!probeEntry) {
       // Profile became blocked/protected or userRec unavailable: restore native media tab
       restoreProfileMediaTabsInTablist(tablist);
@@ -18276,7 +18884,7 @@
     }
     const visibleKinds = computeVisibleMediaKinds(
       probeEntry,
-      ctx.userRec,
+      effectiveUserRec,
       route.activeMediaKind,
       ctx.liveEnabled
     );
@@ -18355,29 +18963,79 @@
     origMediaSlot.setAttribute('data-xenh-media-orig', '1');
     profileMediaTabsMayExist = true;
 
-    // Remove previous injected tabs before rendering the new exact set
-    currentSlots.forEach((el) => el.remove());
+    const isBaseUiList = isBaseUiTablist(tablist);
+    const canUpdateBaseUiInPlace =
+      isBaseUiList &&
+      origAlreadyHidden &&
+      currentSlots.length === visibleKinds.length &&
+      currentSlots.every(
+        (el, idx) =>
+          el.getAttribute('data-xenh-media-tab') === visibleKinds[idx] &&
+          el.getAttribute('data-xenh-media-handle') === route.handle &&
+          isBaseUiTabLink(getTabLinkInSlot(el))
+      );
 
-    const slotParent = origMediaSlot.parentElement || tablist;
-    for (const kind of visibleKinds) {
-      const spec = PROFILE_MEDIA_OPS[kind];
-      const targetUrl = `/${route.rawHandle}/media?filter=${spec.filterParam}`;
-      const isSelected = route.isMediaSub && effectiveActiveKind === kind && !inlineLikesActive;
+    if (canUpdateBaseUiInPlace) {
+      let selectionChanged = false;
+      for (let i = 0; i < visibleKinds.length; i++) {
+        const kind = visibleKinds[i];
+        const isSelected = route.isMediaSub && effectiveActiveKind === kind && !inlineLikesActive;
+        const link = getTabLinkInSlot(currentSlots[i]);
+        if (link && link.hasAttribute('data-active') !== isSelected) {
+          selectionChanged = true;
+          break;
+        }
+      }
+      if (selectionChanged) {
+        captureBaseUiTabFlipOrigin(tablist, route.handle, { preserveRecentPending: true });
+      }
+      for (let i = 0; i < visibleKinds.length; i++) {
+        const kind = visibleKinds[i];
+        const spec = PROFILE_MEDIA_OPS[kind];
+        const targetUrl = `/${route.rawHandle}/media?filter=${spec.filterParam}`;
+        const isSelected = route.isMediaSub && effectiveActiveKind === kind && !inlineLikesActive;
+        const slot = currentSlots[i];
+        const link = getTabLinkInSlot(slot);
+        if (!link) continue;
+        setSlotTabHref(slot, link, targetUrl);
+        link.style.setProperty('--xenh-tab-hover', hoverBg);
+        setClonedTabLabel(link, labels[kind]);
+        applyBaseUiTabActiveState(link, isSelected);
+        slot._xenhMediaNav = { targetUrl, tablist, origMediaLink, handle: route.handle };
+      }
+      if (selectionChanged) {
+        scheduleBaseUiTabFlipSync(tablist, route.handle);
+      } else {
+        ensureBaseUiTablistObserver(tablist, route.handle);
+      }
+    } else {
+      // Remove previous injected tabs before rendering the new exact set
+      currentSlots.forEach((el) => el.remove());
 
-      const slot = buildClonedMediaTabSlot({
-        kind,
-        label: labels[kind],
-        targetUrl,
-        isSelected,
-        handle: route.handle,
-        inactiveSlot,
-        activeTpl,
-        tablist,
-        origMediaLink,
-        hoverBg,
-      });
-      if (slot) {
-        slotParent.insertBefore(slot, origMediaSlot);
+      const slotParent = origMediaSlot.parentElement || tablist;
+      for (const kind of visibleKinds) {
+        const spec = PROFILE_MEDIA_OPS[kind];
+        const targetUrl = `/${route.rawHandle}/media?filter=${spec.filterParam}`;
+        const isSelected = route.isMediaSub && effectiveActiveKind === kind && !inlineLikesActive;
+
+        const slot = buildClonedMediaTabSlot({
+          kind,
+          label: labels[kind],
+          targetUrl,
+          isSelected,
+          handle: route.handle,
+          inactiveSlot,
+          activeTpl,
+          tablist,
+          origMediaLink,
+          hoverBg,
+        });
+        if (slot) {
+          slotParent.insertBefore(slot, origMediaSlot);
+        }
+      }
+      if (isBaseUiList) {
+        scheduleBaseUiTabFlipSync(tablist, route.handle);
       }
     }
 
@@ -23128,20 +23786,39 @@
           clickedTab.getAttribute('aria-selected') === 'true' ||
           clickedTab.hasAttribute('data-active');
 
+        const exitRoute = parseProfileRoute();
+        const exitHandle = exitRoute ? exitRoute.handle : '';
+
         if (isUnderlyingActiveTab) {
           // Clicking the already-underlying native tab (e.g. 转帖 on /user/reposts?xenh_tab=likes):
           // restore native section & strip ?xenh_tab=likes locally without waiting on X's router
           e.preventDefault();
           e.stopPropagation();
+          if (isBaseUiTablist(tablist)) {
+            captureBaseUiTabFlipOrigin(tablist, exitHandle);
+          }
           deactivateInlineLikesView(tablist, { keepSectionHidden: false });
           setQuietHistoryUrl(buildUrlWithInlineLikes(false), 'replace');
           processProfileMediaTabs();
           processProfileLikesTab();
+          if (isBaseUiTablist(tablist)) {
+            scheduleBaseUiTabFlipSync(tablist, exitHandle, { forceCustom: true });
+          }
           return;
         }
 
         // Different tab clicked: remove inline feed now, keep old section hidden until X navigates
         const clickStartPath = location.pathname;
+        if (isBaseUiTablist(tablist)) {
+          const mutedUnderlying = tablist.querySelector(
+            '[role="tab"]:not(.xenh-likes-tab-link)[data-active] [data-tab-underline="true"]'
+          );
+          captureBaseUiTabFlipOrigin(tablist, exitHandle, {
+            ignoreUnderline: mutedUnderlying || null,
+          });
+          setBaseUiLikesTabActiveInPlace(tablist, false);
+          ensureBaseUiTablistObserver(tablist, exitHandle);
+        }
         deactivateInlineLikesView(tablist, { keepSectionHidden: true });
         cancelPendingLikesExitTimer();
         pendingLikesExitTimer = setTimeout(() => {
@@ -23353,6 +24030,7 @@
       delete tablist.dataset.xenhLikesSig;
       delete tablist.dataset.xenhLikesFastSig;
     }
+    cleanupBaseUiTablistObserver(tablist);
   }
 
   function restoreAllProfileLikesTab() {
@@ -23371,6 +24049,7 @@
         delete tl.dataset.xenhLikesSig;
         delete tl.dataset.xenhLikesFastSig;
       }
+      cleanupBaseUiTablistObserver(tl);
     });
   }
 
@@ -23490,27 +24169,40 @@
       }
     }
 
+    slot._xenhLikesNav = { route, tablist, anchorLink, origLikesLink };
+
     link.addEventListener('click', (e) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
 
-      if (origLikesLink) {
+      const nav = slot._xenhLikesNav || { route, tablist, anchorLink, origLikesLink };
+      const liveTablist =
+        nav.tablist && nav.tablist.isConnected ? nav.tablist : link.closest('[role="tablist"]');
+
+      if (nav.origLikesLink) {
         const curRoute = parseProfileRoute();
         if (curRoute && curRoute.sub === 'likes') return;
-        navigateProfileMediaSpa(`/${route.rawHandle}/likes`, tablist, anchorLink, route.handle, {
-          lockScroll: true,
-        });
+        if (liveTablist && isBaseUiTablist(liveTablist)) {
+          captureBaseUiTabFlipOrigin(liveTablist, nav.route.handle);
+        }
+        navigateProfileMediaSpa(
+          `/${nav.route.rawHandle}/likes`,
+          liveTablist || nav.tablist,
+          nav.anchorLink,
+          nav.route.handle,
+          { lockScroll: true }
+        );
         return;
       }
 
       if (isInlineLikesViewRequested()) {
         // Already in inline Likes view: clicking tab again refreshes smoothly if scrolled near top
         if ((window.scrollY || 0) < 120) {
-          fetchProfileLikesPage(route, { reset: true });
+          fetchProfileLikesPage(nav.route, { reset: true });
         } else {
           try {
-            tablist.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            (liveTablist || nav.tablist).scrollIntoView({ behavior: 'smooth', block: 'start' });
           } catch (_) {}
         }
         return;
@@ -23518,9 +24210,15 @@
 
       // Open inline Likes directly inside the profile page without triggering X's redirect
       cancelPendingLikesExitTimer();
+      if (liveTablist && isBaseUiTablist(liveTablist)) {
+        captureBaseUiTabFlipOrigin(liveTablist, nav.route.handle);
+      }
       setQuietHistoryUrl(buildUrlWithInlineLikes(true), 'push');
       processProfileMediaTabs();
       processProfileLikesTab();
+      if (liveTablist && isBaseUiTablist(liveTablist)) {
+        scheduleBaseUiTabFlipSync(liveTablist, nav.route.handle, { forceCustom: true });
+      }
     });
 
     return slot;
@@ -23658,31 +24356,63 @@
         }
         profileLikesTabMayExist = true;
 
-        currentSlots.forEach((el) => el.remove());
+        const isBaseUiList = isBaseUiTablist(tablist);
+        const canUpdateLikesInPlace =
+          isBaseUiList &&
+          positionOk &&
+          currentSlots.length === 1 &&
+          currentSlots[0].getAttribute('data-xenh-likes-handle') === route.handle &&
+          isBaseUiTabLink(getTabLinkInSlot(currentSlots[0]));
 
-        const slot = buildClonedProfileLikesTabSlot({
-          label,
-          targetUrl,
-          isSelected,
-          route,
-          inactiveSlot,
-          activeTpl,
-          tablist,
-          anchorLink,
-          origLikesLink,
-          hoverBg,
-          theme,
-        });
-        if (!slot) return;
-
-        if (repostsSlot && repostsSlot.parentElement) {
-          repostsSlot.parentElement.insertBefore(slot, repostsSlot.nextSibling);
-        } else if (repliesSlot && repliesSlot.parentElement) {
-          repliesSlot.parentElement.insertBefore(slot, repliesSlot.nextSibling);
-        } else if (origMediaSlot && origMediaSlot.parentElement) {
-          origMediaSlot.parentElement.insertBefore(slot, origMediaSlot);
+        if (canUpdateLikesInPlace) {
+          const slot = currentSlots[0];
+          const link = getTabLinkInSlot(slot);
+          if (link) {
+            const selectionChanged = link.hasAttribute('data-active') !== isSelected;
+            if (selectionChanged) {
+              captureBaseUiTabFlipOrigin(tablist, route.handle, { preserveRecentPending: true });
+            }
+            setSlotTabHref(slot, link, targetUrl);
+            link.style.setProperty('--xenh-tab-hover', hoverBg);
+            setClonedTabLabel(link, label);
+            applyBaseUiTabActiveState(link, isSelected);
+            slot._xenhLikesNav = { route, tablist, anchorLink, origLikesLink };
+            if (selectionChanged) {
+              scheduleBaseUiTabFlipSync(tablist, route.handle);
+            } else {
+              ensureBaseUiTablistObserver(tablist, route.handle);
+            }
+          }
         } else {
-          tablist.appendChild(slot);
+          currentSlots.forEach((el) => el.remove());
+
+          const slot = buildClonedProfileLikesTabSlot({
+            label,
+            targetUrl,
+            isSelected,
+            route,
+            inactiveSlot,
+            activeTpl,
+            tablist,
+            anchorLink,
+            origLikesLink,
+            hoverBg,
+            theme,
+          });
+          if (!slot) return;
+
+          if (repostsSlot && repostsSlot.parentElement) {
+            repostsSlot.parentElement.insertBefore(slot, repostsSlot.nextSibling);
+          } else if (repliesSlot && repliesSlot.parentElement) {
+            repliesSlot.parentElement.insertBefore(slot, repliesSlot.nextSibling);
+          } else if (origMediaSlot && origMediaSlot.parentElement) {
+            origMediaSlot.parentElement.insertBefore(slot, origMediaSlot);
+          } else {
+            tablist.appendChild(slot);
+          }
+          if (isBaseUiList) {
+            scheduleBaseUiTabFlipSync(tablist, route.handle);
+          }
         }
 
         if (tablist.dataset) {
@@ -27935,10 +28665,23 @@
       }
     }
     if (flags.main || flags.chrome) {
-      if (cfg.hideProfileVerifyUpsell && parseProfileRoute()) {
-        try {
-          applyProfileVerifyUpsellHiding();
-        } catch (_) {}
+      const profileRoute = parseProfileRoute();
+      if (profileRoute) {
+        if (cfg.hideProfileVerifyUpsell) {
+          try {
+            applyProfileVerifyUpsellHiding();
+          } catch (_) {}
+        }
+        if (cfg.expandProfileMediaTabs) {
+          try {
+            processProfileMediaTabs();
+          } catch (_) {}
+        }
+        if (cfg.restoreProfileLikesTab) {
+          try {
+            processProfileLikesTab();
+          } catch (_) {}
+        }
       }
     }
     if (addedArticles && addedArticles.length > 0) {

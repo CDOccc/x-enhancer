@@ -2,6 +2,8 @@
 
 확장 가능한 제어판을 내장한 X (Twitter) 실용 확장 도구 모음입니다(왼쪽 사이드바의 **「확장 설정」** 또는 유저스크립트 메뉴에서 열기). **X 신버전·구버전 프론트엔드를 모두 완벽 지원**하며 **한국어 / 简体中文 / 繁體中文 / English / 日本語 / Español** 자동 감지 및 실시간 전환을 지원합니다.
 
+> **오픈소스 저장소**: [GitHub — CDOccc/x-enhancer](https://github.com/CDOccc/x-enhancer) | **오류 제보 및 건의**: [Issues](https://github.com/CDOccc/x-enhancer/issues)
+
 ### 주요 기능
 
 - **게시물 확장**
@@ -53,3 +55,7 @@
 ### 사용 방법
 1. 스크립트를 설치한 뒤 `https://x.com/` 또는 `https://twitter.com/`에 접속합니다.
 2. 왼쪽 탐색 메뉴의 **「확장 설정」**(또는 확장 프로그램 메뉴)을 클릭해 원하는 기능을 켜거나 끌 수 있습니다.
+
+### 오픈소스 및 피드백
+- **GitHub 저장소**: https://github.com/CDOccc/x-enhancer
+- **버그 제보 및 기능 제안**: https://github.com/CDOccc/x-enhancer/issues

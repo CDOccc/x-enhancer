@@ -2,6 +2,8 @@
 
 Una suite práctica todo en uno para X (Twitter) con panel de control extensible (abre **Mejoras** en la barra lateral izquierda o desde el menú de tu gestor de scripts). Totalmente compatible tanto con el **nuevo frontend web de X** como con el **frontend clásico**, con detección automática y cambio en vivo entre **Español, 简体中文, 繁體中文, English, 日本語 y 한국어**.
 
+> **Código abierto**: [GitHub — CDOccc/x-enhancer](https://github.com/CDOccc/x-enhancer) | **Comentarios y errores**: [Issues](https://github.com/CDOccc/x-enhancer/issues)
+
 ### Funciones principales
 
 - **Mejoras de publicaciones**
@@ -53,3 +55,7 @@ Una suite práctica todo en uno para X (Twitter) con panel de control extensible
 ### Cómo empezar
 1. Instala el script y visita `https://x.com/` o `https://twitter.com/`.
 2. Haz clic en **Mejoras** en la barra lateral izquierda (o en el menú del gestor de scripts) para activar las funciones que prefieras.
+
+### Código abierto y comentarios
+- **Repositorio de GitHub**: https://github.com/CDOccc/x-enhancer
+- **Reportar errores y sugerencias**: https://github.com/CDOccc/x-enhancer/issues

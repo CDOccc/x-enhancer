@@ -2,6 +2,8 @@
 
 A practical all-in-one enhancement suite for X (Twitter) featuring an extensible control panel (click **Enhancer** in the left sidebar or open via your userscript manager menu). Fully compatible with both the **new X web frontend** and the **classic frontend**, with automatic detection and live switching across **English, 简体中文, 繁體中文, 日本語, 한국어, and Español**.
 
+> **Open Source**: [GitHub — CDOccc/x-enhancer](https://github.com/CDOccc/x-enhancer) | **Feedback & Issues**: [Issues](https://github.com/CDOccc/x-enhancer/issues)
+
 ### Key Features
 
 - **Post Enhancements**
@@ -53,3 +55,7 @@ A practical all-in-one enhancement suite for X (Twitter) featuring an extensible
 ### Getting Started
 1. Install the script and visit `https://x.com/` or `https://twitter.com/`.
 2. Click **Enhancer** in the left navigation bar (or open it from your userscript manager menu) to customize any option.
+
+### Open Source & Feedback
+- **GitHub Repository**: https://github.com/CDOccc/x-enhancer
+- **Bug Reports & Feature Requests**: https://github.com/CDOccc/x-enhancer/issues

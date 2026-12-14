@@ -2,6 +2,8 @@
 
 拡張可能なコントロールパネルを備えた X (Twitter) 向けの実用機能スイートです（左サイドバーの **「拡張設定」** またはユーザースクリプトのメニューから起動）。**X の新フロントエンドと旧フロントエンドの両方に完全対応**し、**日本語 / 简体中文 / 繁體中文 / English / 한국어 / Español** の自動検出とリアルタイム切り替えに対応しています。
 
+> **オープンソースリポジトリ**：[GitHub — CDOccc/x-enhancer](https://github.com/CDOccc/x-enhancer) ｜ **不具合報告・要望**：[Issues](https://github.com/CDOccc/x-enhancer/issues)
+
 ### 主な機能
 
 - **ポスト拡張**
@@ -53,3 +55,7 @@
 ### 使い方
 1. スクリプトをインストールし、`https://x.com/` または `https://twitter.com/` を開きます。
 2. 左サイドバーの **「拡張設定」**（または拡張機能メニュー）から各機能を好みに合わせて設定してください。
+
+### オープンソース・フィードバック
+- **GitHub リポジトリ**：https://github.com/CDOccc/x-enhancer
+- **バグ報告・機能要望**：https://github.com/CDOccc/x-enhancer/issues

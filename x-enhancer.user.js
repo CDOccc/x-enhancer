@@ -15,6 +15,8 @@
 // @description:es     Suite de mejoras para X (Twitter): descarga de fotos/videos HD, bloqueo de anuncios y sincronización multicuenta, interfaz limpia, pestañas de medios/Me gusta, filtro y búsqueda de seguidos.
 // @author       CDOccc
 // @license      MIT
+// @homepageURL  https://github.com/CDOccc/x-enhancer
+// @supportURL   https://github.com/CDOccc/x-enhancer/issues
 // @icon         https://abs.twimg.com/favicons/twitter.3.ico
 // @match        https://x.com/*
 // @match        https://twitter.com/*

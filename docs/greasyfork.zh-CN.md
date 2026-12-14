@@ -2,6 +2,8 @@
 
 一款面向 X (Twitter) 的实用增强工具套件，内置可扩展控制面板（点击左侧栏 **「增强设置」** 或脚本管理器菜单打开），全面兼容 **X 新版前端**与**旧版前端**，支持 **简体中文 / 繁體中文 / English / 日本語 / 한국어 / Español** 自动检测与实时切换。
 
+> **开源仓库**：[GitHub — CDOccc/x-enhancer](https://github.com/CDOccc/x-enhancer) ｜ **问题反馈**：[Issues](https://github.com/CDOccc/x-enhancer/issues)
+
 ### 核心功能
 
 - **推文增强**
@@ -53,3 +55,7 @@
 ### 使用方法
 1. 安装脚本后打开 `https://x.com/` 或 `https://twitter.com/`。
 2. 点击左侧导航栏的 **「增强设置」**（或脚本管理器扩展菜单）即可按需开启或关闭各项功能。
+
+### 开源仓库与反馈
+- **GitHub 仓库**：https://github.com/CDOccc/x-enhancer
+- **Bug 反馈与功能建议**：https://github.com/CDOccc/x-enhancer/issues

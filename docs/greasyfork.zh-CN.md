@@ -56,6 +56,15 @@
 1. 安装脚本后打开 `https://x.com/` 或 `https://twitter.com/`。
 2. 点击左侧导航栏的 **「增强设置」**（或脚本管理器扩展菜单）即可按需开启或关闭各项功能。
 
+### 常见问题：Chrome / Edge 安装后脚本灰字不生效？
+
+新版 Chrome / Edge 浏览器默认拦截扩展注入用户脚本。如果在油猴菜单里看到本脚本**开关已绿但名称发灰、未运行**，请按以下步骤开启权限：
+
+1. 打开扩展管理页：`edge://extensions/`（Edge）或 `chrome://extensions/`（Chrome）。
+2. 打开页面中的 **「开发人员模式」**。
+3. 找到 **Tampermonkey** → 点击 **「详细信息」** → 开启 **「允许用户脚本」**，并确认 **「网站访问权限」** 为 **「在所有网站上」**（如使用无痕模式，同时勾选「在 InPrivate / 无痕模式下允许」）。
+4. 完全重启浏览器（或先关闭再重新开启 Tampermonkey 扩展开关），然后按 `Ctrl + F5` 刷新 X 页面即可生效。
+
 ### 开源仓库与反馈
 - **GitHub 仓库**：https://github.com/CDOccc/x-enhancer
 - **Bug 反馈与功能建议**：https://github.com/CDOccc/x-enhancer/issues

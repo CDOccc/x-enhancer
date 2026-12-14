@@ -56,6 +56,15 @@ Una suite práctica todo en uno para X (Twitter) con panel de control extensible
 1. Instala el script y visita `https://x.com/` o `https://twitter.com/`.
 2. Haz clic en **Mejoras** en la barra lateral izquierda (o en el menú del gestor de scripts) para activar las funciones que prefieras.
 
+### Preguntas frecuentes: ¿El script aparece en gris o no funciona en Chrome / Edge?
+
+Las versiones recientes de Chrome y Edge bloquean por defecto la inyección de scripts de usuario. Si en Tampermonkey el interruptor está en verde pero el nombre del script aparece en gris y no se ejecuta:
+
+1. Abre `edge://extensions/` (Edge) o `chrome://extensions/` (Chrome).
+2. Activa el **Modo de desarrollador**.
+3. Entra en **Tampermonkey → Detalles**, activa **Permitir scripts de usuario** y comprueba que el **Acceso a sitios** esté en **En todos los sitios** (si usas navegación privada, marca también permitir en Incógnito / InPrivate).
+4. Reinicia por completo el navegador (o desactiva y vuelve a activar la extensión Tampermonkey) y recarga X con `Ctrl + F5`.
+
 ### Código abierto y comentarios
 - **Repositorio de GitHub**: https://github.com/CDOccc/x-enhancer
 - **Reportar errores y sugerencias**: https://github.com/CDOccc/x-enhancer/issues

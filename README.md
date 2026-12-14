@@ -13,6 +13,15 @@ Fully compatible with both the **new X web frontend** and the **classic frontend
    - **[Install from Greasy Fork](https://greasyfork.org/scripts/610674-x-twitter-enhancer-suite)**
 3. Open `https://x.com/` and click **Enhancer** in the left navigation bar (or open it from your userscript manager menu) to customize any option.
 
+## Troubleshooting: Script Grayed Out or Not Running in Chrome / Edge
+
+Modern Chrome and Edge block userscript injection by default. If the script toggle is green in Tampermonkey but its name stays grayed out and does not run:
+
+1. Open `edge://extensions/` (Edge) or `chrome://extensions/` (Chrome).
+2. Turn on **Developer mode**.
+3. Open **Tampermonkey → Details**, turn on **Allow user scripts**, and ensure **Site access** is set to **On all sites** (also enable **Allow in Incognito / InPrivate** if using a private window).
+4. Fully restart your browser (or toggle the Tampermonkey extension off and back on), then hard-refresh (`Ctrl + F5`) the X page.
+
 ## Key Features
 
 - **Post Enhancements**

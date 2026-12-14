@@ -1,6 +1,6 @@
 ## X (Twitter) Enhancer — Media Downloader, Ad Blocker, Clean UI & Follow Filter
 
-A practical all-in-one enhancement suite for X (Twitter) featuring an extensible control panel (click **Enhancer** in the left sidebar or open via your userscript manager menu). Automatically detects and supports live switching across **English, 简体中文, 繁體中文, 日本語, 한국어, and Español**.
+A practical all-in-one enhancement suite for X (Twitter) featuring an extensible control panel (click **Enhancer** in the left sidebar or open via your userscript manager menu). Fully compatible with both the **new X web frontend** and the **classic frontend**, with automatic detection and live switching across **English, 简体中文, 繁體中文, 日本語, 한국어, and Español**.
 
 ### Key Features
 

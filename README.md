@@ -4,7 +4,7 @@ English | [简体中文](./README.zh-CN.md)
 
 A practical all-in-one userscript suite for **X (Twitter)** featuring an extensible in-page control panel, original-quality media downloads, ad blocking with multi-account sync, UI decluttering, profile media/likes enhancements, follow-list filtering & bio search, and account-isolated rate-limit auto-retry.
 
-Supports automatic language detection and live switching across **English, 简体中文, 繁體中文, 日本語, 한국어, and Español**.
+Fully compatible with both the **new X web frontend** and the **classic frontend**, with automatic language detection and live switching across **English, 简体中文, 繁體中文, 日本語, 한국어, and Español**.
 
 ## Installation
 

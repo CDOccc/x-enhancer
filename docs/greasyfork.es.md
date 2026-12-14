@@ -1,6 +1,6 @@
 ## X (Twitter) Enhancer — Descargar Medios, Bloqueador de Anuncios, UI Limpia y Filtros
 
-Una suite práctica todo en uno para X (Twitter) con panel de control extensible (abre **Mejoras** en la barra lateral izquierda o desde el menú de tu gestor de scripts). Detecta automáticamente y permite cambiar en vivo entre **Español, 简体中文, 繁體中文, English, 日本語 y 한국어**.
+Una suite práctica todo en uno para X (Twitter) con panel de control extensible (abre **Mejoras** en la barra lateral izquierda o desde el menú de tu gestor de scripts). Totalmente compatible tanto con el **nuevo frontend web de X** como con el **frontend clásico**, con detección automática y cambio en vivo entre **Español, 简体中文, 繁體中文, English, 日本語 y 한국어**.
 
 ### Funciones principales
 

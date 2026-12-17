@@ -1,6 +1,6 @@
-## X (Twitter) 增强套件 — 原图视频下载 · 广告拉黑 · 界面净化 · 关注筛选
+## X (Twitter) 增强套件 — 原图下载与多图拼图 · 自定义命名 · 广告拉黑 · 界面净化 · 关注筛选
 
-一款面向 X (Twitter) 的实用增强工具套件，内置可扩展控制面板（点击左侧栏 **「增强设置」** 或脚本管理器菜单打开），全面兼容 **X 新版前端**与**旧版前端**，支持 **简体中文 / 繁體中文 / English / 日本語 / 한국어 / Español** 自动检测与实时切换。
+一款面向 X (Twitter) 的实用增强工具套件，内置可扩展控制面板（点击左侧栏 **「增强设置」** 或脚本管理器菜单打开），提供原图/视频下载（支持**自定义命名、子目录归档与多图拼图工作台**）、广告自动拉黑与跨账号同步、界面净化、主页增强与关注筛选搜索。全面兼容 **X 新版前端**与**旧版前端**，支持 **简体中文 / 繁體中文 / English / 日本語 / 한국어 / Español** 自动检测与实时切换。
 
 > **开源仓库**：[GitHub — CDOccc/x-enhancer](https://github.com/CDOccc/x-enhancer) ｜ **问题反馈**：[Issues](https://github.com/CDOccc/x-enhancer/issues)
 
@@ -9,7 +9,8 @@
 #### 推文增强
 
 - **复制推文链接**：操作栏右侧一键复制干净链接。
-- **下载图片与视频**：自动识别含媒体推文，一键保存原图、GIF 或最高画质视频。
+- **下载图片与视频（自定义命名与子目录归档）**：自动识别含媒体推文，一键保存原图、GIF 或最高画质视频；支持自定义文件名模板与多级子目录归档，内置预设、`{handle}` / `{name}` / `{id}` / `{index}` / `{date}` / `{time}` / `{type}` / `{text}` 占位符及单图/多图/视频/拼图 4 场景实时预览。
+- **多图拼图工作台**：多图推文悬停下载按钮即弹出双操作胶囊（**下载全部 | 拼图合并**），也可右键或长按直接打开工作台；支持智能布局（`1×N` / `N×1` / `2×2` / `1+2`）、拖拽或点击互换排序、反转/转置、剔除恢复、无缝/4px 留缝、缩放与全览缩略图，以及原图无损 PNG 拼接导出。
 - **快捷拉黑作者**：推文右上角一键拉黑并支持随时撤销，可选拉黑后立即从当前时间线隐藏。
 - **高画质媒体**：时间线加载高清大图、预览与详情页加载原图，视频优先最高画质起播。
 - **自动展开敏感内容**（默认关闭）：按需自动展开敏感内容遮罩与折叠回复。
@@ -58,13 +59,17 @@
 
 ### 效果预览
 
-**推文增强 & 右侧静默提示**
+**推文增强 & 多图悬浮胶囊**
 
-![推文增强](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/01-tweet-enhancements.png)
+![推文增强与多图悬浮胶囊](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/01-tweet-enhancements.png)
 
-**控制面板 — 推文增强**
+**控制面板 — 自定义下载命名与子目录归档**
 
-![控制面板 — 推文增强](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
+![控制面板 — 自定义下载命名](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
+
+**多图拼图工作台（智能布局 · 拖拽排序 · 原图无损导出）**
+
+![多图拼图工作台](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/06-stitch-workbench.png)
 
 **个人主页媒体展开与「喜欢」恢复**
 

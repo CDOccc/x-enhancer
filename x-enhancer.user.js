@@ -6,13 +6,13 @@
 // @name:ko            X (Twitter) 실용 확장 스위트
 // @name:es            X (Twitter) Suite de Mejoras
 // @namespace          https://greasyfork.org/users/1672847
-// @version            3.3.8
-// @description        Practical X (Twitter) enhancement suite: HD media downloader, ad blocker & multi-account sync, clean UI, profile media/likes tabs, follow filter & bio search, and rate-limit auto-retry.
-// @description:zh-CN  X (Twitter) 实用增强套件：原图/视频下载、广告自动拉黑与跨账号同步、界面净化、主页展开媒体与恢复喜欢、关注筛选与简介搜索、限频自动重试，内置多语言控制面板。
-// @description:zh-TW  X (Twitter) 實用增強套件：原圖/影片下載、自動廣告封鎖與跨帳號同步、介面淨化、個人檔案展開媒體與恢復喜歡、跟隨篩選與簡介搜尋、限流自動重試，內建多語言控制面板。
-// @description:ja     X (Twitter) 用実用拡張スイート：原寸画像・高画質動画保存、広告自動ブロック＆複数アカウント同期、画面整理、メディア展開・いいねタブ復元、フォロー検索・制限自動リトライ。
-// @description:ko     X (Twitter) 실용 확장 스위트: 원본 이미지·고화질 동영상 다운로드, 광고 자동 차단 및 다중 계정 동기화, 화면 정리, 미디어 펼치기·마음에 들어요 복원, 팔로우 검색, 속도 제한 자동 재시도.
-// @description:es     Suite de mejoras para X (Twitter): descarga de fotos/videos HD, bloqueo de anuncios y sincronización multicuenta, interfaz limpia, pestañas de medios/Me gusta, filtro y búsqueda de seguidos.
+// @version            3.4.0
+// @description        Practical X (Twitter) enhancement suite: HD media downloader with custom naming & multi-photo stitcher, ad blocker & multi-account sync, clean UI, profile media/likes tabs, follow filter & bio search, and rate-limit auto-retry.
+// @description:zh-CN  X (Twitter) 实用增强套件：原图/视频下载（支持自定义命名、子目录归档与多图拼图）、广告自动拉黑与跨账号同步、界面净化、主页展开媒体与恢复喜欢、关注筛选与简介搜索、限频自动重试。
+// @description:zh-TW  X (Twitter) 實用增強套件：原圖/影片下載（支援自訂命名、子資料夾歸檔與多圖拼圖）、自動廣告封鎖與跨帳號同步、介面淨化、個人檔案展開媒體與恢復喜歡、跟隨篩選與簡介搜尋、限流自動重試。
+// @description:ja     X (Twitter) 用実用拡張スイート：原寸画像・高画質動画保存（カスタム命名・フォルダ整理・複数画像結合対応）、広告自動ブロック＆複数アカウント同期、画面整理、メディア展開・いいねタブ復元、フォロー検索・制限自動リトライ。
+// @description:ko     X (Twitter) 실용 확장 스위트: 원본 이미지·고화질 동영상 다운로드(사용자 지정 파일명·하위 폴더 정리·다중 이미지 이어붙이기), 광고 자동 차단 및 다중 계정 동기화, 화면 정리, 미디어 펼치기·마음에 들어요 복원, 팔로우 검색, 속도 제한 자동 재시도.
+// @description:es     Suite de mejoras para X (Twitter): descarga de fotos/videos HD con nombres personalizados, carpetas y unión de varias fotos, bloqueo de anuncios y sincronización multicuenta, interfaz limpia, pestañas de medios/Me gusta y filtro de seguidos.
 // @author       CDOccc
 // @license      MIT
 // @homepageURL  https://github.com/CDOccc/x-enhancer
@@ -44,7 +44,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.3.8';
+  const SCRIPT_VERSION = '3.4.0';
   const pageWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
   const rawWin = pageWin && pageWin.wrappedJSObject ? pageWin.wrappedJSObject : pageWin;
   const hasExportFunction = typeof exportFunction === 'function';
@@ -270,6 +270,9 @@
     language: 'auto', // auto | zh-CN | zh-TW | en | ja | ko | es
     enableCopyBtn: true,
     enableMediaDownloadBtn: true, // 默认开启：带图片/视频的帖子右下角显示下载按钮
+    mediaArchiveFolder: '', // 归档子文件夹模板（留空表示不建文件夹，支持静态名称、变量与多级 /）
+    mediaFilenameTemplate: '{handle}_{id}_{index}', // 下载文件命名模板（图片、视频、GIF 与拼图通用）
+    stitchGapPx: 0, // 0 | 4（默认无缝拼接）
     forceMaxMediaQuality: true, // 默认开启：图片与视频默认用最高规格显示
     enableQuickBlockBtn: true,
     hideGrokExplainBtn: false, // 与 hiddenTweetButtons.grok_explain 双向同步
@@ -337,6 +340,30 @@
     };
   }
 
+  function sliceCodePoints(str, maxLen) {
+    const s = String(str || '');
+    if (s.length <= maxLen) return s;
+    const cps = Array.from(s);
+    return cps.length > maxLen ? cps.slice(0, maxLen).join('') : s;
+  }
+
+  function normalizeMediaArchiveFolder(val) {
+    return sliceCodePoints(String(val || '').replace(/[\r\n\0]/g, '').trim(), 120);
+  }
+
+  function normalizeMediaFilenameTemplate(val) {
+    const cleaned = sliceCodePoints(String(val || '').replace(/[\r\n\0]/g, '').trim(), 160);
+    return cleaned || DEFAULT_CONFIG.mediaFilenameTemplate;
+  }
+
+  function normalizeStitchGapPx(val, fallback) {
+    if (typeof val === 'number' || (typeof val === 'string' && val.trim() !== '')) {
+      const g = Number(val);
+      if (g === 0 || g === 4) return g;
+    }
+    return fallback;
+  }
+
   function mergeConfigInto(target, parsed) {
     if (!parsed || typeof parsed !== 'object') return;
     for (const k of Object.keys(DEFAULT_CONFIG)) {
@@ -356,8 +383,33 @@
         if (parsed[k] !== undefined) {
           target.hiddenRightSidebarItems = sanitizeHiddenRightSidebarItems(parsed[k]);
         }
+      } else if (k === 'mediaArchiveFolder') {
+        if (typeof parsed[k] === 'string') {
+          target.mediaArchiveFolder = normalizeMediaArchiveFolder(parsed[k]);
+        }
+      } else if (k === 'mediaFilenameTemplate') {
+        if (typeof parsed[k] === 'string') {
+          target.mediaFilenameTemplate = normalizeMediaFilenameTemplate(parsed[k]);
+        }
+      } else if (k === 'stitchGapPx') {
+        target.stitchGapPx = normalizeStitchGapPx(parsed[k], target.stitchGapPx);
       } else if (typeof parsed[k] === typeof DEFAULT_CONFIG[k]) {
         target[k] = parsed[k];
+      }
+    }
+    // Migrate legacy template containing "/" or "\" into mediaArchiveFolder when mediaArchiveFolder wasn't explicitly saved
+    if (
+      parsed.mediaArchiveFolder === undefined &&
+      typeof parsed.mediaFilenameTemplate === 'string' &&
+      /[\/\\]/.test(target.mediaFilenameTemplate)
+    ) {
+      const normalized = target.mediaFilenameTemplate.replace(/\\/g, '/');
+      const lastSlash = normalized.lastIndexOf('/');
+      const dirPart = normalizeMediaArchiveFolder(normalized.slice(0, lastSlash).replace(/^\/+|\/+$/g, ''));
+      const filePart = normalized.slice(lastSlash + 1).trim();
+      if (dirPart && filePart) {
+        target.mediaArchiveFolder = dirPart;
+        target.mediaFilenameTemplate = normalizeMediaFilenameTemplate(filePart);
       }
     }
     // Keep legacy hideGrokExplainBtn seamlessly synchronized with hiddenTweetButtons.grok_explain
@@ -400,18 +452,19 @@
     // config / block history to X's own scripts and double-fire cross-tab listeners. Only fall
     // back to localStorage when GM storage is unavailable (or a caller explicitly opts in).
     const mirrorLocalStorage = Boolean(options && options.mirrorLocalStorage === true);
+    const hasGmSet = typeof GM_setValue === 'function';
     let savedToGm = false;
     try {
-      if (typeof GM_setValue === 'function') {
+      if (hasGmSet) {
         GM_setValue(key, val);
         savedToGm = true;
       }
     } catch (_) {}
-    if (!savedToGm || mirrorLocalStorage) {
+    if (!hasGmSet || mirrorLocalStorage) {
       try {
         localStorage.setItem(key, typeof val === 'string' ? val : JSON.stringify(val));
       } catch (_) {}
-    } else if (!HAS_GM_VALUE_LISTENER && key !== RATE_LIMIT_LOCK_KEY && key !== LIKES_GQL_CACHE_KEY) {
+    } else if (savedToGm && !HAS_GM_VALUE_LISTENER && key !== RATE_LIMIT_LOCK_KEY && key !== LIKES_GQL_CACHE_KEY) {
       // Managers with GM_setValue but without GM_addValueChangeListener (e.g. Safari Userscripts /
       // AdGuard / Greasemonkey): emit an opaque key+timestamp ping in localStorage so sibling tabs
       // reload from private GM storage without leaking any payload to x.com.
@@ -433,12 +486,17 @@
         }
       } catch (_) {}
     }
-    // Migrate v1.x keys seamlessly if present
+    // Migrate v1.x keys seamlessly if present and persist before legacy localStorage cleanup runs
+    let migratedLegacy = false;
     for (const [cfgKey, oldKey] of Object.entries(LEGACY_KEYS)) {
       const oldVal = storageGetRaw(oldKey, { allowLegacyLocalStorage: true });
       if (oldVal !== undefined) {
         merged[cfgKey] = oldVal === true || oldVal === 'true' || oldVal === '1';
+        migratedLegacy = true;
       }
+    }
+    if (migratedLegacy) {
+      saveConfig(merged);
     }
     return merged;
   }
@@ -454,6 +512,12 @@
         snapshot[k] = sanitizeHiddenSidebarItems(cfg[k]);
       } else if (k === 'hiddenRightSidebarItems') {
         snapshot[k] = sanitizeHiddenRightSidebarItems(cfg[k]);
+      } else if (k === 'mediaArchiveFolder') {
+        snapshot[k] = normalizeMediaArchiveFolder(cfg[k]);
+      } else if (k === 'mediaFilenameTemplate') {
+        snapshot[k] = normalizeMediaFilenameTemplate(cfg[k]);
+      } else if (k === 'stitchGapPx') {
+        snapshot[k] = normalizeStitchGapPx(cfg[k], DEFAULT_CONFIG.stitchGapPx);
       } else {
         snapshot[k] = cfg[k];
       }
@@ -663,18 +727,21 @@
       const uid = String(acctUid || '').trim();
       if (!/^\d+$/.test(uid) || !bucket || typeof bucket !== 'object') continue;
       const cleanCooldowns = {};
-      if (bucket.cooldowns && typeof bucket.cooldowns === 'object') {
+      if (bucket.cooldowns && typeof bucket.cooldowns === 'object' && !Array.isArray(bucket.cooldowns)) {
         for (const [ck, cv] of Object.entries(bucket.cooldowns)) {
           if (!cv || typeof cv !== 'object') continue;
           const until = Number(cv.until) || 0;
-          // Drop stale cooldowns older than 24h
-          if (until <= 0 || now - until > 24 * 3600_000) continue;
+          // Drop stale (>24h old) or corrupted far-future (>7d) cooldowns
+          if (!Number.isFinite(until) || until <= 0 || now - until > 24 * 3600_000 || until > now + 7 * 24 * 3600_000) {
+            continue;
+          }
+          const strikes = Number(cv.strikes);
           cleanCooldowns[ck] = {
             until,
-            strikes: Math.max(0, Number(cv.strikes) || 0),
+            strikes: Number.isFinite(strikes) && strikes > 0 ? Math.min(100, strikes) : 0,
             source: String(cv.source || ''),
             reason: String(cv.reason || '').slice(0, 120),
-            updatedAt: Number(cv.updatedAt) || now,
+            updatedAt: Number.isFinite(Number(cv.updatedAt)) ? Number(cv.updatedAt) : now,
           };
         }
       }
@@ -709,6 +776,7 @@
             maxAttempts: Math.max(1, Math.min(10, Number(item.maxAttempts) || 5)),
             lastError: String(item.lastError || '').slice(0, 160),
             status: item.status === 'paused' ? 'paused' : 'pending',
+            removeFromPool: Boolean(item.removeFromPool),
           });
           if (cleanQueue.length >= MAX_RETRY_QUEUE_PER_ACCOUNT) break;
         }
@@ -831,11 +899,20 @@
     return out;
   }
 
-  function saveDownloadedMediaSet(set) {
-    if (!set) return;
+  function saveDownloadedMediaSet(set, addedKeys) {
+    if (!set && (!Array.isArray(addedKeys) || addedKeys.length === 0)) return;
     const merged = loadDownloadedMediaSet();
-    for (const k of set) {
-      if (k) merged.add(k);
+    if (Array.isArray(addedKeys) && addedKeys.length > 0) {
+      for (const k of addedKeys) {
+        if (!k) continue;
+        // Delete + re-add refreshes LRU recency even when key was already persisted
+        merged.delete(k);
+        merged.add(k);
+      }
+    } else if (set) {
+      for (const k of set) {
+        if (k) merged.add(k);
+      }
     }
     let arr = Array.from(merged);
     if (arr.length > MAX_DOWNLOADED_MEDIA_KEYS) {
@@ -1093,7 +1170,13 @@
   }
 
   function onConfigChanged(changedKey, options) {
-    syncRootConfigClasses();
+    const isDownloadPrefOnly =
+      changedKey === 'mediaArchiveFolder' ||
+      changedKey === 'mediaFilenameTemplate' ||
+      changedKey === 'stitchGapPx';
+    if (!isDownloadPrefOnly) {
+      syncRootConfigClasses();
+    }
     if ((changedKey === 'enableCopyBtn' || changedKey === 'all') && !state.config.enableCopyBtn) {
       document.querySelectorAll('[data-xenh-copy-wrap="1"]').forEach((el) => el.remove());
     }
@@ -1102,6 +1185,8 @@
       !state.config.enableMediaDownloadBtn
     ) {
       document.querySelectorAll('[data-xenh-dl-wrap="1"]').forEach((el) => el.remove());
+      if (typeof hideDownloadCapsule === 'function') hideDownloadCapsule(true);
+      if (typeof closeStitchWorkbench === 'function') closeStitchWorkbench();
     }
     if ((changedKey === 'enableQuickBlockBtn' || changedKey === 'all') && !state.config.enableQuickBlockBtn) {
       document.querySelectorAll('[data-xenh-block-wrap="1"]').forEach((el) => el.remove());
@@ -1208,10 +1293,12 @@
     ) {
       applyFollowListFilter();
     }
-    scheduleScan({ full: true });
+    if (!isDownloadPrefOnly) {
+      scheduleScan({ full: true });
+    }
     if (options && options.remote) {
       requestPanelRender();
-    } else {
+    } else if (!isDownloadPrefOnly) {
       requestPanelRender({ immediate: true });
     }
   }
@@ -1263,16 +1350,31 @@
   }
 
   let cachedActiveLocale = '';
+  let cachedLocalePrefKey = '';
+  let cachedLocaleDocLang = '';
+  let renderedUiLocale = '';
   let lastObservedDocLang = '';
 
   function getActiveLocale() {
     const pref = stateInitialized && state.config ? state.config.language : 'auto';
     if (pref && pref !== 'auto' && Object.prototype.hasOwnProperty.call(LOCALE_NATIVE_NAMES, pref)) {
       cachedActiveLocale = pref;
+      cachedLocalePrefKey = pref;
       return pref;
+    }
+    const docLang =
+      (typeof document !== 'undefined' &&
+        document.documentElement &&
+        document.documentElement.getAttribute('lang')) ||
+      '';
+    if (cachedActiveLocale && cachedLocalePrefKey === 'auto' && cachedLocaleDocLang === docLang) {
+      return cachedActiveLocale;
     }
     const detected = detectUserLocale();
     cachedActiveLocale = detected;
+    cachedLocalePrefKey = 'auto';
+    cachedLocaleDocLang = docLang;
+    if (!renderedUiLocale) renderedUiLocale = detected;
     return detected;
   }
 
@@ -1586,12 +1688,12 @@
       es: 'Descargar imágenes y videos',
     },
     set_enableMediaDownloadBtn_d: {
-      'zh-CN': '为含媒体推文添加下载按钮，始终保存原图或最高画质视频。',
-      'zh-TW': '為含媒體貼文新增下載按鈕，始終儲存原圖或最高畫質影片。',
-      en: 'Adds a download button on media posts, saving original images or highest-quality videos.',
-      ja: 'メディア付きポストにダウンロードボタンを追加し、原寸画像や最高画質動画を保存します。',
-      ko: '미디어 게시물에 다운로드 버튼을 추가해 원본 이미지나 최고 화질 동영상을 저장합니다.',
-      es: 'Añade un botón de descarga en publicaciones con medios en calidad original o máxima.',
+      'zh-CN': '为含媒体推文添加下载按钮，保存原图或最高画质视频，多图支持悬停或右键拼图合并。',
+      'zh-TW': '為含媒體貼文新增下載按鈕，儲存原圖或最高畫質影片，多圖支援懸停或右鍵拼圖合併。',
+      en: 'Adds a download button for original photos & HD videos; hover or right-click multi-photo posts to stitch.',
+      ja: 'メディア付きポストに保存ボタンを追加。複数画像はホバーや右クリックで結合できます。',
+      ko: '미디어 게시물에 다운로드 버튼을 추가하며, 여러 이미지는 마우스 오버·우클릭으로 합칠 수 있습니다.',
+      es: 'Añade un botón para guardar fotos originales y videos HD; pasa el cursor o haz clic derecho en varias fotos para unirlas.',
     },
     set_enableQuickBlockBtn_t: {
       'zh-CN': '快捷拉黑作者',
@@ -1810,8 +1912,8 @@
       es: 'Mostrar aviso de bloqueo automático',
     },
     set_showAutoBlockToast_d: {
-      'zh-CN': '仅在右侧栏底部显示最新拉黑的广告账号与撤销入口（绝不弹出底部蓝色气泡），关闭后完全静默执行。',
-      'zh-TW': '僅在右側欄底部顯示最新封鎖的廣告帳號與復原入口（絕不彈出底部藍色氣泡），關閉後完全靜默執行。',
+      'zh-CN': '仅在右侧栏底部显示最新拉黑的广告账号与撤销入口，关闭后完全静默执行。',
+      'zh-TW': '僅在右側欄底部顯示最新封鎖的廣告帳號與復原入口，關閉後完全靜默執行。',
       en: 'Displays the latest auto-blocked ad and an Undo button under the right sidebar footer; silent when disabled.',
       ja: '右サイドバー下部に最新の自動ブロック結果と取り消しボタンのみ表示します。オフにすると完全に静かに動作します。',
       ko: '오른쪽 사이드바 하단에만 최근 자동 차단 계정과 실행 취소 버튼을 표시합니다. 끄면 조용히 실행됩니다.',
@@ -2022,6 +2124,10 @@
     hide_nav_restored: { 'zh-CN': '已恢复左侧栏入口', 'zh-TW': '已恢復左側欄入口', en: 'Restored left sidebar entry', ja: '左サイドバーの入口を復元しました', ko: '왼쪽 사이드바 버튼을 복원했습니다', es: 'Acceso lateral restaurado' },
     hide_nav_confirm_t: { 'zh-CN': '隐藏左侧栏入口？', 'zh-TW': '隱藏左側欄入口？', en: 'Hide left sidebar entry?', ja: '左サイドバーの入口を隠しますか？', ko: '왼쪽 사이드바 버튼을 숨길까요?', es: '¿Ocultar el acceso lateral?' },
     hide_nav_confirm_m: { 'zh-CN': '隐藏后，桌面端左侧导航栏将不再显示增强设置按钮。你仍可通过浏览器扩展菜单打开，移动端抽屉入口不受影响。', 'zh-TW': '隱藏後，桌面端左側導覽列將不再顯示增強設定按鈕。你仍可透過瀏覽器擴充功能選單開啟，行動端抽屜入口不受影響。', en: 'The Enhancer button will be hidden from the desktop left sidebar. You can still open this panel from your userscript manager menu; the mobile drawer entry is unaffected.', ja: '非表示にするとデスクトップ左ナビにボタンが出なくなります。ブラウザ拡張メニューからはいつでも開けます（モバイルドロワーには影響しません）。', ko: '숨기면 데스크톱 왼쪽 탐색 메뉴에 버튼이 표시되지 않습니다. 확장 메뉴에서 언제든 열 수 있으며 모바일 서랍에는 영향을 주지 않습니다.', es: 'El botón dejará de mostrarse en la barra lateral de escritorio. Podrás seguir abriendo el panel desde el menú de la extensión.' },
+    pool_clear_confirm_t: { 'zh-CN': '清空共享广告库？', 'zh-TW': '清空共享廣告庫？', en: 'Clear shared ad blocklist?', ja: '共有広告ブロックリストを消去しますか？', ko: '공유 광고 차단 목록을 비울까요?', es: '¿Vaciar la lista compartida de anuncios?' },
+    pool_clear_confirm_m: { 'zh-CN': '这将清空本地保存的 {n} 条共享广告账号记录（不会取消已在 X 上拉黑的账号），且无法撤销。', 'zh-TW': '這將清空本機儲存的 {n} 筆共享廣告帳號紀錄（不會取消已在 X 上封鎖的帳號），且無法復原。', en: 'This will remove all {n} saved ad accounts from the local shared pool (accounts already blocked on X will remain blocked). This cannot be undone.', ja: 'ローカルの共有リストから {n} 件の広告アカウントを削除します（X 上でブロック済みのアカウントは解除されません）。元に戻せません。', ko: '로컬 공유 목록에 저장된 광고 계정 {n}개를 모두 삭제합니다(X에서 이미 차단된 계정은 유지됩니다). 되돌릴 수 없습니다.', es: 'Esto eliminará las {n} cuentas guardadas de la lista compartida local (las cuentas ya bloqueadas en X seguirán bloqueadas). No se puede deshacer.' },
+    gen_reset_confirm_t: { 'zh-CN': '恢复默认设置？', 'zh-TW': '恢復預設設定？', en: 'Reset all settings?', ja: 'すべての設定を初期化しますか？', ko: '모든 설정을 초기화할까요?', es: '¿Restablecer todos los ajustes?' },
+    gen_reset_confirm_m: { 'zh-CN': '这将把所有功能开关、界面隐藏项、下载命名模板与语言恢复为默认值（不会清空已保存的广告库与拉黑记录）。', 'zh-TW': '這將把所有功能開關、介面隱藏項目、下載命名範本與語言恢復為預設值（不會清空已儲存的廣告庫與封鎖紀錄）。', en: 'All toggles, hidden UI rules, download naming templates, and language preferences will be restored to defaults (your saved ad blocklist and block history will be kept).', ja: 'すべてのスイッチ・非表示設定・ダウンロード命名テンプレート・言語が初期値に戻ります（保存済みの広告リストやブロック履歴は残ります）。', ko: '모든 기능 스위치, 숨김 설정, 다운로드 이름 템플릿 및 언어 설정이 기본값으로 돌아갑니다(저장된 광고 목록과 차단 기록은 유지됩니다).', es: 'Todos los interruptores, reglas de ocultado, plantillas de descarga e idioma volverán a sus valores predeterminados (se conservarán tu lista de anuncios y el historial).' },
     hide_btn: { 'zh-CN': '隐藏', 'zh-TW': '隱藏', en: 'Hide', ja: '非表示', ko: '숨기기', es: 'Ocultar' },
     hide_nav_done: { 'zh-CN': '已隐藏左侧栏入口，可从扩展菜单打开', 'zh-TW': '已隱藏左側欄入口，可從擴充選單開啟', en: 'Sidebar entry hidden; open via extension menu', ja: '入口を非表示にしました（拡張メニューから開けます）', ko: '사이드바 버튼을 숨겼습니다(확장 메뉴에서 열기 가능)', es: 'Acceso oculto; ábrelo desde el menú de la extensión' },
     hidden_count: { 'zh-CN': '已隐藏 {n} 项', 'zh-TW': '已隱藏 {n} 項', en: '{n} hidden', ja: '{n} 件非表示中', ko: '{n}개 숨김', es: '{n} ocultos' },
@@ -2059,6 +2165,79 @@
     dl_open_failed: { 'zh-CN': '打开失败项', 'zh-TW': '開啟失敗項目', en: 'Open failed item', ja: '失敗項目を開く', ko: '실패 항목 열기', es: 'Abrir fallido' },
     dl_failed: { 'zh-CN': '下载失败，请检查油猴下载权限或网络', 'zh-TW': '下載失敗，請檢查腳本下載權限或網路', en: 'Download failed — check permissions or network', ja: '保存に失敗しました。権限や通信状態を確認してください', ko: '다운로드 실패 — 권한이나 네트워크를 확인하세요', es: 'Error de descarga — revisa permisos o red' },
     dl_open_new_tab: { 'zh-CN': '在新标签页打开', 'zh-TW': '在新分頁開啟', en: 'Open in new tab', ja: '新しいタブで開く', ko: '새 탭에서 열기', es: 'Abrir en nueva pestaña' },
+    // Download Filename Naming & Multi-Photo Stitcher
+    dl_naming_t: { 'zh-CN': '下载命名', 'zh-TW': '下載命名', en: 'Filename format', ja: 'ファイル名形式', ko: '파일 이름 형식', es: 'Formato de nombre' },
+    dl_naming_d: { 'zh-CN': '图片、视频、GIF 与拼图通用', 'zh-TW': '圖片、影片、GIF 與拼圖通用', en: 'Applies to photos, videos, GIFs, and stitches', ja: '画像・動画・GIF・結合画像に適用', ko: '사진, 동영상, GIF 및 병합 이미지 공통', es: 'Para fotos, videos, GIFs y uniones' },
+    dl_naming_preset_default: { 'zh-CN': '默认格式', 'zh-TW': '預設格式', en: 'Default', ja: 'デフォルト', ko: '기본 형식', es: 'Predeterminado' },
+    dl_naming_preset_date: { 'zh-CN': '日期优先', 'zh-TW': '日期優先', en: 'Date first', ja: '日付優先', ko: '날짜 우선', es: 'Fecha primero' },
+    dl_naming_preset_name: { 'zh-CN': '含作者昵称', 'zh-TW': '含作者暱稱', en: 'With display name', ja: '表示名を含む', ko: '표시 이름 포함', es: 'Con nombre visible' },
+    dl_naming_preset_text: { 'zh-CN': '含推文正文', 'zh-TW': '含貼文內文', en: 'With post text', ja: '本文を含む', ko: '본문 포함', es: 'Con texto del post' },
+    dl_naming_preset_custom: { 'zh-CN': '自定义', 'zh-TW': '自訂', en: 'Custom', ja: 'カスタム', ko: '사용자 지정', es: 'Personalizado' },
+    dl_naming_reset: { 'zh-CN': '重置', 'zh-TW': '重設', en: 'Reset', ja: 'リセット', ko: '초기화', es: 'Restablecer' },
+    dl_naming_folder_field: { 'zh-CN': '文件夹', 'zh-TW': '資料夾', en: 'Folder', ja: 'フォルダ', ko: '폴더', es: 'Carpeta' },
+    dl_naming_file_field: { 'zh-CN': '文件名', 'zh-TW': '檔案名', en: 'File', ja: 'ファイル', ko: '파일명', es: 'Archivo' },
+    dl_naming_folder_clear: { 'zh-CN': '清空文件夹', 'zh-TW': '清除資料夾', en: 'Clear folder', ja: 'フォルダをクリア', ko: '폴더 지우기', es: 'Limpiar carpeta' },
+    dl_naming_tok_handle: { 'zh-CN': '用户名', 'zh-TW': '使用者名稱', en: 'Handle', ja: 'ユーザー名', ko: '아이디', es: 'Usuario' },
+    dl_naming_tok_name: { 'zh-CN': '昵称', 'zh-TW': '暱稱', en: 'Name', ja: '表示名', ko: '닉네임', es: 'Nombre' },
+    dl_naming_tok_id: { 'zh-CN': '推文ID', 'zh-TW': '貼文ID', en: 'Post ID', ja: 'ポストID', ko: '게시물 ID', es: 'ID' },
+    dl_naming_tok_index: { 'zh-CN': '序号', 'zh-TW': '序號', en: 'Index', ja: '連番', ko: '번호', es: 'Índice' },
+    dl_naming_tok_date: { 'zh-CN': '日期', 'zh-TW': '日期', en: 'Date', ja: '日付', ko: '날짜', es: 'Fecha' },
+    dl_naming_tok_time: { 'zh-CN': '时间', 'zh-TW': '時間', en: 'Time', ja: '時刻', ko: '시간', es: 'Hora' },
+    dl_naming_tok_type: { 'zh-CN': '类型', 'zh-TW': '類型', en: 'Type', ja: '種別', ko: '유형', es: 'Tipo' },
+    dl_naming_tok_text: { 'zh-CN': '正文', 'zh-TW': '內文', en: 'Text', ja: '本文', ko: '본문', es: 'Texto' },
+    dl_naming_pv_single: { 'zh-CN': '单图', 'zh-TW': '單圖', en: 'Photo', ja: '画像', ko: '단일', es: 'Foto' },
+    dl_naming_pv_multi: { 'zh-CN': '多图', 'zh-TW': '多圖', en: 'Multi', ja: '複数', ko: '다중', es: 'Varios' },
+    dl_naming_pv_multi_note: { 'zh-CN': '(1–4)', 'zh-TW': '(1–4)', en: '(1–4)', ja: '(1–4)', ko: '(1–4)', es: '(1–4)' },
+    dl_naming_pv_video: { 'zh-CN': '视频', 'zh-TW': '影片', en: 'Video', ja: '動画', ko: '동영상', es: 'Video' },
+    dl_naming_pv_stitch: { 'zh-CN': '拼图', 'zh-TW': '拼圖', en: 'Stitch', ja: '結合', ko: '병합', es: 'Unida' },
+    dl_cap_all: { 'zh-CN': '下载全部 ({n})', 'zh-TW': '下載全部 ({n})', en: 'Download all ({n})', ja: 'すべて保存 ({n})', ko: '모두 저장 ({n})', es: 'Descargar todo ({n})' },
+    dl_cap_cur: { 'zh-CN': '下载当前 ({i}/{total})', 'zh-TW': '下載目前 ({i}/{total})', en: 'Current ({i}/{total})', ja: '現在を保存 ({i}/{total})', ko: '현재 저장 ({i}/{total})', es: 'Actual ({i}/{total})' },
+    dl_cap_stitch: { 'zh-CN': '拼图合并', 'zh-TW': '拼圖合併', en: 'Stitch photos', ja: '画像を結合', ko: '이미지 합치기', es: 'Unir fotos' },
+    stitch_title: { 'zh-CN': '拼图合并', 'zh-TW': '拼圖合併', en: 'Stitch Photos', ja: '画像を結合', ko: '이미지 합치기', es: 'Unir fotos' },
+    stitch_loading: { 'zh-CN': '正在加载原图 ({done}/{total})...', 'zh-TW': '正在載入原圖 ({done}/{total})...', en: 'Loading original photos ({done}/{total})...', ja: '原寸画像を読み込み中 ({done}/{total})...', ko: '원본 이미지 불러오는 중 ({done}/{total})...', es: 'Cargando fotos originales ({done}/{total})...' },
+    stitch_load_fail: { 'zh-CN': '部分原图加载失败，请重试或改为分别下载', 'zh-TW': '部分原圖載入失敗，請重試或改為分別下載', en: 'Some photos failed to load. Retry or download individually.', ja: '一部画像の読み込みに失敗しました。再試行または個別保存してください。', ko: '일부 이미지를 불러오지 못했습니다. 다시 시도하거나 개별 다운로드하세요.', es: 'Error al cargar algunas fotos. Reintenta o descarga por separado.' },
+    stitch_retry: { 'zh-CN': '重试加载', 'zh-TW': '重試載入', en: 'Retry', ja: '再試行', ko: '다시 시도', es: 'Reintentar' },
+    stitch_layout_h: { 'zh-CN': '1×{n} 横向', 'zh-TW': '1×{n} 橫向', en: '1×{n} Row', ja: '1×{n} 横', ko: '1×{n} 가로', es: '1×{n} Fila' },
+    stitch_layout_v: { 'zh-CN': '{n}×1 纵向', 'zh-TW': '{n}×1 縱向', en: '{n}×1 Column', ja: '{n}×1 縦', ko: '{n}×1 세로', es: '{n}×1 Col.' },
+    stitch_layout_2x2: { 'zh-CN': '2×2 四宫格', 'zh-TW': '2×2 四宮格', en: '2×2 Grid', ja: '2×2 グリッド', ko: '2×2 격자', es: '2×2 Cuadrícula' },
+    stitch_layout_1p2: { 'zh-CN': '左1右2', 'zh-TW': '左1右2', en: '1 + 2 Split', ja: '左1・右2', ko: '좌1 우2', es: '1 + 2' },
+    stitch_reverse: { 'zh-CN': '反转顺序', 'zh-TW': '反轉順序', en: 'Reverse', ja: '逆順', ko: '순서 반전', es: 'Invertir' },
+    stitch_transpose: { 'zh-CN': '行列互换', 'zh-TW': '行列互換', en: 'Transpose', ja: '行列入替', ko: '행·열 교환', es: 'Transponer' },
+    stitch_reset: { 'zh-CN': '恢复原序', 'zh-TW': '恢復原序', en: 'Reset', ja: '元に戻す', ko: '원래 순서', es: 'Restablecer' },
+    stitch_show_idx: { 'zh-CN': '显示编号', 'zh-TW': '顯示編號', en: 'Numbers', ja: '番号表示', ko: '번호 표시', es: 'Números' },
+    stitch_hide_idx: { 'zh-CN': '隐藏编号', 'zh-TW': '隱藏編號', en: 'Numbers off', ja: '番号非表示', ko: '번호 숨김', es: 'Sin números' },
+    stitch_restore_excluded: { 'zh-CN': '恢复剔除 ({n})', 'zh-TW': '復原剔除 ({n})', en: 'Restore ({n})', ja: '除外を戻す ({n})', ko: '제외 복원 ({n})', es: 'Restaurar ({n})' },
+    stitch_move_prev: { 'zh-CN': '前移', 'zh-TW': '前移', en: 'Move earlier', ja: '前へ', ko: '앞으로', es: 'Anterior' },
+    stitch_move_next: { 'zh-CN': '后移', 'zh-TW': '後移', en: 'Move later', ja: '後ろへ', ko: '뒤로', es: 'Siguiente' },
+    stitch_move_up: { 'zh-CN': '上移', 'zh-TW': '上移', en: 'Move up', ja: '上へ', ko: '위로', es: 'Subir' },
+    stitch_move_down: { 'zh-CN': '下移', 'zh-TW': '下移', en: 'Move down', ja: '下へ', ko: '아래로', es: 'Bajar' },
+    stitch_exclude: { 'zh-CN': '剔除此图', 'zh-TW': '剔除此圖', en: 'Exclude photo', ja: 'この画像を除外', ko: '이 이미지 제외', es: 'Excluir foto' },
+    stitch_exclude_min: { 'zh-CN': '至少需保留 2 张图片才能拼图', 'zh-TW': '至少需保留 2 張圖片才能拼圖', en: 'Keep at least 2 photos to stitch', ja: '結合には2枚以上の画像が必要です', ko: '합치려면 최소 2장의 이미지가 필요합니다', es: 'Mantén al menos 2 fotos para unir' },
+    stitch_hint_idle: { 'zh-CN': '拖拽分片或依次点击两张图即可互换位置', 'zh-TW': '拖曳分片或依序點擊兩張圖即可互換位置', en: 'Drag tiles or click two photos to swap', ja: 'ドラッグまたは2枚を順にクリックして入替', ko: '드래그하거나 두 장을 차례로 클릭해 위치 교환', es: 'Arrastra o haz clic en dos fotos para intercambiar' },
+    stitch_hint_selected: { 'zh-CN': '已选中第 {i} 格，点击另一张图即可互换位置', 'zh-TW': '已選中第 {i} 格，點擊另一張圖即可互換位置', en: 'Selected #{i} — click another photo to swap', ja: '{i}枚目を選択中 — 入れ替える画像をクリック', ko: '{i}번 선택됨 — 바꿀 다른 이미지를 클릭하세요', es: 'Seleccionada #{i} — haz clic en otra foto para intercambiar' },
+    stitch_hint_drop: { 'zh-CN': '松开即可将 #{src} 移至此区域（位置 #{dst}）', 'zh-TW': '放開即可將 #{src} 移至此區域（位置 #{dst}）', en: 'Drop to move #{src} into position #{dst}', ja: 'ドロップして #{src} を位置 #{dst} へ移動', ko: '놓으면 #{src}을(를) 위치 #{dst}(으)로 이동합니다', es: 'Suelta para mover #{src} a la posición #{dst}' },
+    stitch_drop_zone: { 'zh-CN': '↓ 移至此区域 · 位置 #{i}', 'zh-TW': '↓ 移至此區域 · 位置 #{i}', en: '↓ Move here · #{i}', ja: '↓ ここへ移動 · #{i}', ko: '↓ 여기로 이동 · #{i}', es: '↓ Mover aquí · #{i}' },
+    stitch_drop_zone_compact: { 'zh-CN': '移至 #{i}', 'zh-TW': '移至 #{i}', en: 'To #{i}', ja: '#{i} へ', ko: '#{i}로', es: 'A #{i}' },
+    stitch_moving_tag: { 'zh-CN': '移动中', 'zh-TW': '移動中', en: 'Moving', ja: '移動中', ko: '이동 중', es: 'Moviendo' },
+    stitch_overview_title: { 'zh-CN': '整条全景', 'zh-TW': '整條全景', en: 'Overview', ja: '全体図', ko: '전체 미리보기', es: 'Vista total' },
+    stitch_overview_tip: { 'zh-CN': '点击或拖拽可快速定位预览区域', 'zh-TW': '點擊或拖曳可快速定位預覽區域', en: 'Click or drag to jump to that section', ja: 'クリックまたはドラッグで表示位置を移動', ko: '클릭하거나 드래그하여 미리보기 위치 이동', es: 'Haz clic o arrastra para saltar a esa zona' },
+    stitch_dock_title: { 'zh-CN': '分片排序', 'zh-TW': '分片排序', en: 'Order', ja: '並び替え', ko: '순서 정렬', es: 'Orden' },
+    stitch_dock_sub: { 'zh-CN': '拖拽或点按调整', 'zh-TW': '拖曳或點按調整', en: 'Drag or click', ja: 'ドラッグ・クリック', ko: '드래그/클릭', es: 'Arrastra o clic' },
+    stitch_slice_orig: { 'zh-CN': '原图 #{n}', 'zh-TW': '原圖 #{n}', en: 'Photo #{n}', ja: '元画像 #{n}', ko: '원본 #{n}', es: 'Foto #{n}' },
+    stitch_fallback_single: { 'zh-CN': '分别下载原图', 'zh-TW': '分別下載原圖', en: 'Download separately', ja: '個別に保存', ko: '개별 다운로드', es: 'Descargar por separado' },
+    stitch_gap_none: { 'zh-CN': '无缝拼接', 'zh-TW': '無縫拼接', en: 'Seamless', ja: '隙間なし', ko: '간격 없음', es: 'Sin borde' },
+    stitch_gap_4: { 'zh-CN': '留缝 4px', 'zh-TW': '留縫 4px', en: '4px gap', ja: '隙間 4px', ko: '간격 4px', es: 'Borde 4px' },
+    stitch_download_btn: { 'zh-CN': '下载拼图', 'zh-TW': '下載拼圖', en: 'Download Stitched', ja: '結合画像を保存', ko: '합친 이미지 저장', es: 'Descargar unida' },
+    stitch_exporting: { 'zh-CN': '正在合成原图...', 'zh-TW': '正在合成原圖...', en: 'Rendering original canvas...', ja: '画像を合成中...', ko: '원본 이미지 합성 중...', es: 'Combinando imágenes...' },
+    stitch_started: { 'zh-CN': '已开始下载拼图', 'zh-TW': '已開始下載拼圖', en: 'Stitched image download started', ja: '結合画像の保存を開始しました', ko: '합친 이미지 다운로드를 시작했습니다', es: 'Descarga de imagen unida iniciada' },
+    stitch_failed: { 'zh-CN': '拼图合成失败，请重试或改为分别下载', 'zh-TW': '拼圖合成失敗，請重試或改為分別下載', en: 'Failed to render stitched image; retry or download separately.', ja: '画像の結合に失敗しました。再試行または個別保存してください。', ko: '이미지 합성에 실패했습니다. 다시 시도하거나 개별 저장하세요.', es: 'Error al combinar las imágenes. Reintenta o descarga por separado.' },
+    stitch_scaled_note: { 'zh-CN': '尺寸超过浏览器画布上限，已自动等比缩放后导出', 'zh-TW': '尺寸超過瀏覽器畫布上限，已自動等比縮放後匯出', en: 'Scaled proportionally to stay within browser canvas limits', ja: 'ブラウザのキャンバス上限に合わせて等比縮小して保存しました', ko: '브라우저 캔버스 한도에 맞춰 비율을 유지해 축소 저장했습니다', es: 'Escalado proporcionalmente al límite del lienzo del navegador' },
+    stitch_zoom_out: { 'zh-CN': '缩小预览', 'zh-TW': '縮小預覽', en: 'Zoom out', ja: '縮小', ko: '축소', es: 'Alejar' },
+    stitch_zoom_in: { 'zh-CN': '放大预览', 'zh-TW': '放大預覽', en: 'Zoom in', ja: '拡大', ko: '확대', es: 'Acercar' },
+    stitch_zoom_reset: { 'zh-CN': '点击重置缩放（支持 Ctrl+滚轮）', 'zh-TW': '點擊重設縮放（支援 Ctrl+滾輪）', en: 'Click to reset zoom (Ctrl+Wheel)', ja: 'クリックで倍率リセット (Ctrl+ホイール)', ko: '클릭하여 배율 초기화 (Ctrl+휠)', es: 'Clic para restablecer zoom (Ctrl+Rueda)' },
+    stitch_zoom_fit: { 'zh-CN': '适应屏幕', 'zh-TW': '適應螢幕', en: 'Fit', ja: '全体', ko: '맞춤', es: 'Ajustar' },
+    stitch_zoom_fit_tip: { 'zh-CN': '适应屏幕（全图预览，快捷键 F）', 'zh-TW': '適應螢幕（全圖預覽，快捷鍵 F）', en: 'Fit entire image to view (F)', ja: '画面に合わせる（全体表示・F）', ko: '화면에 맞추기 (전체 미리보기, F)', es: 'Ajustar imagen completa (F)' },
+    stitch_zoom_pct_tip: { 'zh-CN': '切回百分比预览（快捷键 F）', 'zh-TW': '切回百分比預覽（快捷鍵 F）', en: 'Switch to percentage zoom (F)', ja: '倍率プレビューへ切替 (F)', ko: '배율 미리보기로 전환 (F)', es: 'Cambiar a vista por porcentaje (F)' },
     // Block / Unblock / Ad Sync
     block_user: { 'zh-CN': '拉黑 {handle}', 'zh-TW': '封鎖 {handle}', en: 'Block {handle}', ja: '{handle} をブロック', ko: '{handle} 차단', es: 'Bloquear a {handle}' },
     unblock_user: { 'zh-CN': '取消拉黑 {handle}', 'zh-TW': '取消封鎖 {handle}', en: 'Unblock {handle}', ja: '{handle} のブロック解除', ko: '{handle} 차단 해제', es: 'Desbloquear a {handle}' },
@@ -2326,7 +2505,9 @@
   }
 
   function onUiLanguageChanged() {
-    cachedActiveLocale = getActiveLocale();
+    const activeLoc = getActiveLocale();
+    cachedActiveLocale = activeLoc;
+    renderedUiLocale = activeLoc;
     // Refresh left nav & mobile drawer entry labels
     const navBtn = document.getElementById('xenh-nav-entry');
     if (navBtn) {
@@ -2378,6 +2559,10 @@
         const sp = btn.querySelector('span');
         if (tid && sp) sp.textContent = t(`tab_${tid}`);
       });
+      const panelSidebar = document.getElementById('xenh-panel-sidebar');
+      if (panelSidebar && typeof syncPanelTabIndicator === 'function') {
+        requestAnimationFrame(() => syncPanelTabIndicator(panelSidebar, { animate: false }));
+      }
       renderPanelContent();
     }
     scheduleScan({ full: true });
@@ -2981,6 +3166,20 @@
       }
     }
     return null;
+  }
+
+  function isObservedProfileGqlUrl(url, sendBody) {
+    if (!url || typeof url !== 'string') return false;
+    const m = url.match(PROFILE_OBSERVE_GQL_RE);
+    if (!m) return false;
+    const opName = m[2];
+    const isUserOp = opName === 'UserByScreenName' || opName === 'UserByRestId';
+    if (!isUserOp && !(opName in MEDIA_OP_TO_KIND)) return false;
+    if (!isUserOp) {
+      const vars = parseGqlUrlVars(url, sendBody);
+      if (vars && vars.cursor) return false;
+    }
+    return true;
   }
 
   function observeProfileGqlResponse(url, rawText, sendBody) {
@@ -3908,6 +4107,13 @@
     if (!body) return '';
     try {
       if (typeof body === 'string') return body;
+      if (
+        body instanceof ArrayBuffer ||
+        ArrayBuffer.isView(body) ||
+        (typeof Blob !== 'undefined' && body instanceof Blob)
+      ) {
+        return '';
+      }
       if (typeof body.get === 'function') {
         const fdUid = body.get('user_id');
         if (fdUid) return `user_id=${encodeURIComponent(String(fdUid))}`;
@@ -4232,7 +4438,9 @@
             if (typeof name === 'string' && typeof value === 'string') {
               const key = this && this.wrappedJSObject ? this.wrappedJSObject : this;
               const meta = key ? xhrMetaMap.get(key) : null;
-              captureAuthHeaderEntry(name, value, meta && meta.reqHeaders);
+              if (meta) {
+                captureAuthHeaderEntry(name, value, meta.reqHeaders);
+              }
             }
           } catch (_) {}
           return origSetRequestHeader.call(this, name, value);
@@ -4429,7 +4637,8 @@
           }
 
           const needsRewrite =
-            kind === 'follow_list' || (kind === 'm3u8' && state.config.forceMaxMediaQuality);
+            (kind === 'follow_list' && state.config.enableFullListFix) ||
+            (kind === 'm3u8' && state.config.forceMaxMediaQuality);
 
           const observeResponse = (res, deferFollowFinish) => {
             try {
@@ -4455,14 +4664,52 @@
                     .clone()
                     .text()
                     .then(
-                      exportToPage((errTxt) => handleNativeXhrLoadEnd(meta, status, getHdr, errTxt || '')),
-                      exportToPage(() => handleNativeXhrLoadEnd(meta, status, getHdr, ''))
+                      exportToPage((errTxt) => {
+                        try {
+                          handleNativeXhrLoadEnd(meta, status, getHdr, errTxt || '');
+                        } catch (_) {}
+                      }),
+                      exportToPage(() => {
+                        try {
+                          handleNativeXhrLoadEnd(meta, status, getHdr, '');
+                        } catch (_) {}
+                      })
                     );
                 } else {
                   setTimeout(() => handleNativeXhrLoadEnd(meta, status, getHdr, ''), 0);
                 }
               }
-              if (kind === 'profile_gql' && status >= 200 && status < 400 && res && typeof res.clone === 'function') {
+              if (
+                kind === 'follow_list' &&
+                !needsRewrite &&
+                state.config.enableFollowFilterBar &&
+                status >= 200 &&
+                status < 400 &&
+                res &&
+                typeof res.clone === 'function'
+              ) {
+                res
+                  .clone()
+                  .text()
+                  .then(
+                    exportToPage((txt) => {
+                      if (txt) {
+                        try {
+                          patchFollowListJson(urlStr, txt, openRouteHandle, reqHeaders, sendBody);
+                        } catch (_) {}
+                      }
+                    }),
+                    exportToPage(() => {})
+                  );
+              }
+              if (
+                kind === 'profile_gql' &&
+                status >= 200 &&
+                status < 400 &&
+                res &&
+                typeof res.clone === 'function' &&
+                isObservedProfileGqlUrl(urlStr, sendBody)
+              ) {
                 res
                   .clone()
                   .text()
@@ -4537,6 +4784,11 @@
                               urlDesc.value = res.url || urlStr;
                               urlDesc.configurable = true;
                               rawWin.Object.defineProperty(patchedRes, 'url', urlDesc);
+                            } catch (_) {}
+                            try {
+                              if (res && res.body && typeof res.body.cancel === 'function') {
+                                res.body.cancel().catch(() => {});
+                              }
                             } catch (_) {}
                             resolve(patchedRes);
                           } catch (_) {
@@ -4882,10 +5134,15 @@
     'monetization',
   ]);
 
+  let lastRememberedOwnHandleVal = '';
+
   function rememberOwnHandleForUid(myUid, handle) {
     if (!myUid || !handle) return;
+    const nextVal = `${myUid}:${handle}`;
+    if (nextVal === lastRememberedOwnHandleVal) return;
+    lastRememberedOwnHandleVal = nextVal;
     try {
-      sessionStorage.setItem(OWN_HANDLE_SESSION_KEY, `${myUid}:${handle}`);
+      sessionStorage.setItem(OWN_HANDLE_SESSION_KEY, nextVal);
     } catch (_) {}
   }
 
@@ -5171,14 +5428,17 @@
         } catch (_) {
           try {
             req = startFetch('page');
-          } catch (__) {
+          } catch (pageErr) {
+            // Preserve Firefox container cookie isolation: never fall back to default-container sandbox fetch
+            if (IS_FIREFOX) throw pageErr;
             req = startFetch('sandbox');
           }
         }
       } else {
         try {
           req = startFetch('page');
-        } catch (_) {
+        } catch (pageErr) {
+          if (IS_FIREFOX) throw pageErr;
           req = startFetch('sandbox');
         }
       }
@@ -5776,32 +6036,132 @@
     });
   }
 
+  const ownedLeaseRenewAt = new Map(); // lockKey -> ts
+  const heldWebLockResolvers = new Map(); // lockKey -> () => void
+  let leasePagehideBound = false;
+
+  function releaseAllOwnedAccountLeases() {
+    for (const [lockKey, releaseFn] of heldWebLockResolvers.entries()) {
+      try {
+        releaseFn();
+      } catch (_) {}
+      heldWebLockResolvers.delete(lockKey);
+    }
+    if (ownedLeaseRenewAt.size === 0) return;
+    try {
+      const byKey = readAccountLeaseMap();
+      let changed = false;
+      for (const lockKey of ownedLeaseRenewAt.keys()) {
+        if (byKey[lockKey] && byKey[lockKey].owner === TAB_INSTANCE_ID) {
+          delete byKey[lockKey];
+          changed = true;
+        }
+      }
+      ownedLeaseRenewAt.clear();
+      if (changed) {
+        storageSetRaw(RATE_LIMIT_LOCK_KEY, JSON.stringify({ byKey }), {
+          mirrorLocalStorage: false,
+        });
+      }
+    } catch (_) {}
+  }
+
+  function ensureLeasePagehideCleanup() {
+    if (leasePagehideBound || typeof window === 'undefined') return;
+    leasePagehideBound = true;
+    try {
+      window.addEventListener('pagehide', releaseAllOwnedAccountLeases, { passive: true });
+    } catch (_) {}
+  }
+
+  async function tryAcquireWebLock(lockKey) {
+    if (typeof navigator === 'undefined' || !navigator.locks || typeof navigator.locks.request !== 'function') {
+      return { supported: false, acquired: true };
+    }
+    if (heldWebLockResolvers.has(lockKey)) return { supported: true, acquired: true };
+    return new Promise((resolveOuter) => {
+      let settled = false;
+      const done = (supported, acquired) => {
+        if (!settled) {
+          settled = true;
+          resolveOuter({ supported, acquired });
+        }
+      };
+      try {
+        navigator.locks
+          .request(`xenh_lease_${lockKey}`, { ifAvailable: true }, (lock) => {
+            if (!lock) {
+              done(true, false);
+              return;
+            }
+            return new Promise((releaseLock) => {
+              heldWebLockResolvers.set(lockKey, releaseLock);
+              done(true, true);
+            });
+          })
+          .catch(() => done(false, true));
+      } catch (_) {
+        done(false, true);
+      }
+    });
+  }
+
+  function releaseWebLock(lockKey) {
+    const releaseFn = heldWebLockResolvers.get(lockKey);
+    if (releaseFn) {
+      heldWebLockResolvers.delete(lockKey);
+      try {
+        releaseFn();
+      } catch (_) {}
+    }
+  }
+
   async function acquireAccountLease(scope, accountUid, ttlMs = 60_000) {
     const lockKey = `${scope}:${String(accountUid || '').trim()}`;
+    ensureLeasePagehideCleanup();
+    const webLock = await tryAcquireWebLock(lockKey);
+    if (!webLock.acquired) return false;
+
     const now = Date.now();
+    const cur = readAccountLeaseMap()[lockKey];
+    if (cur && cur.owner && cur.owner !== TAB_INSTANCE_ID && cur.expiresAt > now) {
+      if (!webLock.supported) return false;
+      // Web Lock is authoritative within this origin (previous owner crashed/closed without cleanup)
+    }
+    writeAccountLeaseEntry(lockKey, TAB_INSTANCE_ID, now + ttlMs);
+    if (!webLock.supported) {
+      // Short jittered read-back verification fallback when Web Locks API is unavailable
+      await new Promise((r) => setTimeout(r, 60 + Math.floor(Math.random() * 110)));
+      const verify = readAccountLeaseMap()[lockKey];
+      if (!(verify && verify.owner === TAB_INSTANCE_ID)) return false;
+    }
+    ownedLeaseRenewAt.set(lockKey, Date.now());
+    return true;
+  }
+
+  function renewAccountLease(scope, accountUid, ttlMs = 60_000, options) {
+    const lockKey = `${scope}:${String(accountUid || '').trim()}`;
+    const now = Date.now();
+    const minIntervalMs = Number(options && options.minIntervalMs) || 0;
+    if (minIntervalMs > 0) {
+      const lastRenew = ownedLeaseRenewAt.get(lockKey) || 0;
+      if (lastRenew > 0 && now - lastRenew < minIntervalMs) {
+        return true;
+      }
+    }
     const cur = readAccountLeaseMap()[lockKey];
     if (cur && cur.owner && cur.owner !== TAB_INSTANCE_ID && cur.expiresAt > now) {
       return false;
     }
     writeAccountLeaseEntry(lockKey, TAB_INSTANCE_ID, now + ttlMs);
-    // Short jittered read-back verification so simultaneous tabs cannot both win the lease
-    await new Promise((r) => setTimeout(r, 60 + Math.floor(Math.random() * 110)));
-    const verify = readAccountLeaseMap()[lockKey];
-    return Boolean(verify && verify.owner === TAB_INSTANCE_ID);
-  }
-
-  function renewAccountLease(scope, accountUid, ttlMs = 60_000) {
-    const lockKey = `${scope}:${String(accountUid || '').trim()}`;
-    const cur = readAccountLeaseMap()[lockKey];
-    if (cur && cur.owner && cur.owner !== TAB_INSTANCE_ID && cur.expiresAt > Date.now()) {
-      return false;
-    }
-    writeAccountLeaseEntry(lockKey, TAB_INSTANCE_ID, Date.now() + ttlMs);
+    ownedLeaseRenewAt.set(lockKey, now);
     return true;
   }
 
   function releaseAccountLease(scope, accountUid) {
     const lockKey = `${scope}:${String(accountUid || '').trim()}`;
+    ownedLeaseRenewAt.delete(lockKey);
+    releaseWebLock(lockKey);
     const cur = readAccountLeaseMap()[lockKey];
     if (cur && cur.owner === TAB_INSTANCE_ID) {
       writeAccountLeaseEntry(lockKey, '', 0);
@@ -5914,7 +6274,10 @@
           accountHandle: item.accountHandle || '',
         };
         if (item.action === 'destroy') {
-          applyBlockDestroyedLocalState(infoWithOwner, { silentToast: true });
+          applyBlockDestroyedLocalState(infoWithOwner, {
+            silentToast: true,
+            removeFromPool: Boolean(item.removeFromPool),
+          });
         } else {
           applyBlockCreatedLocalState(infoWithOwner, item.reason || 'manual', { silentToast: true });
         }
@@ -6275,11 +6638,15 @@
   function applyBlockDestroyedLocalState(info, opts = {}) {
     const uid = String(info.userId);
     const handleText = info.screenName ? `@${info.screenName}` : uid;
+    const activeUid = getLoggedInUserId();
+    const myUid = String(info.accountUid || activeUid || '');
+    const isSameActiveAccount = !myUid || !activeUid || myUid === activeUid;
 
-    state.blockedUserIds.delete(uid);
-    state.unblockedInSession.add(uid);
+    if (isSameActiveAccount) {
+      state.blockedUserIds.delete(uid);
+      state.unblockedInSession.add(uid);
+    }
 
-    const myUid = String(info.accountUid || getLoggedInUserId() || '');
     if (myUid) {
       const rec = ensureAccountSyncRecord(myUid);
       delete rec.syncedIds[uid];
@@ -6295,6 +6662,10 @@
     }
 
     removeBlockHistory(uid, myUid);
+    if (!isSameActiveAccount) {
+      requestPanelRender();
+      return;
+    }
     restoreTweetsByUserIdInDom(uid);
 
     document.querySelectorAll(`[data-xenh-block-uid="${CSS.escape(uid)}"]`).forEach((btn) => {
@@ -6524,6 +6895,7 @@
           lastError: res.error,
           isDailyLimit: Boolean(res.isDailyLimit),
           silentToast: Boolean(opts.silentToast),
+          removeFromPool: Boolean(opts.removeFromPool),
         });
       } else {
         showToast(t('unblock_failed', { handle: handleText, err: res.error }));
@@ -6768,8 +7140,12 @@
           if (state.syncCancelRequested || getLoggedInUserId() !== myUid) break outerSync;
           const uid = entry.userId;
           const rel = relMap ? relMap.get(uid) : 'safe';
-          // Always re-acquire current account record in case a cross-tab merge replaced accountSyncMap
+          // Always re-acquire current account record in case a cross-tab merge or manual unblock happened mid-sync
           const curRec = ensureAccountSyncRecord(myUid);
+          if (curRec.syncedIds[uid] || curRec.skippedIds[uid] || state.unblockedInSession.has(uid)) {
+            state.syncProgress.done++;
+            continue;
+          }
 
           if (rel === 'already_blocked') {
             curRec.syncedIds[uid] = Date.now();
@@ -6820,6 +7196,13 @@
             waitMs = getAccountCooldownUntil(myUid, 'block') - Date.now();
           }
 
+          // Re-check after cooldown wait in case the user manually unblocked or another tab synced this UID
+          const postWaitRec = ensureAccountSyncRecord(myUid);
+          if (postWaitRec.syncedIds[uid] || postWaitRec.skippedIds[uid] || state.unblockedInSession.has(uid)) {
+            state.syncProgress.done++;
+            continue;
+          }
+
           state.syncProgress.currentHandle = entry.screenName ? `@${entry.screenName}` : uid;
           state.syncStatusText = t('sync_progress', {
             handle: state.syncProgress.currentHandle,
@@ -6828,7 +7211,7 @@
           });
           requestPanelRender({ tab: 'ads' });
 
-          if (!renewAccountLease('sync', myUid, 60_000)) {
+          if (!renewAccountLease('sync', myUid, 60_000, { minIntervalMs: 15_000 })) {
             leaseLost = true;
             break outerSync;
           }
@@ -6858,6 +7241,8 @@
           } else if (res.status === 404 || res.isPermanentTargetError) {
             ensureAccountSyncRecord(myUid).skippedIds[uid] = 'not_found';
             markDirty();
+          } else if (res.accountMismatch) {
+            break outerSync;
           } else if (res.isRateLimit || res.status === 429) {
             state.syncStatusText = t('sync_rl_paused');
             if (options.manual) showToast(t('sync_rl_paused_toast'));
@@ -6954,6 +7339,7 @@
       state.mediaProbeRateLimitedUntil = 0;
       state.blockedUserIds.clear();
       state.unblockedInSession.clear();
+      state.followingCacheByUid.clear();
       state.newlyFollowedIds.clear();
       state.followUsersByRoute.clear();
       state.followRouteMeta.clear();
@@ -7063,6 +7449,18 @@
     return { totalParsed: items.length, added };
   }
 
+  function isBlockCreateQueuedInRateLimitStore(accountUid, targetUid) {
+    if (!accountUid || !targetUid) return false;
+    const bucket = state.rateLimitStore && state.rateLimitStore.byAccount && state.rateLimitStore.byAccount[accountUid];
+    if (!bucket || !Array.isArray(bucket.queue) || bucket.queue.length === 0) return false;
+    const expectedId = `block:${targetUid}`;
+    for (let i = 0; i < bucket.queue.length; i++) {
+      const it = bucket.queue[i];
+      if (it && it.id === expectedId && it.action === 'create') return true;
+    }
+    return false;
+  }
+
   function enqueueAutoBlockAd(info, article) {
     if (!state.config.autoBlockUnfollowedAds) return;
     if (!info || !info.isPromoted) return;
@@ -7076,12 +7474,14 @@
     const myHandle = getLoggedInHandle();
     if (myUid && uid === myUid) return;
     if (myHandle && info.screenName && info.screenName.toLowerCase() === myHandle) return;
+    const queuedInRetry = Boolean(myUid && isBlockCreateQueuedInRateLimitStore(myUid, uid));
     if (
       state.blockedUserIds.has(uid) ||
       state.adQueuedIds.has(uid) ||
-      state.unblockedInSession.has(uid)
+      state.unblockedInSession.has(uid) ||
+      queuedInRetry
     ) {
-      if (state.blockedUserIds.has(uid) && state.config.hideBlockedTweetsInDom && article) {
+      if ((state.blockedUserIds.has(uid) || queuedInRetry) && state.config.hideBlockedTweetsInDom && article) {
         const cell = findTweetCellContainer(article);
         if (cell) {
           cell.classList.add('xenh-blocked-tweet-cell');
@@ -7155,7 +7555,10 @@
           state.adQueuedIds.clear();
           break;
         }
-        if (res && !res.ok && !res.isRateLimit && res.status !== 429) {
+        if (res && !res.ok && (res.isRateLimit || res.status === 429)) {
+          const backoffUntil = Math.max(Date.now() + 60_000, Number(res.retryAt) || 0);
+          state.adFailedUntil.set(job.userId, { until: backoffUntil, count: 0 });
+        } else if (res && !res.ok) {
           noteAutoBlockFailure(job.userId);
         } else if (res && res.ok) {
           state.adFailedUntil.delete(job.userId);
@@ -7191,24 +7594,64 @@
     return fallback;
   }
 
+  function serializeIconSpecKey(iconSpec) {
+    if (typeof iconSpec === 'string') return iconSpec;
+    if (Array.isArray(iconSpec)) {
+      return iconSpec
+        .map((p) => (typeof p === 'string' ? p : `${p.d || ''}:${p.fillRule || ''}:${p.fill || ''}:${p.stroke || ''}`))
+        .join('|');
+    }
+    if (iconSpec && typeof iconSpec === 'object') {
+      return `${iconSpec.viewBox || ''}:${iconSpec.fill || ''}:${iconSpec.stroke || ''}:${iconSpec.strokeWidth || ''}:${serializeIconSpecKey(iconSpec.paths || iconSpec.d || '')}`;
+    }
+    return '';
+  }
+
   function createSvgIcon(pathD, sizePx) {
     const safeSize = normalizeSvgSize(sizePx, '18.75px');
-    const cacheKey = `${Array.isArray(pathD) ? pathD.join('|') : pathD}::${safeSize}`;
+    const cacheKey = `${serializeIconSpecKey(pathD)}::${safeSize}`;
     let tpl = svgIconTemplateCache.get(cacheKey);
     if (!tpl) {
+      const isObj = Boolean(pathD && typeof pathD === 'object' && !Array.isArray(pathD));
+      const spec = isObj ? pathD : null;
       const svg = document.createElementNS(SVG_NS, 'svg');
-      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('viewBox', (spec && spec.viewBox) || '0 0 24 24');
       svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('focusable', 'false');
       svg.style.width = safeSize;
       svg.style.height = safeSize;
-      svg.style.fill = 'currentColor';
       svg.style.display = 'block';
       svg.style.flexShrink = '0';
+      const rootFill = spec && spec.fill !== undefined ? spec.fill : 'currentColor';
+      if (rootFill) svg.setAttribute('fill', rootFill);
+      if (spec && spec.stroke) svg.setAttribute('stroke', spec.stroke);
+      if (spec && spec.strokeWidth) svg.setAttribute('stroke-width', String(spec.strokeWidth));
+      if (spec && spec.strokeLinecap) svg.setAttribute('stroke-linecap', spec.strokeLinecap);
+      if (spec && spec.strokeLinejoin) svg.setAttribute('stroke-linejoin', spec.strokeLinejoin);
       const g = document.createElementNS(SVG_NS, 'g');
-      const paths = Array.isArray(pathD) ? pathD : [pathD];
-      for (const d of paths) {
+      const rawPaths = spec ? (spec.paths !== undefined ? spec.paths : spec.d) : pathD;
+      const paths = Array.isArray(rawPaths) ? rawPaths : rawPaths ? [rawPaths] : [];
+      for (const item of paths) {
         const path = document.createElementNS(SVG_NS, 'path');
-        path.setAttribute('d', d);
+        if (typeof item === 'string') {
+          path.setAttribute('d', item);
+          if (spec && spec.fillRule) {
+            path.setAttribute('fill-rule', spec.fillRule);
+            path.setAttribute('clip-rule', spec.clipRule || spec.fillRule);
+          }
+        } else if (item && typeof item === 'object' && item.d) {
+          path.setAttribute('d', item.d);
+          const fr = item.fillRule || (spec && spec.fillRule);
+          if (fr) {
+            path.setAttribute('fill-rule', fr);
+            path.setAttribute('clip-rule', item.clipRule || fr);
+          }
+          if (item.fill !== undefined) path.setAttribute('fill', item.fill);
+          if (item.stroke !== undefined) path.setAttribute('stroke', item.stroke);
+          if (item.strokeWidth !== undefined) path.setAttribute('stroke-width', String(item.strokeWidth));
+          if (item.strokeLinecap) path.setAttribute('stroke-linecap', item.strokeLinecap);
+          if (item.strokeLinejoin) path.setAttribute('stroke-linejoin', item.strokeLinejoin);
+        }
         g.appendChild(path);
       }
       svg.appendChild(g);
@@ -7259,7 +7702,570 @@
     fullscreen: 'M14 4h6v6h-2V7.41l-4.29 4.3-1.42-1.42L16.59 6H14V4zM10 20H4v-6h2v2.59l4.29-4.3 1.42 1.42L7.41 18H10v2z',
     exitFullscreen: 'M19.71 5.71L16.41 9H19v2h-6V5h2v2.59l3.29-3.3 1.42 1.42zM4.29 18.29L7.59 15H5v-2h6v6H9v-2.59l-3.29 3.3-1.42-1.42z',
     pip: 'M14 5h5c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H7c-1.1 0-2-.9-2-2v-5h2v5h12V7h-5V5zM4.41 3L10 8.59V5h2v7H5v-2h3.59L3 4.41 4.41 3z',
+    grok: [
+      'M9.269 15.27L17.248 9.373c.391-.289.95-.176 1.137.273.981 2.368.542 5.214-1.41 7.168-1.951 1.954-4.667 2.383-7.149 1.407L7.115 19.477c3.889 2.662 8.611 2.004 11.562-.953 2.341-2.344 3.066-5.538 2.388-8.419l.006.006c-.983-4.232.242-5.923 2.751-9.382.059-.082.119-.164.178-.248l-3.301 3.305v-.01L9.267 15.272z',
+      'M7.623 16.703c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.251c-.487-.353-1.112-.732-1.829-.999-3.24-1.334-7.118-.67-9.752 1.965-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.341 6.022-.598.629-1.198 1.259-1.681 1.925l7.62-6.815z',
+    ],
+    promoted: 'M19.498 3h-15c-1.381 0-2.5 1.12-2.5 2.5v13c0 1.38 1.119 2.5 2.5 2.5h15c1.381 0 2.5-1.12 2.5-2.5v-13c0-1.119-2.5-2.5-2.5-2.5zm-3.502 12h-2v-3.59l-5.293 5.3-1.414-1.42L12.581 10H8.996V8h7v7z',
+    xLogo: 'm21.62 21.5-7.47-10.9 6.97-8.1H18.7l-5.62 6.54L8.6 2.5H2.48L9.68 13l-7.3 8.5H4.8l5.96-6.93 4.76 6.93zM7.8 4.03l10.93 15.94H16.3L5.38 4.03z',
+    miniFolder: {
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      d: 'M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z',
+    },
+    miniFile: {
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      paths: [
+        'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z',
+        'M14 2v6h6',
+      ],
+    },
   };
+
+  // Official New X (Base UI) tweet action fallback paths (used when live DOM/sprite is unavailable)
+  const NEW_X_TWEET_ICONS = Object.freeze({
+    grok_explain: ICONS.grok,
+    reply: 'M1.75 10a8 8 0 0 1 8-8h4.37a8.13 8.13 0 0 1 3.93 15.24L10 21.7V18h-.07a8 8 0 0 1-8.18-8m2 0a6 6 0 0 0 6.14 6H12v2.3l5.09-2.8A6.13 6.13 0 0 0 14.12 4H9.75a6 6 0 0 0-6 6',
+    retweet: 'M13.1 4q1.65-.01 2.71.06c.73.06 1.37.18 1.96.48a5 5 0 0 1 2.19 2.19 5 5 0 0 1 .48 1.96q.08 1.06.06 2.71v5.05l2.07-1.93 1.36 1.46-4.43 4.14-4.43-4.14 1.36-1.46 2.07 1.93V11.4c0-1.14 0-1.93-.05-2.55a3 3 0 0 0-.27-1.21 3 3 0 0 0-1.32-1.31 3 3 0 0 0-1.21-.28C15.03 6 14.24 6 13.1 6H11V4zM8.93 8.02 7.57 9.48 5.5 7.55v5.05c0 1.14 0 1.93.05 2.55.05.6.15.95.28 1.21a3 3 0 0 0 1.31 1.31c.26.14.61.23 1.22.28s1.4.05 2.54.05H13v2h-2.1q-1.64.02-2.7-.06a5 5 0 0 1-1.97-.48 5 5 0 0 1-2.18-2.19 5 5 0 0 1-.49-1.96q-.08-1.06-.06-2.7V7.54L1.43 9.48.07 8.02 4.5 3.88z',
+    like: 'M17.06 3a5.7 5.7 0 0 1 4.81 3.16c.94 1.9.89 4.36-.54 6.98-1.42 2.61-4.2 5.4-8.83 8.09l-.5.29-.5-.3c-4.62-2.68-7.4-5.47-8.83-8.08S1.2 8.05 2.13 6.16a5.7 5.7 0 0 1 4.8-3.15c1.75-.09 3.56.6 5.07 2.15a6.6 6.6 0 0 1 5.06-2.15m-.1 2c-1.3-.06-2.86.55-4.15 2.3L12 8.4l-.81-1.1C9.9 5.55 8.35 4.94 7.04 5a3.7 3.7 0 0 0-3.12 2.05c-.6 1.2-.67 2.97.5 5.14 1.15 2.1 3.47 4.53 7.58 7 4.1-2.47 6.43-4.9 7.57-7 1.18-2.17 1.1-3.94.5-5.14A3.7 3.7 0 0 0 16.98 5',
+    views: 'M6 21H4V11h2zm4.66 0h-2V3h2zm4.67 0h-2v-7h2zM20 21h-2V8h2z',
+    bookmark: 'M18.5 7c0-.72 0-1.2-.03-1.56a2 2 0 0 0-.13-.62 1.5 1.5 0 0 0-.66-.66c-.1-.05-.26-.1-.62-.13S16.22 4 15.5 4h-7c-.72 0-1.2 0-1.56.03s-.52.08-.62.13a1.5 1.5 0 0 0-.66.66c-.05.1-.1.26-.13.62-.03.37-.03.84-.03 1.56v11.33l6.5-3.46 6.5 3.46zm2 14.67L12 17.13l-8.5 4.54V7q-.01-1.03.04-1.72c.04-.48.12-.94.34-1.37a3.5 3.5 0 0 1 1.53-1.53c.43-.22.89-.3 1.37-.34q.7-.05 1.72-.04h7q1.02-.01 1.72.04c.48.04.94.12 1.37.34.66.34 1.2.87 1.53 1.53.22.43.3.89.34 1.37q.05.7.04 1.72z',
+    share: [
+      'M5 16c0 .72 0 1.2.03 1.56s.08.52.13.62q.23.43.66.66c.1.05.26.1.62.13.37.03.84.03 1.56.03h8c.72 0 1.2 0 1.56-.03s.52-.08.62-.13q.43-.23.66-.66c.05-.1.1-.26.13-.62.03-.37.03-.84.03-1.56v-2h2v2q.01 1.02-.04 1.72a4 4 0 0 1-.34 1.37 3.5 3.5 0 0 1-1.53 1.53c-.43.22-.89.3-1.37.34q-.7.05-1.72.04H8q-1.03.01-1.72-.04a4 4 0 0 1-1.37-.34 3.5 3.5 0 0 1-1.53-1.53 4 4 0 0 1-.34-1.37Q2.99 17.02 3 16v-2h2z',
+      'm17.7 8.04-1.4 1.42-3.3-3.3V16h-2V6.16l-3.3 3.3-1.4-1.42 5.7-5.7z',
+    ],
+  });
+
+  const CLASSIC_X_TWEET_ICONS = Object.freeze({
+    grok_explain: ICONS.grok,
+    reply: ICONS.reply,
+    retweet: ICONS.retweet,
+    like: ICONS.heart,
+    views: ICONS.views,
+    bookmark: ICONS.bookmark,
+    share: ICONS.share,
+  });
+
+  const X_CHAT_BUBBLE_ICON =
+    'M20.61 11.6c0-4.43-3.8-8.11-8.6-8.11S3.38 7.17 3.38 11.6v.03a5 5 0 0 0 .25 1.75l.27.83q.15.42.29.9c.17.66.28 1.39.15 2.25a7 7 0 0 1-.58 1.84c1.26.37 2.53.05 3.98-.6l.45-.2.43.24c1.06.59 1.9 1.07 3.37 1.07 4.8 0 8.61-3.68 8.61-8.1m1.98 0c0 5.62-4.8 10.09-10.59 10.09a7.6 7.6 0 0 1-3.9-1.08c-1.86.76-3.99 1.18-6.19-.08l-.87-.5.51-.86c.54-.9.77-1.57.84-2.1.08-.52.02-.97-.1-1.45q-.1-.36-.25-.77l-.3-.91a7 7 0 0 1-.33-2.37C1.42 5.98 6.2 1.52 12 1.52s10.58 4.47 10.58 10.1';
+  const X_ENVELOPE_ICON =
+    'M1.998 5.5c0-1.381 1.119-2.5 2.5-2.5h15c1.381 0 2.5 1.119 2.5 2.5v13c0 1.381-1.119 2.5-2.5 2.5h-15c-1.381 0-2.5-1.119-2.5-2.5v-13zm2.5-.5c-.276 0-.5.224-.5.5v2.764l8 3.638 8-3.636V5.5c0-.276-.224-.5-.5-.5h-15zm15.5 5.463l-8 3.636-8-3.638V18.5c0 .276.224.5.5.5h15c.276 0 .5-.224.5-.5v-8.037z';
+
+  // Official X left-sidebar fallback icons (live DOM <svg> from the current <nav> always takes priority)
+  const SIDEBAR_FALLBACK_ICONS = Object.freeze({
+    home: 'M20 9.84c0-.5-.25-.97-.67-1.25l-6.5-4.33a1.5 1.5 0 0 0-1.66 0l-6.5 4.33A1.5 1.5 0 0 0 4 9.84v8.66c0 .83.67 1.5 1.5 1.5h3v-3.5a3.5 3.5 0 1 1 7 0V20h3c.83 0 1.5-.67 1.5-1.5zm2 8.66a3.5 3.5 0 0 1-3.5 3.5h-5v-5.5a1.5 1.5 0 0 0-3 0V22h-5A3.5 3.5 0 0 1 2 18.5V9.84a3.5 3.5 0 0 1 1.56-2.91l6.5-4.34a3.5 3.5 0 0 1 3.88 0l6.5 4.34A3.5 3.5 0 0 1 22 9.83z',
+    explore: {
+      d: 'M10.75 1.75a9 9 0 0 1 7.03 14.62l4.43 4.42-1.42 1.42-4.42-4.43a9 9 0 1 1-5.62-16.03m0 2a7 7 0 1 0 0 14 7 7 0 0 0 0-14',
+      fillRule: 'evenodd',
+    },
+    notifications:
+      'M12 2a8.06 8.06 0 0 1 8 7.04L21.13 18H16.9a5 5 0 0 1-9.8 0H2.87L4 9.05A8.06 8.06 0 0 1 12 2M9.17 18a3 3 0 0 0 5.66 0zM12 4a6.06 6.06 0 0 0-6.02 5.3L5.13 16h13.73l-.85-6.7A6.06 6.06 0 0 0 12 4',
+    connect_follow: {
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      paths: [
+        'M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2',
+        'M8.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+        'M19 8v6',
+        'M16 11h6',
+      ],
+    },
+    messages: X_CHAT_BUBBLE_ICON,
+    calls: {
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      paths: [
+        'M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.362 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.338 1.85.573 2.81.7A2 2 0 0 1 22 16.92z',
+      ],
+    },
+    grok: ICONS.grok,
+    money: {
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      paths: [
+        'M12 2v20',
+        'M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
+      ],
+    },
+    bookmarks: NEW_X_TWEET_ICONS.bookmark,
+    history: {
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      paths: [
+        'M3 12a9 9 0 1 0 3-6.7L3 8',
+        'M3 3v5h5',
+        'M12 7v5l3 2',
+      ],
+    },
+    articles: {
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      paths: [
+        'M4 4.5A2.5 2.5 0 0 1 6.5 2h11A2.5 2.5 0 0 1 20 4.5v15a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 19.5v-15z',
+        'M8 7h8',
+        'M8 11h8',
+        'M8 15h5',
+      ],
+    },
+    lists:
+      'M3 4.5C3 3.12 4.12 2 5.5 2h13C19.88 2 21 3.12 21 4.5v15c0 1.38-1.12 2.5-2.5 2.5h-13C4.12 22 3 20.88 3 19.5v-15zM5.5 4c-.28 0-.5.22-.5.5v15c0 .28.22.5.5.5h13c.28 0 .5-.22.5-.5v-15c0-.28-.22-.5-.5-.5h-13zM7 6h10v2H7V6zm0 4h10v2H7v-2zm0 4h7v2H7v-2z',
+    communities: {
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      paths: [
+        'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2',
+        'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+        'M22 21v-2a4 4 0 0 0-3-3.87',
+        'M16 3.13a4 4 0 0 1 0 7.75',
+      ],
+    },
+    premium: ICONS.xLogo,
+    follow_requests: {
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      paths: [
+        'M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2',
+        'M8.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+        'M16 11l2 2 4-4',
+      ],
+    },
+    verified_orgs: {
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      paths: ['M13 2L4 14h7l-1 8 9-12h-7l1-8z'],
+    },
+    jobs: {
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      paths: [
+        'M4 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z',
+        'M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2',
+        'M2 12h20',
+      ],
+    },
+    creator_studio: {
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      paths: [
+        'M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7L12 3z',
+        'M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z',
+      ],
+    },
+    profile: {
+      d: 'M12 12.25a8 8 0 0 1 8 8V22H4v-1.75a8 8 0 0 1 8-8m0 2A6 6 0 0 0 6 20h12a6 6 0 0 0-6-5.75M12 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9m0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5',
+      fillRule: 'evenodd',
+    },
+    more: {
+      paths: [
+        'M8 10.75a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5m4 0a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5m4 0a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5',
+        {
+          d: 'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20m0 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16',
+          fillRule: 'evenodd',
+        },
+      ],
+    },
+  });
+
+  // Session cache of sanitized live X <svg> icons so icons remain accurate across route changes
+  const liveUiIconCache = {
+    sidebar: new Map(),
+    tweetBtn: new Map(),
+    right: new Map(),
+  };
+
+  const TWEET_BUTTON_SPRITE_IDS = Object.freeze({
+    grok_explain: 'icon-logo-grok',
+    reply: 'icon-reply',
+    retweet: 'icon-repost',
+    like: 'icon-heart',
+    views: 'icon-bar-chart',
+    bookmark: 'icon-bookmark',
+    share: 'icon-share-ios',
+  });
+
+  function isGrayscalePaintValue(rawVal) {
+    const val = String(rawVal || '').trim().toLowerCase();
+    if (!val || val === 'none' || val === 'transparent' || val === 'currentcolor' || val === 'inherit') {
+      return false;
+    }
+    if (val === 'white' || val === 'black' || val === '#fff' || val === '#ffffff' || val === '#000' || val === '#000000') {
+      return true;
+    }
+    const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(val);
+    if (hexMatch) {
+      const h = hexMatch[1];
+      const r = h.length === 3 ? parseInt(h[0] + h[0], 16) : parseInt(h.slice(0, 2), 16);
+      const g = h.length === 3 ? parseInt(h[1] + h[1], 16) : parseInt(h.slice(2, 4), 16);
+      const b = h.length === 3 ? parseInt(h[2] + h[2], 16) : parseInt(h.slice(4, 6), 16);
+      return Math.max(r, g, b) - Math.min(r, g, b) <= 18;
+    }
+    const rgbMatch = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(val);
+    if (rgbMatch) {
+      const r = Number(rgbMatch[1]);
+      const g = Number(rgbMatch[2]);
+      const b = Number(rgbMatch[3]);
+      return Math.max(r, g, b) - Math.min(r, g, b) <= 18;
+    }
+    return false;
+  }
+
+  function sanitizeClonedSvgTree(root, keepIds) {
+    const forbidden = root.querySelectorAll('script, title, desc, foreignObject');
+    for (const bad of forbidden) bad.remove();
+    const all = root.querySelectorAll('*');
+    for (const node of all) {
+      if (!keepIds) node.removeAttribute('id');
+      node.removeAttribute('class');
+      node.removeAttribute('style');
+      for (const attr of Array.from(node.attributes)) {
+        if (attr.name.startsWith('data-') || attr.name.startsWith('on')) {
+          node.removeAttribute(attr.name);
+        }
+      }
+      const f = node.getAttribute('fill');
+      if (f && isGrayscalePaintValue(f)) {
+        node.setAttribute('fill', 'currentColor');
+      }
+      const s = node.getAttribute('stroke');
+      if (s && isGrayscalePaintValue(s)) {
+        node.setAttribute('stroke', 'currentColor');
+      }
+    }
+  }
+
+  function cloneSanitizedSvgIcon(sourceSvg, sizePx = '18px') {
+    if (!sourceSvg || !sourceSvg.tagName || sourceSvg.tagName.toLowerCase() !== 'svg') return null;
+    try {
+      const safeSize = normalizeSvgSize(sizePx, '18px');
+      const cloned = sourceSvg.cloneNode(true);
+      let viewBox = (cloned.getAttribute('viewBox') || '').trim();
+
+      // Resolve <use href="#symbol-id"> inline when self-contained so cached icons survive SPA transitions
+      const useEls = Array.from(cloned.querySelectorAll('use'));
+      for (const useEl of useEls) {
+        const ref = (
+          useEl.getAttribute('href') ||
+          useEl.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ||
+          ''
+        ).trim();
+        if (!ref.startsWith('#')) continue;
+        const target = document.getElementById(ref.slice(1));
+        if (!target) return null;
+        if (!viewBox) {
+          const symVb = (target.getAttribute('viewBox') || '').trim();
+          if (symVb) viewBox = symVb;
+        }
+        const targetHtml = target.innerHTML || '';
+        const hasInternalRefs = Boolean(target.querySelector('defs')) || /url\(#/.test(targetHtml);
+        if (!hasInternalRefs && target.childNodes && target.childNodes.length > 0) {
+          const g = document.createElementNS(SVG_NS, 'g');
+          for (const ch of target.childNodes) {
+            g.appendChild(ch.cloneNode(true));
+          }
+          useEl.replaceWith(g);
+        }
+      }
+
+      if (!cloned.querySelector('path, circle, rect, ellipse, polygon, polyline, line, use')) {
+        return null;
+      }
+
+      // Inspect fill/stroke semantics BEFORE removing classes on sourceSvg
+      const origFillAttr = (sourceSvg.getAttribute('fill') || '').trim().toLowerCase();
+      const origStrokeAttr = (sourceSvg.getAttribute('stroke') || '').trim().toLowerCase();
+      const origStrokeWidth = sourceSvg.getAttribute('stroke-width');
+      const origStrokeLinecap = sourceSvg.getAttribute('stroke-linecap');
+      const origStrokeLinejoin = sourceSvg.getAttribute('stroke-linejoin');
+      let strokeMode = origFillAttr === 'none';
+      if (!strokeMode && !origFillAttr && sourceSvg.isConnected) {
+        try {
+          const cs = getComputedStyle(sourceSvg);
+          if (cs && cs.fill === 'none' && cs.stroke && cs.stroke !== 'none') {
+            strokeMode = true;
+          }
+        } catch (_) {}
+      }
+
+      const hasDefsOrUrl = Boolean(cloned.querySelector('defs')) || /url\(#/.test(cloned.innerHTML || '');
+      sanitizeClonedSvgTree(cloned, hasDefsOrUrl);
+
+      for (const attr of Array.from(cloned.attributes)) {
+        cloned.removeAttribute(attr.name);
+      }
+      cloned.setAttribute('viewBox', viewBox || '0 0 24 24');
+      cloned.setAttribute('aria-hidden', 'true');
+      cloned.setAttribute('focusable', 'false');
+      if (strokeMode) {
+        cloned.setAttribute('fill', 'none');
+        cloned.setAttribute('stroke', origStrokeAttr && !isGrayscalePaintValue(origStrokeAttr) ? origStrokeAttr : 'currentColor');
+        if (origStrokeWidth) cloned.setAttribute('stroke-width', origStrokeWidth);
+        if (origStrokeLinecap) cloned.setAttribute('stroke-linecap', origStrokeLinecap);
+        if (origStrokeLinejoin) cloned.setAttribute('stroke-linejoin', origStrokeLinejoin);
+      } else {
+        cloned.setAttribute('fill', 'currentColor');
+      }
+      cloned.style.width = safeSize;
+      cloned.style.height = safeSize;
+      cloned.style.display = 'block';
+      cloned.style.flexShrink = '0';
+      return cloned;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function createIconFromSpriteSymbol(symbolId, sizePx = '18px') {
+    if (!symbolId) return null;
+    try {
+      const sym = document.getElementById(symbolId);
+      if (!sym || !sym.tagName || sym.tagName.toLowerCase() !== 'symbol') return null;
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      const vb = (sym.getAttribute('viewBox') || '').trim() || '0 0 24 24';
+      svg.setAttribute('viewBox', vb);
+      const use = document.createElementNS(SVG_NS, 'use');
+      use.setAttribute('href', `#${symbolId}`);
+      svg.appendChild(use);
+      return cloneSanitizedSvgIcon(svg, sizePx);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function extractPrimarySvgFromElement(el) {
+    if (!isElementNode(el)) return null;
+    const svgs = el.querySelectorAll('svg');
+    for (const svg of svgs) {
+      if (svg.closest && svg.closest('#xenh-panel-backdrop')) continue;
+      if (svg.querySelector('path, circle, rect, ellipse, polygon, polyline, line, use')) {
+        return svg;
+      }
+    }
+    return null;
+  }
+
+  function findLiveTweetButtonSvg(key) {
+    const selectorsByKey = {
+      grok_explain: [
+        'article button svg[data-icon="icon-logo-grok"]',
+        'article [data-xenh-grok-explain="1"] svg',
+        'article button[aria-label*="Grok" i] svg',
+        'article button[aria-label="解释这个帖子"] svg',
+        'article button[aria-label="解釋這則貼文"] svg',
+        'article button[aria-label="Explain this post" i] svg',
+      ],
+      reply: [
+        'article [role="group"] [data-testid="reply"] svg',
+        'article [role="group"] [data-engagement-action="reply"] svg',
+        'article [role="group"] [data-xenh-tbtn="reply"] svg',
+      ],
+      retweet: [
+        'article [role="group"] [data-testid="retweet"] svg',
+        'article [role="group"] [data-engagement-action="retweet"] svg',
+        'article [role="group"] [data-xenh-tbtn="retweet"] svg',
+      ],
+      like: [
+        'article [role="group"] [data-testid="like"] svg',
+        'article [role="group"] [data-engagement-action="like"] svg',
+        'article [role="group"] [data-xenh-tbtn="like"] svg',
+      ],
+      views: [
+        'article [role="group"] a[href*="/analytics"] svg',
+        'article [role="group"] [data-testid="analyticsButton"] svg',
+        'article [role="group"] [data-xenh-tbtn="views"] svg',
+      ],
+      bookmark: [
+        'article [role="group"] [data-testid="bookmark"] svg',
+        'article [role="group"] [data-engagement-action="bookmark"] svg',
+        'article [role="group"] [data-xenh-tbtn="bookmark"] svg',
+      ],
+      share: [
+        'article [role="group"] [data-engagement-action="share"] svg',
+        'article [role="group"] [data-xenh-tbtn="share"] svg',
+        'article [role="group"] button[aria-label="分享帖子"] svg',
+        'article [role="group"] button[aria-label="分享貼文"] svg',
+        'article [role="group"] button[aria-label="Share post" i] svg',
+        'article [role="group"] button[aria-label="分享"] svg',
+        'article [role="group"] button[aria-label="Share" i] svg',
+        'article [role="group"] button[aria-label="ポストを共有"] svg',
+        'article [role="group"] button[aria-label="게시물 공유하기"] svg',
+      ],
+    };
+    const sels = selectorsByKey[key];
+    if (!sels) return null;
+    for (const sel of sels) {
+      const nodes = document.querySelectorAll(sel);
+      for (const svg of nodes) {
+        if (svg.closest && svg.closest('#xenh-panel-backdrop, #xenh-profile-likes-feed, .xenh-action-btn-wrap')) {
+          continue;
+        }
+        // Skip filled heart / filled bookmark on Base UI if an outline sprite or unliked button exists
+        if (key === 'like' || key === 'bookmark') {
+          const btn = svg.closest && svg.closest('button');
+          if (btn && btn.getAttribute('aria-pressed') === 'true') continue;
+          const useRef = svg.querySelector('use');
+          const href = useRef && (useRef.getAttribute('href') || '');
+          if (href && /fill/i.test(href)) continue;
+        }
+        return svg;
+      }
+    }
+    return null;
+  }
+
+  function getTweetButtonUiIcon(key, sizePx = '18px') {
+    const isNewX = typeof isNewXWebFrontend === 'function' && isNewXWebFrontend();
+    const spriteId = TWEET_BUTTON_SPRITE_IDS[key];
+    if (spriteId) {
+      const fromSprite = createIconFromSpriteSymbol(spriteId, sizePx);
+      if (fromSprite) {
+        liveUiIconCache.tweetBtn.set(key, fromSprite.cloneNode(true));
+        return fromSprite;
+      }
+    }
+    const liveSvg = findLiveTweetButtonSvg(key);
+    if (liveSvg) {
+      const cloned = cloneSanitizedSvgIcon(liveSvg, sizePx);
+      if (cloned) {
+        liveUiIconCache.tweetBtn.set(key, cloned.cloneNode(true));
+        return cloned;
+      }
+    }
+    const cached = liveUiIconCache.tweetBtn.get(key);
+    if (cached) return cached.cloneNode(true);
+    const fallbackSpec = isNewX ? NEW_X_TWEET_ICONS[key] : CLASSIC_X_TWEET_ICONS[key];
+    return fallbackSpec ? createSvgIcon(fallbackSpec, sizePx) : null;
+  }
+
+  function getSidebarItemUiIcon(key, itemEl, sizePx = '18px') {
+    if (itemEl) {
+      const liveSvg = extractPrimarySvgFromElement(itemEl);
+      if (liveSvg) {
+        const cloned = cloneSanitizedSvgIcon(liveSvg, sizePx);
+        if (cloned) {
+          liveUiIconCache.sidebar.set(key, cloned.cloneNode(true));
+          return cloned;
+        }
+      }
+    }
+    const cached = liveUiIconCache.sidebar.get(key);
+    if (cached) return cached.cloneNode(true);
+    if (key === 'messages') {
+      const isNewX = typeof isNewXWebFrontend === 'function' && isNewXWebFrontend();
+      return createSvgIcon(isNewX ? X_CHAT_BUBBLE_ICON : X_ENVELOPE_ICON, sizePx);
+    }
+    if (key === 'bookmarks') {
+      const isNewX = typeof isNewXWebFrontend === 'function' && isNewXWebFrontend();
+      return createSvgIcon(isNewX ? NEW_X_TWEET_ICONS.bookmark : ICONS.bookmark, sizePx);
+    }
+    const fallbackSpec = SIDEBAR_FALLBACK_ICONS[key];
+    return fallbackSpec ? createSvgIcon(fallbackSpec, sizePx) : null;
+  }
+
+  function getRightSidebarItemUiIcon(key, slotEl, drawerEl, sizePx = '18px') {
+    if (key === 'grok_drawer') {
+      const searchRoots = [drawerEl, document.querySelector('[data-testid="GrokDrawer"]')].filter(Boolean);
+      for (const root of searchRoots) {
+        const liveSvg =
+          root.querySelector('svg[data-icon="icon-logo-grok"]') ||
+          root.querySelector('button[aria-label*="Grok" i] svg');
+        if (liveSvg) {
+          const cloned = cloneSanitizedSvgIcon(liveSvg, sizePx);
+          if (cloned) {
+            liveUiIconCache.right.set(key, cloned.cloneNode(true));
+            return cloned;
+          }
+        }
+      }
+      const fromSprite = createIconFromSpriteSymbol('icon-logo-grok', sizePx);
+      if (fromSprite) {
+        liveUiIconCache.right.set(key, fromSprite.cloneNode(true));
+        return fromSprite;
+      }
+      const fromNav = liveUiIconCache.sidebar.get('grok');
+      if (fromNav) return fromNav.cloneNode(true);
+      const cached = liveUiIconCache.right.get(key);
+      if (cached) return cached.cloneNode(true);
+      return createSvgIcon(ICONS.grok, sizePx);
+    }
+    if (key === 'chat_drawer') {
+      if (drawerEl) {
+        const liveSvg =
+          drawerEl.querySelector('svg[data-icon*="chat" i], svg[data-icon*="message" i], svg[data-icon*="envelope" i]') ||
+          drawerEl.querySelector(
+            'button[aria-label^="聊天"] svg, button[aria-label^="私信"] svg, button[aria-label^="訊息"] svg, button[aria-label^="Chat" i] svg, button[aria-label^="Messages" i] svg, button[aria-label^="Mensajes" i] svg, button[aria-label^="チャット"] svg, button[aria-label^="채팅"] svg'
+          );
+        if (liveSvg) {
+          const cloned = cloneSanitizedSvgIcon(liveSvg, sizePx);
+          if (cloned) {
+            liveUiIconCache.right.set(key, cloned.cloneNode(true));
+            return cloned;
+          }
+        }
+      }
+      const chatRoot = document.querySelector('[data-testid="chat-drawer-root"]');
+      if (chatRoot) {
+        const liveSvg = extractPrimarySvgFromElement(chatRoot);
+        if (liveSvg) {
+          const cloned = cloneSanitizedSvgIcon(liveSvg, sizePx);
+          if (cloned) {
+            liveUiIconCache.right.set(key, cloned.cloneNode(true));
+            return cloned;
+          }
+        }
+      }
+      const fromNav = liveUiIconCache.sidebar.get('messages');
+      if (fromNav) return fromNav.cloneNode(true);
+      const cached = liveUiIconCache.right.get(key);
+      if (cached) return cached.cloneNode(true);
+      const isNewX = typeof isNewXWebFrontend === 'function' && isNewXWebFrontend();
+      return createSvgIcon(isNewX ? X_CHAT_BUBBLE_ICON : X_ENVELOPE_ICON, sizePx);
+    }
+    if (key === 'grok_upsell' && slotEl) {
+      const liveSvg = slotEl.querySelector('svg[data-icon="icon-logo-grok"]');
+      if (liveSvg) {
+        const cloned = cloneSanitizedSvgIcon(liveSvg, sizePx);
+        if (cloned) return cloned;
+      }
+    }
+    return null;
+  }
 
   let themePaletteCache = null;
   let themePaletteCacheAt = 0;
@@ -7291,7 +8297,7 @@
         lastObservedDocLang = nextDocLang;
         if ((state.config && state.config.language) === 'auto') {
           const nextLocale = detectUserLocale();
-          if (nextLocale !== cachedActiveLocale && typeof onUiLanguageChanged === 'function') {
+          if (nextLocale !== (renderedUiLocale || cachedActiveLocale) && typeof onUiLanguageChanged === 'function') {
             onUiLanguageChanged();
           }
         }
@@ -7335,19 +8341,11 @@
             if (typeof blockBtnStyleCache !== 'undefined') {
               blockBtnStyleCache = null;
             }
+            if (typeof scheduleNavEntryExpandedSync === 'function') {
+              scheduleNavEntryExpandedSync();
+            }
             if (typeof schedulePagePass === 'function') {
-              // Re-sync sidebar collapsed/expanded state on SPA route switches (e.g. /home <-> /i/chat, /i/grok)
-    const routeNavBtn = document.getElementById('xenh-nav-entry');
-    if (routeNavBtn) {
-      syncNavEntryExpandedFast(routeNavBtn, navEntryObservedTarget || routeNavBtn.parentElement);
-      requestAnimationFrame(() => {
-        const b = document.getElementById('xenh-nav-entry');
-        if (b && b.isConnected) {
-          syncNavEntryExpandedFast(b, navEntryObservedTarget || b.parentElement);
-        }
-      });
-    }
-    schedulePagePass({ full: true });
+              schedulePagePass({ full: true });
             }
             if (
               typeof parseFollowRoute === 'function' &&
@@ -7476,8 +8474,6 @@
   function buildEarlyHideCss() {
     const ART = 'article:not(.xenh-plikes-card)';
     // Never match <nav> inside <main> (profile tabs), <aside> (footer), or dialogs
-    const LEFT_NAV_PRE =
-      'nav[aria-label="主要"], nav[aria-label="Primary" i], nav[aria-label="メイン"], nav[aria-label="기본"], nav[aria-label="Principal" i]';
     const navHide = (cls, sel) =>
       `html.${cls} header[role="banner"] ${sel}, html.${cls} [data-xenh-left-nav="1"] ${sel}, html.${cls} nav[aria-label="主要"] ${sel}, html.${cls} nav[aria-label="Primary" i] ${sel}, html.${cls} nav[aria-label="メイン"] ${sel}, html.${cls} nav[aria-label="기본"] ${sel}, html.${cls} nav[aria-label="Principal" i] ${sel}`;
     return `
@@ -7572,10 +8568,8 @@
       /* Hide user-selected left sidebar navigation items (pre-paint CSS + JS fallback attribute; supports both Classic & Base-UI X) */
       html.xenh-hide-nav-entry #xenh-nav-entry,
       [data-xenh-nav-hidden="1"],
-      html.xenh-hide-nav-home header[role="banner"] [data-testid="AppTabBar_Home_Link"],
-      html.xenh-hide-nav-home header[role="banner"] nav a[href="/home"],
-      html.xenh-hide-nav-home [data-xenh-left-nav="1"] a[href="/home"],
-      html.xenh-hide-nav-home ${LEFT_NAV_PRE} a[href="/home"],
+      ${navHide('xenh-hide-nav-home', '[data-testid="AppTabBar_Home_Link"]')},
+      ${navHide('xenh-hide-nav-home', 'a[href="/home"]')},
       ${navHide('xenh-hide-nav-explore', '[data-testid="AppTabBar_Explore_Link"]')},
       ${navHide('xenh-hide-nav-explore', 'a[href="/explore"]')},
       ${navHide('xenh-hide-nav-notifications', '[data-testid="AppTabBar_Notifications_Link"]')},
@@ -7770,9 +8764,52 @@
     `;
   }
 
-  function injectStyles() {
-    const css = `
-      ${buildEarlyHideCss()}
+  function buildCoreCssPart1(includeEarlyHide = false) {
+    return `
+      ${includeEarlyHide ? buildEarlyHideCss() : ''}
+      /* Apple HIG × Microsoft Fluent 2 Motion Tokens (GPU-composited transform/opacity only) */
+      :root {
+        --xenh-dur-instant: 90ms;
+        --xenh-dur-fast: 150ms;
+        --xenh-dur-normal: 220ms;
+        --xenh-dur-slow: 300ms;
+        --xenh-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+        --xenh-ease-in: cubic-bezier(0.7, 0, 1, 0.5);
+        --xenh-ease-std: cubic-bezier(0.22, 1, 0.36, 1);
+        --xenh-ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+      }
+      @keyframes xenh-fade-in {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
+      @keyframes xenh-fade-out {
+        from { opacity: 1; }
+        to { opacity: 0; }
+      }
+      @keyframes xenh-modal-in {
+        from { opacity: 0; transform: scale(0.975); }
+        to { opacity: 1; transform: scale(1); }
+      }
+      @keyframes xenh-modal-out {
+        from { opacity: 1; transform: scale(1); }
+        to { opacity: 0; transform: scale(0.985); }
+      }
+      @keyframes xenh-dialog-in {
+        from { opacity: 0; transform: scale(0.96); }
+        to { opacity: 1; transform: scale(1); }
+      }
+      @keyframes xenh-dialog-out {
+        from { opacity: 1; transform: scale(1); }
+        to { opacity: 0; transform: scale(0.975); }
+      }
+      @keyframes xenh-lb-img-in {
+        from { opacity: 0; transform: scale(0.96); }
+        to { opacity: 1; transform: scale(1); }
+      }
+      @keyframes xenh-lb-img-out {
+        from { opacity: 1; transform: scale(1); }
+        to { opacity: 0; transform: scale(0.97); }
+      }
       /* Feature 1 & Media Download: Tweet Action Bar Copy Link & Download Buttons (Rightmost) */
       .xenh-copy-wrap,
       .xenh-dl-wrap {
@@ -8349,7 +9386,7 @@
         height: 20px;
         border-radius: 9999px;
         background: rgba(113, 118, 123, 0.45);
-        transition: background-color 0.18s ease;
+        transition: background-color var(--xenh-dur-normal, 220ms) var(--xenh-ease-out, ease);
         flex-shrink: 0;
       }
       .xenh-switch::after {
@@ -8362,13 +9399,19 @@
         border-radius: 50%;
         background: #ffffff;
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-        transition: transform 0.18s ease;
+        transition: transform var(--xenh-dur-normal, 220ms) var(--xenh-ease-spring, ease);
       }
       .xenh-switch.is-on {
         background: rgb(29, 155, 240);
       }
       .xenh-switch.is-on::after {
-        transform: translateX(16px);
+        transform: translate3d(16px, 0, 0);
+      }
+      .xenh-switch-btn:active .xenh-switch::after {
+        transform: scale(0.92);
+      }
+      .xenh-switch-btn:active .xenh-switch.is-on::after {
+        transform: translate3d(16px, 0, 0) scale(0.92);
       }
       .xenh-filter-right {
         display: inline-flex;
@@ -8498,7 +9541,11 @@
         border-radius: 9999px;
         background-color: rgb(29, 155, 240);
       }
+    `;
+  }
 
+  function buildProfileLikesCss() {
+    return `
       /* Inline Profile Likes Feed (Native-Fidelity Timeline, Transparent Background) */
       #xenh-profile-likes-feed {
         width: 100%;
@@ -9136,8 +10183,9 @@
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
-        transform: translateY(4px);
-        transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s;
+        transform: translate3d(0, 5px, 0) scale(0.97);
+        transform-origin: bottom right;
+        transition: opacity var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), transform var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), visibility var(--xenh-dur-fast, 150ms);
         scrollbar-width: thin;
         scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
       }
@@ -9145,7 +10193,7 @@
         opacity: 1;
         visibility: visible;
         pointer-events: auto;
-        transform: translateY(0);
+        transform: translate3d(0, 0, 0) scale(1);
       }
       .xenh-plikes-vmenu-head {
         padding: 5px 12px 4px;
@@ -9248,6 +10296,7 @@
       .xenh-plikes-vplayer:fullscreen {
         position: fixed !important;
         inset: 0 !important;
+        z-index: 999965 !important;
         width: 100% !important;
         height: 100% !important;
         max-width: none !important;
@@ -9513,7 +10562,7 @@
       }
       #xenh-plikes-share-menu {
         position: fixed;
-        z-index: 999960;
+        z-index: 999940;
         min-width: 196px;
         max-width: 280px;
         border-radius: 12px;
@@ -9580,7 +10629,8 @@
         flex-wrap: wrap;
         justify-content: center;
       }
-      #xenh-likes-img-lightbox {
+      #xenh-likes-img-lightbox,
+      .xenh-backdrop-lightbox {
         position: fixed;
         inset: 0;
         z-index: 999970;
@@ -9590,6 +10640,11 @@
         justify-content: center;
         padding: 24px;
         box-sizing: border-box;
+        animation: xenh-fade-in 180ms var(--xenh-ease-out, ease) both;
+      }
+      .xenh-backdrop-lightbox.is-closing {
+        pointer-events: none;
+        animation: xenh-fade-out 140ms var(--xenh-ease-in, ease) forwards;
       }
       .xenh-plikes-lb-img {
         max-width: 92vw;
@@ -9597,6 +10652,10 @@
         object-fit: contain;
         border-radius: 8px;
         box-shadow: 0 12px 48px rgba(0, 0, 0, 0.75);
+        animation: xenh-lb-img-in 200ms var(--xenh-ease-out, ease) both;
+      }
+      .xenh-backdrop-lightbox.is-closing .xenh-plikes-lb-img {
+        animation: xenh-lb-img-out 130ms var(--xenh-ease-in, ease) forwards;
       }
       .xenh-plikes-lb-btn {
         position: fixed;
@@ -9612,10 +10671,13 @@
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        transition: background-color 0.15s ease;
+        transition: background-color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), transform var(--xenh-dur-instant, 90ms) var(--xenh-ease-out, ease);
       }
       .xenh-plikes-lb-btn:hover {
         background: rgba(39, 44, 48, 0.92);
+      }
+      .xenh-plikes-lb-btn:active {
+        transform: scale(0.93);
       }
       .xenh-plikes-lb-close {
         top: 16px;
@@ -9635,7 +10697,15 @@
         top: 50%;
         transform: translateY(-50%);
       }
+      .xenh-plikes-lb-prev:active,
+      .xenh-plikes-lb-next:active {
+        transform: translateY(-50%) scale(0.93);
+      }
+    `;
+  }
 
+  function buildCoreCssPart2() {
+    return `
       /* Left Sidebar Control Panel Entry Button (auto-matched to native sibling typography & geometry) */
       #xenh-nav-entry {
         display: flex;
@@ -9794,11 +10864,11 @@
       }
 
       /* In-page Confirmation Modal (above Control Panel) */
-      #xenh-confirm-backdrop {
+      #xenh-confirm-backdrop,
+      .xenh-backdrop-confirm {
         position: fixed;
         inset: 0;
-        background: rgba(0, 0, 0, 0.58);
-        backdrop-filter: blur(2px);
+        background: transparent;
         z-index: 999980;
         display: flex;
         align-items: center;
@@ -9806,7 +10876,27 @@
         padding: 16px;
         box-sizing: border-box;
       }
-      #xenh-confirm-modal {
+      .xenh-backdrop-confirm::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        background: rgba(0, 0, 0, 0.58);
+        backdrop-filter: blur(2px);
+        -webkit-backdrop-filter: blur(2px);
+        pointer-events: none;
+        animation: xenh-fade-in 150ms ease-out backwards;
+      }
+      .xenh-backdrop-confirm.is-closing {
+        pointer-events: none;
+      }
+      .xenh-backdrop-confirm.is-closing::before {
+        animation: xenh-fade-out 115ms ease-in forwards;
+      }
+      #xenh-confirm-modal,
+      .xenh-confirm-modal {
+        position: relative;
+        z-index: 1;
         width: min(380px, 92vw);
         background: var(--xenh-bg, #000000);
         color: var(--xenh-text, rgb(231, 233, 234));
@@ -9816,6 +10906,10 @@
         padding: 20px 22px 18px;
         box-sizing: border-box;
         font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        animation: xenh-dialog-in 150ms ease-out backwards;
+      }
+      .xenh-backdrop-confirm.is-closing .xenh-confirm-modal {
+        animation: xenh-dialog-out 115ms ease-in forwards;
       }
       .xenh-confirm-title {
         font-size: 17px;
@@ -9848,10 +10942,13 @@
         border: 1px solid var(--xenh-border, rgb(47, 51, 54));
         background: transparent;
         color: var(--xenh-text, rgb(231, 233, 234));
-        transition: background-color 0.15s ease, opacity 0.15s ease;
+        transition: background-color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), opacity var(--xenh-dur-fast, 150ms) ease, transform var(--xenh-dur-instant, 90ms) var(--xenh-ease-out, ease);
       }
       .xenh-confirm-btn:hover {
         background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
+      }
+      .xenh-confirm-btn:active {
+        transform: scale(0.965);
       }
       .xenh-confirm-btn.is-primary {
         border-color: rgb(29, 155, 240);
@@ -9864,19 +10961,39 @@
       }
 
       /* Control Panel Modal (Extensible Two-Column Layout) */
-      #xenh-panel-backdrop {
+      #xenh-panel-backdrop,
+      .xenh-backdrop-panel {
         position: fixed;
         inset: 0;
-        background: rgba(91, 112, 131, 0.45);
-        backdrop-filter: blur(3px);
-        z-index: 999950;
+        background: transparent;
+        z-index: 999960;
         display: flex;
         align-items: center;
         justify-content: center;
         padding: 16px;
         box-sizing: border-box;
       }
-      #xenh-panel-modal {
+      .xenh-backdrop-panel::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        background: rgba(91, 112, 131, 0.45);
+        backdrop-filter: blur(3px);
+        -webkit-backdrop-filter: blur(3px);
+        pointer-events: none;
+        animation: xenh-fade-in 150ms ease-out backwards;
+      }
+      .xenh-backdrop-panel.is-closing {
+        pointer-events: none;
+      }
+      .xenh-backdrop-panel.is-closing::before {
+        animation: xenh-fade-out 115ms ease-in forwards;
+      }
+      #xenh-panel-modal,
+      .xenh-panel-modal {
+        position: relative;
+        z-index: 1;
         width: min(740px, 96vw);
         height: clamp(500px, 78vh, 760px);
         max-height: calc(100vh - 32px);
@@ -9889,6 +11006,10 @@
         flex-direction: column;
         overflow: hidden;
         font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        animation: xenh-modal-in 150ms ease-out backwards;
+      }
+      .xenh-backdrop-panel.is-closing .xenh-panel-modal {
+        animation: xenh-modal-out 115ms ease-in forwards;
       }
       .xenh-panel-header {
         display: flex;
@@ -9929,7 +11050,7 @@
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        transition: background-color 0.15s ease;
+        transition: background-color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), transform var(--xenh-dur-instant, 90ms) var(--xenh-ease-out, ease);
       }
       .xenh-panel-close svg,
       .xenh-tab-btn svg {
@@ -9939,6 +11060,9 @@
       .xenh-panel-close:hover {
         background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
       }
+      .xenh-panel-close:active {
+        transform: scale(0.92);
+      }
       .xenh-panel-body {
         display: flex;
         flex: 1 1 auto;
@@ -9946,6 +11070,7 @@
         overflow: hidden;
       }
       .xenh-panel-sidebar {
+        position: relative;
         width: 176px;
         flex-shrink: 0;
         min-height: 0;
@@ -9957,7 +11082,19 @@
         overflow-y: auto;
         box-sizing: border-box;
       }
+      .xenh-tab-indicator {
+        position: absolute;
+        top: 0;
+        left: 0;
+        border-radius: 10px;
+        background: rgba(29, 155, 240, 0.14);
+        pointer-events: none;
+        z-index: 0;
+        opacity: 0;
+      }
       .xenh-tab-btn {
+        position: relative;
+        z-index: 1;
         display: flex;
         align-items: center;
         gap: 10px;
@@ -9974,15 +11111,19 @@
         font-weight: 600;
         cursor: pointer;
         text-align: left;
-        transition: background-color 0.15s ease, color 0.15s ease;
+        transition: background-color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), transform var(--xenh-dur-instant, 90ms) var(--xenh-ease-out, ease);
         box-sizing: border-box;
       }
       .xenh-tab-btn:hover {
         background: var(--xenh-hover, rgba(231, 233, 234, 0.09));
         color: var(--xenh-text, rgb(231, 233, 234));
       }
-      .xenh-tab-btn.is-active {
-        background: rgba(29, 155, 240, 0.14);
+      .xenh-tab-btn:active {
+        transform: scale(0.975);
+      }
+      .xenh-tab-btn.is-active,
+      .xenh-tab-btn.is-active:hover {
+        background: transparent;
         color: rgb(29, 155, 240);
       }
       .xenh-panel-content {
@@ -9992,6 +11133,12 @@
         padding: 16px 20px;
         overflow-y: auto;
         box-sizing: border-box;
+      }
+      .xenh-panel-content.is-tab-anim .xenh-section {
+        animation: xenh-fade-in 130ms ease-out backwards;
+      }
+      .xenh-naming-row.is-reveal {
+        animation: xenh-fade-in 130ms ease-out backwards;
       }
       .xenh-section {
         margin-bottom: 18px;
@@ -10035,6 +11182,21 @@
         gap: 6px;
         flex-wrap: wrap;
       }
+      .xenh-setting-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-setting-icon svg {
+        width: 16px;
+        height: 16px;
+        display: block;
+        flex-shrink: 0;
+      }
       .xenh-setting-title {
         font-size: 14px;
         font-weight: 600;
@@ -10075,11 +11237,14 @@
         font-size: 12px;
         font-weight: 600;
         cursor: pointer;
-        transition: background-color 0.15s ease;
+        transition: background-color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), border-color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), transform var(--xenh-dur-instant, 90ms) var(--xenh-ease-out, ease);
         white-space: nowrap;
       }
-      .xenh-action-btn:hover {
+      .xenh-action-btn:hover:not(:disabled) {
         background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
+      }
+      .xenh-action-btn:active:not(:disabled) {
+        transform: scale(0.965);
       }
       .xenh-action-btn.is-primary {
         border-color: rgb(29, 155, 240);
@@ -10272,6 +11437,28 @@
         min-width: 0;
         flex: 1;
       }
+      .xenh-tile-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 20px;
+        height: 20px;
+        flex-shrink: 0;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        transition: color 0.15s ease, opacity 0.15s ease;
+      }
+      .xenh-tile-icon svg {
+        width: 18px;
+        height: 18px;
+        display: block;
+        flex-shrink: 0;
+      }
+      .xenh-sidebar-tile.is-hidden .xenh-tile-icon,
+      .xenh-rsidebar-tile.is-hidden .xenh-tile-icon,
+      .xenh-tweetbtn-tile.is-hidden .xenh-tile-icon {
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        opacity: 0.72;
+      }
       .xenh-sidebar-tile-title {
         font-size: 13px;
         font-weight: 600;
@@ -10292,7 +11479,8 @@
         color: var(--xenh-muted, rgb(113, 118, 123));
       }
       @media (max-width: 620px) {
-        #xenh-panel-modal {
+        #xenh-panel-modal,
+        .xenh-panel-modal {
           height: min(86vh, 680px);
           max-height: calc(100vh - 24px);
         }
@@ -10318,6 +11506,1356 @@
         }
       }
 
+      /* Download Filename Naming Sub-panel (Apple / Fluent / X Native) */
+      .xenh-naming-row {
+        padding: 12px 14px 13px;
+        border-top: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: var(--xenh-surface, #16181c);
+      }
+      .xenh-naming-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 9px;
+        flex-wrap: wrap;
+      }
+      .xenh-naming-title-wrap {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        min-width: 0;
+        flex-wrap: wrap;
+      }
+      .xenh-naming-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-naming-sub {
+        font-size: 11.5px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-naming-controls {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      .xenh-select-pill {
+        appearance: none;
+        -webkit-appearance: none;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background-color: var(--xenh-bg, #000000);
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2371767b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 9px center;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        border-radius: 9999px;
+        padding: 4px 26px 4px 11px;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        outline: none;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+      }
+      .xenh-select-pill:hover {
+        background-color: var(--xenh-hover, rgba(231, 233, 234, 0.09));
+      }
+      .xenh-select-pill:focus-visible {
+        border-color: rgb(29, 155, 240);
+      }
+      .xenh-select-pill option {
+        background: var(--xenh-bg, #000000);
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-path-group {
+        background: var(--xenh-bg, #000000);
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        border-radius: 10px;
+        overflow: hidden;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      }
+      .xenh-path-group:focus-within {
+        border-color: rgb(29, 155, 240);
+        box-shadow: 0 0 0 3px rgba(29, 155, 240, 0.15);
+      }
+      .xenh-path-row {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 0 10px;
+        min-height: 36px;
+        transition: background-color 0.14s ease;
+      }
+      .xenh-path-row + .xenh-path-row {
+        border-top: 1px solid var(--xenh-border, rgb(47, 51, 54));
+      }
+      .xenh-path-row.is-active-target {
+        background: rgba(29, 155, 240, 0.045);
+      }
+      .xenh-path-field-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        white-space: nowrap;
+        flex-shrink: 0;
+        user-select: none;
+        min-width: 50px;
+        transition: color 0.14s ease;
+      }
+      .xenh-path-row.is-active-target .xenh-path-field-tag {
+        color: rgb(29, 155, 240);
+      }
+      .xenh-naming-input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 12.5px;
+        padding: 8px 0;
+      }
+      .xenh-folder-clear {
+        width: 18px;
+        height: 18px;
+        border-radius: 9999px;
+        border: 0;
+        appearance: none;
+        -webkit-appearance: none;
+        background: var(--xenh-chip-bg, rgba(231, 233, 234, 0.08));
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        font-size: 12px;
+        line-height: 1;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        transition: background-color 0.14s ease, color 0.14s ease;
+      }
+      .xenh-folder-clear:hover {
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.12));
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-folder-clear.is-hidden {
+        display: none;
+      }
+      .xenh-naming-ext {
+        font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 11.5px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        padding-left: 4px;
+        user-select: none;
+        flex-shrink: 0;
+      }
+      .xenh-token-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 9px;
+      }
+      .xenh-token-pill {
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        appearance: none;
+        -webkit-appearance: none;
+        background: transparent;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        border-radius: 9999px;
+        padding: 3px 10px;
+        font-family: inherit;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .xenh-token-key {
+        font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 11px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        transition: color 0.15s ease;
+      }
+      .xenh-token-pill:hover {
+        border-color: rgba(29, 155, 240, 0.55);
+        background: rgba(29, 155, 240, 0.12);
+        color: rgb(29, 155, 240);
+      }
+      .xenh-token-pill:active {
+        transform: scale(0.96);
+      }
+      .xenh-token-pill:hover .xenh-token-key {
+        color: rgb(29, 155, 240);
+      }
+      .xenh-naming-preview {
+        margin-top: 10px;
+        padding-top: 9px;
+        border-top: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 11.5px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-np-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .xenh-np-k {
+        flex-shrink: 0;
+        min-width: 34px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        font-weight: 500;
+      }
+      .xenh-np-v {
+        font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        font-size: 11.5px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        min-width: 0;
+      }
+      .xenh-np-dir {
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        flex-shrink: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .xenh-np-dir svg {
+        flex-shrink: 0;
+        opacity: 0.85;
+      }
+      .xenh-np-note {
+        font-family: inherit;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        font-size: 11px;
+        margin-left: 4px;
+        flex-shrink: 0;
+      }
+
+      /* Scheme B: Floating Frosted Dual-Action Hover Capsule for Multi-Photo Downloads */
+      #xenh-dl-capsule {
+        position: fixed;
+        z-index: 999972;
+        display: inline-flex;
+        align-items: center;
+        padding: 3px;
+        border-radius: 9999px;
+        background: var(--xenh-pop-bg, rgba(16, 18, 22, 0.94));
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
+        font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        white-space: nowrap;
+        opacity: 0;
+        transform: translate3d(0, 5px, 0) scale(0.95);
+        pointer-events: none;
+        transition: opacity var(--xenh-dur-fast, 150ms) var(--xenh-ease-in, ease), transform var(--xenh-dur-fast, 150ms) var(--xenh-ease-in, ease);
+      }
+      #xenh-dl-capsule.is-below {
+        transform: translate3d(0, -5px, 0) scale(0.95);
+      }
+      #xenh-dl-capsule.is-light {
+        box-shadow: 0 8px 28px rgba(15, 20, 25, 0.14), 0 0 0 1px rgba(15, 20, 25, 0.06);
+      }
+      #xenh-dl-capsule.is-open {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+        pointer-events: auto;
+        transition: opacity 180ms var(--xenh-ease-out, ease), transform 180ms var(--xenh-ease-out, ease);
+      }
+      .xenh-cap-btn {
+        border: 0;
+        appearance: none;
+        -webkit-appearance: none;
+        background: transparent;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.3;
+        padding: 5px 11px;
+        border-radius: 9999px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        transition: background-color 0.14s ease, color 0.14s ease;
+      }
+      .xenh-cap-btn:hover {
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
+      }
+      .xenh-cap-btn:active {
+        transform: scale(0.96);
+      }
+      .xenh-cap-div {
+        width: 1px;
+        height: 14px;
+        background: var(--xenh-border, rgb(47, 51, 54));
+        flex-shrink: 0;
+      }
+    `;
+  }
+
+  function buildStitchWorkbenchCss() {
+    return `
+      /* Multi-Photo Stitch Workbench Modal (Apple HIG × Microsoft Fluent 2 × X Native) */
+      #xenh-stitch-backdrop,
+      .xenh-backdrop-stitch {
+        position: fixed;
+        inset: 0;
+        background: transparent;
+        z-index: 999975;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 12px 16px;
+        box-sizing: border-box;
+      }
+      .xenh-backdrop-stitch::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        background: rgba(91, 112, 131, 0.45);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        pointer-events: none;
+        animation: xenh-fade-in 150ms ease-out backwards;
+      }
+      .xenh-backdrop-stitch.is-closing {
+        pointer-events: none;
+      }
+      .xenh-backdrop-stitch.is-closing::before {
+        animation: xenh-fade-out 115ms ease-in forwards;
+      }
+      #xenh-stitch-modal,
+      .xenh-stitch-modal {
+        position: relative;
+        z-index: 1;
+        width: min(1600px, calc(100vw - 32px));
+        height: min(1120px, calc(100vh - 24px));
+        max-height: calc(100vh - 24px);
+        background: var(--xenh-bg, #000000);
+        color: var(--xenh-text, rgb(231, 233, 234));
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        border-radius: 16px;
+        box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        animation: xenh-modal-in 150ms ease-out backwards;
+      }
+      .xenh-backdrop-stitch.is-closing .xenh-stitch-modal {
+        animation: xenh-modal-out 115ms ease-in forwards;
+      }
+      .xenh-stitch-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 13px 16px 13px 18px;
+        border-bottom: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        flex-shrink: 0;
+      }
+      .xenh-stitch-title-wrap {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        flex-wrap: wrap;
+        min-width: 0;
+      }
+      .xenh-stitch-title {
+        font-size: 16.5px;
+        font-weight: 700;
+        margin: 0;
+        letter-spacing: -0.01em;
+      }
+      .xenh-stitch-meta {
+        font-size: 12px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        font-variant-numeric: tabular-nums;
+      }
+      .xenh-stitch-toolbar {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 18px;
+        border-bottom: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: var(--xenh-bg, #000000);
+        flex-shrink: 0;
+      }
+      .xenh-seg {
+        position: relative;
+        isolation: isolate;
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 3px;
+        border-radius: 9999px;
+        background: var(--xenh-surface, #16181c);
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+      }
+      .xenh-seg-thumb {
+        position: absolute;
+        top: 3px;
+        bottom: 3px;
+        left: 0;
+        border-radius: 9999px;
+        background: var(--xenh-seg-active, #272b30);
+        box-shadow: var(--xenh-seg-shadow, 0 1px 3px rgba(0, 0, 0, 0.35));
+        pointer-events: none;
+        z-index: 0;
+        opacity: 0;
+      }
+      .xenh-seg-btn {
+        position: relative;
+        z-index: 1;
+        border: 0;
+        appearance: none;
+        -webkit-appearance: none;
+        background: transparent;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 11px;
+        border-radius: 9999px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease);
+        white-space: nowrap;
+      }
+      .xenh-seg-btn:hover {
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-seg-btn.is-active {
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-stitch-tools {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+      .xenh-ghost-btn {
+        border: 1px solid transparent;
+        appearance: none;
+        -webkit-appearance: none;
+        background: transparent;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        border-radius: 9999px;
+        padding: 5px 10px;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background-color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), transform var(--xenh-dur-instant, 90ms) var(--xenh-ease-out, ease);
+      }
+      .xenh-ghost-btn:hover {
+        color: var(--xenh-text, rgb(231, 233, 234));
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.09));
+      }
+      .xenh-ghost-btn:active {
+        transform: scale(0.96);
+      }
+      .xenh-ghost-btn.is-active {
+        color: var(--xenh-text, rgb(231, 233, 234));
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.09));
+      }
+      .xenh-stitch-stage {
+        flex: 1 1 auto;
+        min-height: 0;
+        background: var(--xenh-canvas, #090a0c);
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .xenh-stitch-loading {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 28px 16px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        font-size: 13px;
+      }
+      .xenh-stitch-workspace {
+        flex: 1 1 auto;
+        min-height: 0;
+        min-width: 0;
+        display: flex;
+        align-items: stretch;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .xenh-stitch-main {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: row;
+        overflow: hidden;
+      }
+      .xenh-stitch-workspace.is-split-h .xenh-stitch-main {
+        flex-direction: column;
+      }
+
+      /* Full-Strip Overview Rail (Left in N×1 vertical split, Bottom with single-column vertical title in 1×N horizontal split) */
+      .xenh-overview-rail {
+        width: 112px;
+        flex-shrink: 0;
+        border-right: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: var(--xenh-bg, #000000);
+        padding: 10px 8px 12px;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        user-select: none;
+        box-sizing: border-box;
+      }
+      .xenh-stitch-workspace.is-split-v .xenh-overview-rail {
+        display: flex;
+      }
+      .xenh-stitch-workspace.is-split-h .xenh-overview-rail {
+        display: flex;
+        order: 2;
+        width: 100%;
+        height: 86px;
+        border-right: 0;
+        border-top: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        flex-direction: row;
+        align-items: center;
+        padding: 8px 18px;
+        gap: 12px;
+      }
+      .xenh-overview-head {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .xenh-stitch-workspace.is-split-h .xenh-overview-head {
+        writing-mode: vertical-rl;
+        text-orientation: mixed;
+        letter-spacing: 0.06em;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .xenh-stitch-workspace.is-split-h .xenh-overview-head.is-upright {
+        text-orientation: upright;
+        letter-spacing: 0.14em;
+        margin-bottom: -0.14em;
+      }
+      .xenh-stitch-workspace.is-split-h .xenh-overview-head.is-upright-compact {
+        text-orientation: upright;
+        font-size: 10px;
+        letter-spacing: 0.02em;
+        margin-bottom: 0;
+      }
+      .xenh-overview-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        min-width: 0;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+      }
+      .xenh-overview-strip {
+        position: relative;
+        border-radius: 6px;
+        overflow: hidden;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: var(--xenh-canvas, #090a0c);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+        cursor: pointer;
+        flex-shrink: 0;
+        touch-action: none;
+      }
+      .xenh-ov-tile {
+        position: absolute;
+        overflow: hidden;
+        box-sizing: border-box;
+      }
+      .xenh-ov-tile img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+        pointer-events: none;
+        user-select: none;
+      }
+      .xenh-ov-tile-idx {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        min-width: 14px;
+        height: 14px;
+        padding: 0 3px;
+        border-radius: 9999px;
+        background: rgba(0, 0, 0, 0.6);
+        color: #ffffff;
+        font-size: 9px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        transition: opacity 0.14s ease, background-color 0.14s ease;
+      }
+      .xenh-overview-strip.is-hide-idx .xenh-ov-tile-idx {
+        opacity: 0;
+      }
+      .xenh-ov-tile.is-drag-source {
+        opacity: 0.35;
+      }
+      .xenh-ov-tile.is-selected .xenh-ov-tile-idx,
+      .xenh-ov-tile.is-drop-target .xenh-ov-tile-idx {
+        background: rgb(29, 155, 240);
+      }
+      .xenh-ov-tile.is-drop-target::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: rgba(29, 155, 240, 0.3);
+        box-shadow: inset 0 0 0 2px rgb(29, 155, 240), inset 0 -4px 0 0 rgb(29, 155, 240);
+        pointer-events: none;
+      }
+      .xenh-ov-viewport {
+        position: absolute;
+        border: 1.5px solid rgb(29, 155, 240);
+        border-radius: 4px;
+        background: rgba(29, 155, 240, 0.14);
+        box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+        pointer-events: none;
+        z-index: 5;
+        box-sizing: border-box;
+      }
+
+      /* Detail Preview Pane (always exact aspect ratio, zero distortion) */
+      .xenh-preview-wrap {
+        position: relative;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        overflow: hidden;
+      }
+      .xenh-preview-pane {
+        flex: 1 1 auto;
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        min-height: 0;
+        overflow: auto;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        box-sizing: border-box;
+      }
+      .xenh-preview-scroll-inner {
+        margin: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        flex-shrink: 0;
+      }
+      .xenh-zoom-pill {
+        position: absolute;
+        right: 14px;
+        bottom: 12px;
+        z-index: 12;
+        display: inline-flex;
+        align-items: center;
+        gap: 1px;
+        padding: 3px;
+        border-radius: 9999px;
+        background: var(--xenh-zoom-bg, rgba(16, 18, 22, 0.84));
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        box-shadow: var(--xenh-zoom-shadow, 0 4px 16px rgba(0, 0, 0, 0.36));
+        user-select: none;
+      }
+      .xenh-zoom-btn {
+        border: 0;
+        appearance: none;
+        -webkit-appearance: none;
+        background: transparent;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border-radius: 9999px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color var(--xenh-dur-fast, 150ms) ease, color var(--xenh-dur-fast, 150ms) ease, transform var(--xenh-dur-instant, 90ms) ease, opacity var(--xenh-dur-fast, 150ms) ease;
+      }
+      .xenh-zoom-btn:hover:not(:disabled) {
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
+      }
+      .xenh-zoom-btn:active:not(:disabled) {
+        transform: scale(0.92);
+      }
+      .xenh-zoom-btn:disabled {
+        opacity: 0.32;
+        cursor: not-allowed;
+      }
+      .xenh-zoom-pct {
+        width: auto;
+        min-width: 44px;
+        padding: 0 7px;
+        font-size: 11.5px;
+        font-variant-numeric: tabular-nums;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-zoom-pct:hover:not(:disabled) {
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-zoom-pct.is-zoomed {
+        color: rgb(29, 155, 240);
+      }
+      .xenh-zoom-sep {
+        width: 1px;
+        height: 14px;
+        margin: 0 3px;
+        background: var(--xenh-border, rgb(47, 51, 54));
+        flex-shrink: 0;
+      }
+      .xenh-zoom-fit {
+        width: auto;
+        padding: 0 8px 0 7px;
+        gap: 4px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        white-space: nowrap;
+      }
+      .xenh-zoom-fit svg {
+        width: 13px;
+        height: 13px;
+        flex-shrink: 0;
+        display: block;
+      }
+      .xenh-zoom-fit:hover:not(:disabled) {
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-zoom-fit.is-active {
+        background: rgba(29, 155, 240, 0.16);
+        color: rgb(29, 155, 240);
+      }
+      .xenh-zoom-fit.is-active:hover:not(:disabled) {
+        background: rgba(29, 155, 240, 0.24);
+        color: rgb(29, 155, 240);
+      }
+      .xenh-preview-pane::-webkit-scrollbar,
+      .xenh-sort-dock::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      .xenh-preview-pane::-webkit-scrollbar-thumb,
+      .xenh-sort-dock::-webkit-scrollbar-thumb {
+        background: var(--xenh-border, rgb(47, 51, 54));
+        border-radius: 9999px;
+      }
+      .xenh-stitch-board {
+        position: relative;
+        isolation: isolate;
+        border-radius: 10px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        box-shadow: var(--xenh-board-shadow, 0 6px 20px rgba(0, 0, 0, 0.38));
+        user-select: none;
+        background: var(--xenh-bg, #000000);
+        flex-shrink: 0;
+      }
+      .xenh-stitch-board-clip {
+        position: absolute;
+        inset: 0;
+        border-radius: 9px;
+        overflow: hidden;
+        clip-path: inset(0 round 9px);
+      }
+      .xenh-stitch-board.is-layout-flying .xenh-stitch-board-clip {
+        overflow: visible;
+        clip-path: none;
+      }
+      .xenh-stitch-tile {
+        position: absolute;
+        overflow: hidden;
+        cursor: grab;
+        background: var(--xenh-surface, #16181c);
+        box-sizing: border-box;
+        transition: opacity var(--xenh-dur-fast, 150ms) ease;
+      }
+      .xenh-stitch-tile:active {
+        cursor: grabbing;
+      }
+      .xenh-stitch-tile img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+        border-radius: inherit;
+        pointer-events: none;
+        user-select: none;
+      }
+      .xenh-stitch-tile.is-drag-source {
+        opacity: 0.42;
+      }
+      .xenh-stitch-tile.is-drag-source::before {
+        content: "";
+        position: absolute;
+        inset: 3px;
+        border: 2px dashed rgba(29, 155, 240, 0.72);
+        border-radius: 6px;
+        pointer-events: none;
+        z-index: 4;
+      }
+      .xenh-stitch-tile.is-selected {
+        box-shadow: inset 0 0 0 2.5px rgb(29, 155, 240);
+        z-index: 4;
+      }
+      .xenh-stitch-tile.is-animating {
+        z-index: 7;
+      }
+      .xenh-tile-src-pill {
+        position: absolute;
+        top: 7px;
+        right: 7px;
+        padding: 2px 7px;
+        border-radius: 9999px;
+        background: rgba(15, 20, 25, 0.74);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        color: #ffffff;
+        font-size: 10px;
+        font-weight: 600;
+        pointer-events: none;
+        opacity: 0;
+        z-index: 5;
+        transition: opacity 0.14s ease;
+      }
+      .xenh-stitch-tile.is-drag-source .xenh-tile-src-pill {
+        opacity: 1;
+      }
+      .xenh-tile-drop-overlay {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: rgba(29, 155, 240, 0.22);
+        box-shadow: inset 0 0 0 2.5px rgb(29, 155, 240);
+        pointer-events: none;
+        opacity: 0;
+        z-index: 5;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        padding: 0 6px 10px;
+        transition: opacity 0.14s ease;
+      }
+      .xenh-tile-drop-overlay::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 4px;
+        background: rgb(29, 155, 240);
+        box-shadow: 0 0 12px rgba(29, 155, 240, 0.9);
+      }
+      .xenh-stitch-tile.is-drop-target .xenh-tile-drop-overlay {
+        opacity: 1;
+      }
+      .xenh-stitch-tile.is-drop-target .xenh-tile-bar {
+        opacity: 0 !important;
+      }
+      .xenh-tile-drop-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3.5px 9px;
+        border-radius: 9999px;
+        background: rgb(29, 155, 240);
+        color: #ffffff;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1.25;
+        white-space: nowrap;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 0 1.5px rgba(255, 255, 255, 0.22);
+        max-width: calc(100% - 6px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .xenh-tile-num {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        width: 22px;
+        height: 22px;
+        border-radius: 9999px;
+        background: rgba(15, 20, 25, 0.68);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.26);
+        color: #ffffff;
+        font-size: 11px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        z-index: 6;
+        transition: opacity 0.16s ease, background-color 0.16s ease;
+      }
+      .xenh-stitch-tile.is-selected .xenh-tile-num,
+      .xenh-stitch-tile.is-drop-target .xenh-tile-num {
+        background: rgb(29, 155, 240);
+        border-color: transparent;
+      }
+      .xenh-tile-bar {
+        position: absolute;
+        bottom: 8px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 9999px;
+        background: rgba(15, 20, 25, 0.74);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+        opacity: 0;
+        z-index: 6;
+        transition: opacity 0.15s ease;
+      }
+      .xenh-stitch-tile:hover .xenh-tile-bar,
+      .xenh-stitch-tile.is-selected .xenh-tile-bar {
+        opacity: 1;
+      }
+      .xenh-tile-act {
+        width: 22px;
+        height: 22px;
+        border: 0;
+        border-radius: 9999px;
+        appearance: none;
+        -webkit-appearance: none;
+        background: transparent;
+        color: #ffffff;
+        font-size: 12px;
+        line-height: 1;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.14s ease, color 0.14s ease;
+      }
+      .xenh-tile-act:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+      .xenh-tile-act.is-remove:hover {
+        background: rgba(244, 33, 46, 0.78);
+      }
+      .xenh-tile-act:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+      }
+      .xenh-stitch-board.is-hide-idx .xenh-tile-num,
+      .xenh-stitch-board.is-hide-idx .xenh-tile-bar {
+        opacity: 0 !important;
+        pointer-events: none;
+      }
+      .xenh-stitch-board.is-split-mode .xenh-tile-bar {
+        display: none;
+      }
+
+      /* Persistent Right Sort Control Dock (unified vertical card list for both N×1 vertical & 1×N horizontal splits) */
+      .xenh-sort-dock {
+        width: 280px;
+        flex-shrink: 0;
+        border-left: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: var(--xenh-bg, #000000);
+        padding: 11px 12px 16px;
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+        overflow-y: auto;
+        box-sizing: border-box;
+      }
+      .xenh-stitch-workspace.is-split-v .xenh-sort-dock,
+      .xenh-stitch-workspace.is-split-h .xenh-sort-dock {
+        display: flex;
+      }
+      .xenh-dock-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        padding: 0 2px 2px;
+        flex-shrink: 0;
+      }
+      .xenh-dock-list {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding-bottom: 12px;
+      }
+      .xenh-dock-card {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 8px;
+        border-radius: 11px;
+        background: var(--xenh-surface, #16181c);
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        cursor: grab;
+        user-select: none;
+        flex-shrink: 0;
+        transition: border-color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), background-color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), box-shadow var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), opacity var(--xenh-dur-fast, 150ms) ease;
+      }
+      .xenh-dock-card:hover {
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.08));
+      }
+      .xenh-dock-card.is-drag-source {
+        opacity: 0.48;
+        border-style: dashed;
+        border-color: rgba(29, 155, 240, 0.72);
+      }
+      .xenh-dock-card.is-selected {
+        border-color: rgb(29, 155, 240);
+        box-shadow: 0 0 0 2px rgba(29, 155, 240, 0.16);
+      }
+      .xenh-dock-card.is-drop-target {
+        border-color: rgb(29, 155, 240);
+        background: rgba(29, 155, 240, 0.14);
+        box-shadow: 0 0 0 1.5px rgb(29, 155, 240), 0 6px 18px rgba(29, 155, 240, 0.22);
+        z-index: 4;
+      }
+      .xenh-dock-drop-bar {
+        position: absolute;
+        left: 6px;
+        right: 6px;
+        bottom: -2px;
+        height: 3px;
+        border-radius: 9999px;
+        background: rgb(29, 155, 240);
+        box-shadow: 0 0 10px rgba(29, 155, 240, 0.95);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.14s ease;
+      }
+      .xenh-dock-drop-pill {
+        position: absolute;
+        left: 50%;
+        bottom: -10px;
+        transform: translateX(-50%);
+        padding: 2px 8px;
+        border-radius: 9999px;
+        background: rgb(29, 155, 240);
+        color: #ffffff;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1.3;
+        white-space: nowrap;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
+        opacity: 0;
+        pointer-events: none;
+        z-index: 8;
+        transition: opacity 0.14s ease;
+      }
+      .xenh-dock-card.is-drop-target .xenh-dock-drop-bar,
+      .xenh-dock-card.is-drop-target .xenh-dock-drop-pill {
+        opacity: 1;
+      }
+      .xenh-dock-card.is-animating {
+        z-index: 6;
+      }
+      .xenh-dock-idx {
+        width: 20px;
+        height: 20px;
+        border-radius: 9999px;
+        background: var(--xenh-chip-bg, rgba(231, 233, 234, 0.06));
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        color: var(--xenh-text, rgb(231, 233, 234));
+        font-size: 11px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .xenh-dock-card.is-selected .xenh-dock-idx,
+      .xenh-dock-card.is-drop-target .xenh-dock-idx {
+        background: rgb(29, 155, 240);
+        border-color: transparent;
+        color: #ffffff;
+      }
+      .xenh-dock-thumb {
+        width: 28px;
+        height: 44px;
+        border-radius: 6px;
+        overflow: hidden;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        flex-shrink: 0;
+        background: var(--xenh-bg, #000000);
+      }
+      .xenh-dock-thumb img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+        pointer-events: none;
+        user-select: none;
+      }
+      .xenh-dock-info {
+        flex: 1;
+        min-width: 0;
+      }
+      .xenh-dock-name {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .xenh-dock-dim {
+        font-size: 10.5px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        margin-top: 2px;
+      }
+      .xenh-dock-acts {
+        display: inline-flex;
+        align-items: center;
+        gap: 1px;
+        flex-shrink: 0;
+      }
+      .xenh-dock-btn {
+        width: 21px;
+        height: 21px;
+        border-radius: 9999px;
+        border: 1px solid transparent;
+        appearance: none;
+        -webkit-appearance: none;
+        background: transparent;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        opacity: 0.78;
+        font-size: 11.5px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color var(--xenh-dur-fast, 150ms) ease, color var(--xenh-dur-fast, 150ms) ease, opacity var(--xenh-dur-fast, 150ms) ease, transform var(--xenh-dur-instant, 90ms) ease;
+      }
+      .xenh-dock-btn:hover:not(:disabled) {
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
+        opacity: 1;
+      }
+      .xenh-dock-btn:active:not(:disabled) {
+        transform: scale(0.9);
+      }
+      .xenh-dock-btn.is-remove:hover:not(:disabled) {
+        background: rgba(244, 33, 46, 0.16);
+        color: rgb(244, 33, 46);
+        opacity: 1;
+      }
+      .xenh-dock-btn:disabled {
+        opacity: 0.25;
+        cursor: not-allowed;
+      }
+      .xenh-stitch-hint {
+        min-width: 0;
+        padding: 0 6px;
+        font-size: 12px;
+        line-height: 1.35;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        user-select: none;
+        transition: color var(--xenh-dur-fast, 150ms) ease;
+      }
+      .xenh-stitch-hint.is-targeting {
+        color: rgb(29, 155, 240);
+        font-weight: 600;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .xenh-stitch-board,
+        .xenh-stitch-tile,
+        .xenh-ov-tile,
+        .xenh-dock-card {
+          transition: none !important;
+        }
+      }
+      .xenh-stitch-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 12px 18px;
+        border-top: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: var(--xenh-bg, #000000);
+        flex-shrink: 0;
+      }
+      .xenh-stitch-foot-left,
+      .xenh-stitch-foot-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        min-width: 0;
+      }
+      .xenh-stitch-fname {
+        font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 11px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        max-width: min(480px, 42vw);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .xenh-stitch-dl-btn {
+        border: 1px solid rgb(29, 155, 240);
+        appearance: none;
+        -webkit-appearance: none;
+        background: rgb(29, 155, 240);
+        color: #ffffff;
+        border-radius: 9999px;
+        padding: 6px 16px;
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: opacity var(--xenh-dur-fast, 150ms) ease, background-color var(--xenh-dur-fast, 150ms) ease, border-color var(--xenh-dur-fast, 150ms) ease, transform var(--xenh-dur-instant, 90ms) var(--xenh-ease-out, ease);
+      }
+      .xenh-stitch-dl-btn:hover:not(:disabled) {
+        opacity: 0.9;
+      }
+      .xenh-stitch-dl-btn:active:not(:disabled) {
+        transform: scale(0.965);
+      }
+      .xenh-stitch-dl-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      @media (max-width: 860px) {
+        .xenh-stitch-toolbar {
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: space-between;
+          row-gap: 6px;
+        }
+        .xenh-stitch-hint {
+          order: 3;
+          flex: 1 0 100%;
+          padding: 2px 0 0;
+          font-size: 11.5px;
+        }
+      }
+      @media (max-width: 680px) {
+        #xenh-stitch-backdrop,
+        .xenh-backdrop-stitch {
+          padding: 8px;
+        }
+        #xenh-stitch-modal,
+        .xenh-stitch-modal {
+          width: 100%;
+          height: calc(100vh - 16px);
+          max-height: calc(100vh - 16px);
+          border-radius: 14px;
+        }
+        .xenh-stitch-toolbar,
+        .xenh-stitch-footer {
+          padding: 10px 12px;
+        }
+        .xenh-stitch-fname {
+          max-width: 180px;
+        }
+        .xenh-stitch-workspace.is-split-v,
+        .xenh-stitch-workspace.is-split-h {
+          flex-direction: column;
+        }
+        .xenh-stitch-workspace.is-split-v .xenh-stitch-main,
+        .xenh-stitch-workspace.is-split-h .xenh-stitch-main {
+          flex: 0 0 60%;
+          width: 100%;
+          height: 60%;
+        }
+        .xenh-stitch-workspace.is-split-v .xenh-overview-rail {
+          width: 78px;
+        }
+        .xenh-stitch-workspace.is-split-h .xenh-overview-rail {
+          height: 70px;
+          padding: 6px 12px;
+        }
+        .xenh-stitch-workspace.is-split-v .xenh-sort-dock,
+        .xenh-stitch-workspace.is-split-h .xenh-sort-dock {
+          width: 100%;
+          flex: 0 0 40%;
+          height: 40%;
+          border-left: 0;
+          border-top: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        }
+        .xenh-zoom-fit {
+          width: 24px;
+          padding: 0;
+        }
+        .xenh-zoom-fit span {
+          display: none;
+        }
+      }
+    `;
+  }
+
+  function buildCoreCssPart3() {
+    return `
       /* Subtle Right-Sidebar Footer Notice for Auto-Blocked Ads (Matches X Footer Style) */
       #xenh-sidebar-ad-notice {
         display: flex;
@@ -10365,7 +12903,7 @@
         position: fixed;
         left: 50%;
         bottom: 28px;
-        transform: translateX(-50%) translateY(16px);
+        transform: translate3d(-50%, 14px, 0) scale(0.96);
         background: rgb(29, 155, 240);
         color: #ffffff;
         padding: 9px 16px;
@@ -10374,17 +12912,18 @@
         font-size: 14px;
         font-weight: 600;
         box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
-        z-index: 999999;
+        z-index: 999995;
         opacity: 0;
         pointer-events: none;
         display: inline-flex;
         align-items: center;
         gap: 10px;
-        transition: opacity 0.18s ease, transform 0.18s ease;
+        transition: opacity 160ms var(--xenh-ease-in, ease), transform 160ms var(--xenh-ease-in, ease);
       }
       #xenh-toast.show {
         opacity: 1;
-        transform: translateX(-50%) translateY(0);
+        transform: translate3d(-50%, 0, 0) scale(1);
+        transition: opacity 220ms var(--xenh-ease-out, ease), transform 240ms var(--xenh-ease-spring, ease);
       }
       #xenh-toast.has-action {
         pointer-events: auto;
@@ -10401,9 +12940,13 @@
         font-size: 12px;
         font-weight: 700;
         cursor: pointer;
+        transition: background-color var(--xenh-dur-fast, 150ms) ease, transform var(--xenh-dur-instant, 90ms) ease;
       }
       .xenh-toast-action:hover {
         background: rgba(255, 255, 255, 0.32);
+      }
+      .xenh-toast-action:active {
+        transform: scale(0.95);
       }
 
       /* Floating Hover Tooltip (Matches X's native HoverLabel pill) */
@@ -10422,13 +12965,94 @@
         white-space: nowrap;
         z-index: 999999;
         opacity: 0;
+        transform: translate3d(0, 3px, 0) scale(0.97);
         pointer-events: none;
-        transition: opacity 0.12s ease;
+        transition: opacity 120ms var(--xenh-ease-out, ease), transform 120ms var(--xenh-ease-out, ease);
       }
       #xenh-tooltip.show {
         opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .xenh-backdrop-panel,
+        .xenh-backdrop-panel::before,
+        .xenh-panel-modal,
+        .xenh-backdrop-confirm,
+        .xenh-backdrop-confirm::before,
+        .xenh-confirm-modal,
+        .xenh-backdrop-stitch,
+        .xenh-backdrop-stitch::before,
+        .xenh-stitch-modal,
+        .xenh-backdrop-lightbox,
+        .xenh-plikes-lb-img,
+        .xenh-panel-content.is-tab-anim .xenh-section,
+        .xenh-naming-row.is-reveal {
+          animation: none !important;
+        }
+        .xenh-switch,
+        .xenh-switch::after,
+        .xenh-seg-thumb,
+        .xenh-seg-btn,
+        .xenh-action-btn,
+        .xenh-confirm-btn,
+        .xenh-stitch-dl-btn,
+        .xenh-ghost-btn,
+        .xenh-zoom-btn,
+        .xenh-token-pill,
+        .xenh-cap-btn,
+        .xenh-tab-btn,
+        .xenh-panel-close,
+        .xenh-plikes-lb-btn,
+        .xenh-plikes-vmenu,
+        #xenh-dl-capsule,
+        #xenh-toast,
+        #xenh-tooltip {
+          transition: none !important;
+        }
       }
     `;
+  }
+
+  const lazyFeatureStyleNodes = new Map();
+
+  function ensureLazyFeatureStyle(styleId, buildCss) {
+    const existing = lazyFeatureStyleNodes.get(styleId);
+    if (existing && existing.isConnected) return;
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    const domExisting = document.getElementById(styleId);
+    if (domExisting) {
+      lazyFeatureStyleNodes.set(styleId, domExisting);
+      return;
+    }
+    const css = buildCss();
+    try {
+      const style = document.createElement('style');
+      style.id = styleId;
+      style.setAttribute('data-xenh-own', '1');
+      style.textContent = css;
+      (document.head || document.documentElement).appendChild(style);
+      lazyFeatureStyleNodes.set(styleId, style);
+      return;
+    } catch (_) {}
+    try {
+      if (typeof GM_addStyle === 'function') {
+        const res = GM_addStyle(css);
+        lazyFeatureStyleNodes.set(styleId, isElementNode(res) ? res : { isConnected: true });
+      }
+    } catch (_) {}
+  }
+
+  function ensureProfileLikesStyles() {
+    ensureLazyFeatureStyle('xenh-styles-plikes', buildProfileLikesCss);
+  }
+
+  function ensureStitchWorkbenchStyles() {
+    ensureLazyFeatureStyle('xenh-styles-stitch', buildStitchWorkbenchCss);
+  }
+
+  function injectStyles(includeEarlyHide = false) {
+    const css = buildCoreCssPart1(includeEarlyHide) + buildCoreCssPart2() + buildCoreCssPart3();
 
     try {
       if (typeof GM_addStyle === 'function') {
@@ -10441,6 +13065,46 @@
     style.textContent = css;
     (document.head || document.documentElement).appendChild(style);
     return style;
+  }
+
+  function prefersReducedMotion() {
+    try {
+      return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function dismissOverlayWithMotion(backdropEl, { immediate = false, durationMs = 150 } = {}) {
+    if (!backdropEl || !backdropEl.isConnected) return;
+    const isImmediate = immediate === true;
+    if (backdropEl.dataset.xenhClosing === '1') {
+      if (isImmediate && backdropEl.parentNode) backdropEl.parentNode.removeChild(backdropEl);
+      return;
+    }
+    backdropEl.dataset.xenhClosing = '1';
+    backdropEl.removeAttribute('id');
+    const innerModal = backdropEl.firstElementChild;
+    if (innerModal && innerModal.id && innerModal.id.startsWith('xenh-')) {
+      innerModal.removeAttribute('id');
+    }
+    if (isImmediate || prefersReducedMotion()) {
+      if (backdropEl.parentNode) backdropEl.parentNode.removeChild(backdropEl);
+      return;
+    }
+    backdropEl.classList.add('is-closing');
+    let removed = false;
+    const onAnimEnd = (e) => {
+      if (e.target === backdropEl && e.animationName === 'xenh-fade-out') finish();
+    };
+    const finish = () => {
+      if (removed) return;
+      removed = true;
+      backdropEl.removeEventListener('animationend', onAnimEnd);
+      if (backdropEl.parentNode) backdropEl.parentNode.removeChild(backdropEl);
+    };
+    backdropEl.addEventListener('animationend', onAnimEnd);
+    setTimeout(finish, durationMs + 50);
   }
 
   let sidebarAdNoticeTimer = null;
@@ -10763,6 +13427,18 @@
           return;
         }
         if (host === tooltipAnchor) return;
+        if (host.getAttribute('data-xenh-stitch-capable') === '1' && e.pointerType !== 'touch') {
+          hideHoverTooltip();
+          return;
+        }
+        if (
+          e.pointerType !== 'touch' &&
+          typeof isPointInDownloadCapsuleSafeZone === 'function' &&
+          isPointInDownloadCapsuleSafeZone(e.clientX, e.clientY)
+        ) {
+          hideHoverTooltip();
+          return;
+        }
         const text = host.getAttribute('data-xenh-tip');
         if (text) showHoverTooltip(host, text);
         else hideHoverTooltip();
@@ -10899,12 +13575,17 @@
     if (!Array.isArray(arr)) return;
     const srcTweetId = (sourceMeta && sourceMeta.tweetId) || '';
     const srcScreenName = (sourceMeta && sourceMeta.screenName) || '';
+    const srcName = (sourceMeta && sourceMeta.name) || '';
+    const srcCreatedAt = (sourceMeta && sourceMeta.createdAt) || '';
+    const srcText = (sourceMeta && sourceMeta.text) || '';
     for (let idx = 0; idx < arr.length; idx++) {
       const m = arr[idx];
       if (!m || typeof m !== 'object') continue;
       const slotIndex = idx + 1;
       const mediaId = String(m.id_str || m.media_key || '');
       const type = String(m.type || '').toLowerCase();
+      const origW = Number(m.original_info && m.original_info.width) || 0;
+      const origH = Number(m.original_info && m.original_info.height) || 0;
       if (type === 'video' || type === 'animated_gif' || (m.video_info && m.video_info.variants)) {
         const bestUrl = pickBestMp4Variant(m.video_info && m.video_info.variants);
         if (bestUrl && !seen.has(bestUrl)) {
@@ -10915,8 +13596,13 @@
             ext: 'mp4',
             mediaId,
             slotIndex,
+            width: origW,
+            height: origH,
             sourceTweetId: srcTweetId,
             sourceScreenName: srcScreenName,
+            sourceName: srcName,
+            sourceCreatedAt: srcCreatedAt,
+            sourceText: srcText,
           });
         }
       } else {
@@ -10925,8 +13611,13 @@
         if (rec && !seen.has(rec.url)) {
           seen.add(rec.url);
           rec.slotIndex = slotIndex;
+          rec.width = origW;
+          rec.height = origH;
           rec.sourceTweetId = srcTweetId;
           rec.sourceScreenName = srcScreenName;
+          rec.sourceName = srcName;
+          rec.sourceCreatedAt = srcCreatedAt;
+          rec.sourceText = srcText;
           out.push(rec);
         }
       }
@@ -10934,7 +13625,9 @@
   }
 
   function extractTweetSourceMeta(t) {
-    if (!t || typeof t !== 'object') return { tweetId: '', screenName: '' };
+    if (!t || typeof t !== 'object') {
+      return { tweetId: '', screenName: '', name: '', createdAt: '', text: '' };
+    }
     const legacy = t.legacy && typeof t.legacy === 'object' ? t.legacy : {};
     const uRes = t.core && t.core.user_results && t.core.user_results.result;
     const screenName =
@@ -10942,9 +13635,24 @@
       (uRes && uRes.core && uRes.core.screen_name) ||
       (uRes && uRes.legacy && uRes.legacy.screen_name) ||
       '';
+    const name =
+      (t.user && t.user.name) ||
+      (uRes && uRes.core && uRes.core.name) ||
+      (uRes && uRes.legacy && uRes.legacy.name) ||
+      '';
+    const createdAt = legacy.created_at || t.created_at || '';
+    const noteText =
+      t.note_tweet &&
+      t.note_tweet.note_tweet_results &&
+      t.note_tweet.note_tweet_results.result &&
+      t.note_tweet.note_tweet_results.result.text;
+    const text = noteText || legacy.full_text || t.full_text || t.text || '';
     return {
       tweetId: String(t.rest_id || t.id_str || legacy.id_str || ''),
       screenName: String(screenName || ''),
+      name: String(name || ''),
+      createdAt: createdAt ? String(createdAt) : '',
+      text: String(text || ''),
     };
   }
 
@@ -11177,11 +13885,20 @@
           : typeof uLegacy.blocking === 'boolean'
             ? uLegacy.blocking
             : undefined;
+    const noteText =
+      tweet.note_tweet &&
+      tweet.note_tweet.note_tweet_results &&
+      tweet.note_tweet.note_tweet_results.result &&
+      tweet.note_tweet.note_tweet_results.result.text;
+    const createdAt = legacy.created_at || tweet.created_at || '';
+    const text = String(noteText || legacy.full_text || tweet.full_text || tweet.text || '');
     return {
       tweetId,
       userId,
       screenName,
       name: String(u.name || uCore.name || uLegacy.name || u.displayName || ''),
+      createdAt: createdAt ? String(createdAt) : '',
+      text,
       following,
       blocking,
       isPromoted: Boolean(p.promotedContent || p.promotedMetadata || tweet.promotedMetadata),
@@ -11322,12 +14039,16 @@
         }
         if (variants.length > 0) videoInfo = { variants };
       }
+      const oi = getRelayRecord(src, m.original_info);
       normalized.push({
         type: m.type || 'photo',
         id_str: m.id_str || '',
         media_key: m.media_key || '',
         expanded_url: m.expanded_url || '',
         media_url_https: m.media_url_https || m.media_url || '',
+        original_info: oi
+          ? { width: Number(oi.width) || 0, height: Number(oi.height) || 0 }
+          : undefined,
         video_info: videoInfo,
       });
     }
@@ -11341,6 +14062,7 @@
       const u = ur ? getRelayRecord(src, ur.result) : null;
       const uCore = u ? getRelayRecord(src, u.core) : null;
       const uLeg = u ? getRelayRecord(src, u.legacy) : null;
+      const tLeg = getRelayRecord(src, tweetRec.legacy);
       const tid = String(tweetRec.rest_id || tweetRec.id_str || (fallbackMeta && fallbackMeta.tweetId) || '');
       const sn = String(
         (uCore && uCore.screen_name) ||
@@ -11349,15 +14071,38 @@
           (fallbackMeta && fallbackMeta.screenName) ||
           ''
       );
-      return { tweetId: tid, screenName: sn };
+      const name = String(
+        (uCore && uCore.name) ||
+          (uLeg && uLeg.name) ||
+          (u && u.name) ||
+          (fallbackMeta && fallbackMeta.name) ||
+          ''
+      );
+      const createdAt = String(
+        (tLeg && tLeg.created_at) ||
+          tweetRec.created_at ||
+          (fallbackMeta && fallbackMeta.createdAt) ||
+          ''
+      );
+      const text = String(
+        (tLeg && tLeg.full_text) ||
+          tweetRec.full_text ||
+          tweetRec.text ||
+          (fallbackMeta && fallbackMeta.text) ||
+          ''
+      );
+      return { tweetId: tid, screenName: sn, name, createdAt, text };
     } catch (_) {
       return fallbackMeta;
     }
   }
 
   function extractMediaFromRelayTweet(src, tweetRec, srcMeta, allowQuoted = true) {
-    if (!src || !tweetRec) return [];
-    const cached = relayTweetMediaCache.get(tweetRec);
+    if (!src || !tweetRec || typeof tweetRec !== 'object') return [];
+    let cached = null;
+    try {
+      cached = relayTweetMediaCache.get(tweetRec);
+    } catch (_) {}
     if (cached && cached.allowQuoted === allowQuoted) return cached.items;
     const out = [];
     const seen = new Set();
@@ -11455,13 +14200,22 @@
             : typeof uLegacy.blocking === 'boolean'
               ? uLegacy.blocking
               : undefined;
-      const srcMeta = { tweetId, screenName };
+      const recLegacy = getRelayRecord(src, rec.legacy) || {};
+      const displayName = String(uCore.name || uLegacy.name || u.name || '');
+      const createdAt = String(recLegacy.created_at || rec.created_at || '');
+      const noteTw = getRelayRecord(src, rec.note_tweet);
+      const noteRes = noteTw ? getRelayRecord(src, noteTw.note_tweet_results) : null;
+      const noteInner = noteRes ? getRelayRecord(src, noteRes.result) : null;
+      const text = String((noteInner && noteInner.text) || recLegacy.full_text || rec.full_text || rec.text || '');
+      const srcMeta = { tweetId, screenName, name: displayName, createdAt, text };
       let mediaMemo = null;
       return {
         tweetId,
         userId,
         screenName,
-        name: String(uCore.name || uLegacy.name || u.name || ''),
+        name: displayName,
+        createdAt,
+        text,
         following,
         blocking,
         isPromoted: Boolean(promotionHint),
@@ -11475,12 +14229,24 @@
     }
   }
 
+  const tweetMetaFiberCache = new WeakMap(); // article -> { fiberRef, ts, meta }
+
   /**
    * Cheap tweet metadata from the article's React fiber (id / author / relationship / promoted).
    * Supports both Classic X (React Native Web) and New X (Vite + React 19 + Relay + Base UI).
    * `media` is a lazy getter, so callers that only need the author never pay for media parsing.
    */
   function getTweetMeta(article) {
+    if (!article) return null;
+    const curFiber = getReactFiber(article);
+    const now = Date.now();
+    if (curFiber) {
+      const cached = tweetMetaFiberCache.get(article);
+      if (cached && cached.fiberRef === curFiber && now - cached.ts < 1500) {
+        return cached.meta;
+      }
+    }
+
     let relayTweetId = '';
     let relayTweetDepth = -1;
     let relayPromotion = null;
@@ -11523,8 +14289,10 @@
       return undefined;
     });
 
-    if (classicMeta && classicMeta !== '__RELAY_READY__') return classicMeta;
-    if (relayTweetId && relayEnv) {
+    let resolved = null;
+    if (classicMeta && classicMeta !== '__RELAY_READY__') {
+      resolved = classicMeta;
+    } else if (relayTweetId && relayEnv) {
       try {
         const src = relayEnv.getStore().getSource();
         const domPromoted = Boolean(
@@ -11539,10 +14307,13 @@
           relayPromotion || domPromoted,
           relayPermalink
         );
-        if (relayMeta) return relayMeta;
+        if (relayMeta) resolved = relayMeta;
       } catch (_) {}
     }
-    return null;
+    if (curFiber && resolved) {
+      tweetMetaFiberCache.set(article, { fiberRef: curFiber, ts: now, meta: resolved });
+    }
+    return resolved;
   }
 
   function getFocalTweetIdFromRoute() {
@@ -11694,12 +14465,13 @@
     return localBlob;
   }
 
-  function gmDownloadDirect(url, filename, timeoutMs) {
+  function gmDownloadDirect(url, filename, timeoutMs, options) {
     return new Promise((resolve, reject) => {
       if (typeof GM_download !== 'function') {
         reject(new Error('GM_download unavailable'));
         return;
       }
+      const isVideo = Boolean(options && options.isVideo);
       let settled = false;
       let dlHandle = null;
       let startedTransfer = false;
@@ -11723,9 +14495,16 @@
           finish(reject, err);
         }, ms);
       };
-      // Start with a shorter initial handshake guard (especially on Firefox, where non-Browser-API
-      // GM_download may stall silently without calling onload/onerror), then extend once bytes flow.
-      armGuard(Math.min(timeoutMs, IS_FIREFOX ? 12_000 : 30_000));
+      // Start with an initial handshake guard (Browser API mode often omits onprogress for videos,
+      // so allow a wider window for videos while keeping Firefox non-Browser-API stall detection tight).
+      const initialGuardMs = isVideo
+        ? IS_FIREFOX
+          ? 35_000
+          : 120_000
+        : IS_FIREFOX
+          ? 12_000
+          : 30_000;
+      armGuard(Math.min(timeoutMs, initialGuardMs));
       try {
         dlHandle = GM_download({
           url,
@@ -11744,7 +14523,9 @@
             const reasonStr = String(
               (errObj && (errObj.error || errObj.details || errObj.message)) || ''
             );
-            const isCanceled = /cancel|abort/i.test(reasonStr);
+            const isCanceled =
+              errObj.error === 'user_canceled' ||
+              /\buser[_\s-]*cancel|\bcancel(?:ed|led)\s+by\s+user\b/i.test(reasonStr);
             const wrapped = new Error(reasonStr || 'GM_download error');
             wrapped.startedTransfer = startedTransfer;
             wrapped.userCanceled = isCanceled;
@@ -11808,20 +14589,290 @@
     }, 60_000);
   }
 
+  const DOWNLOAD_FILENAME_PRESETS = Object.freeze([
+    { id: 'default', labelKey: 'dl_naming_preset_default', tpl: '{handle}_{id}_{index}' },
+    { id: 'date', labelKey: 'dl_naming_preset_date', tpl: '{date}_{handle}_{id}_{index}' },
+    { id: 'name', labelKey: 'dl_naming_preset_name', tpl: '{name}_{handle}_{id}_{index}' },
+    { id: 'text', labelKey: 'dl_naming_preset_text', tpl: '{handle}_{date}_{text}_{index}' },
+  ]);
+
+  const WINDOWS_RESERVED_NAME_RE =
+    /^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]|CONIN\$|CONOUT\$)(?:[\s.]|$)/i;
+  const UNSAFE_FILENAME_CTRL_RE = /[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+  function sliceUtf8Safe(str, maxChars, maxBytes) {
+    const s = String(str || '');
+    if (!s) return '';
+    let out = '';
+    let chars = 0;
+    let bytes = 0;
+    for (const ch of s) {
+      if (chars >= maxChars) break;
+      const cp = ch.codePointAt(0);
+      const b = cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
+      if (maxBytes > 0 && bytes + b > maxBytes) break;
+      out += ch;
+      chars++;
+      bytes += b;
+    }
+    return out;
+  }
+
+  function getUtf8ByteLength(str) {
+    let bytes = 0;
+    for (const ch of String(str || '')) {
+      const cp = ch.codePointAt(0);
+      bytes += cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
+    }
+    return bytes;
+  }
+
+  function decodeTweetSnowflakeTimestamp(tweetId) {
+    const raw = String(tweetId || '').trim();
+    if (!/^\d{15,22}$/.test(raw)) return null;
+    try {
+      const ms = Number((BigInt(raw) >> 22n) + 1288834974657n);
+      if (!Number.isFinite(ms) || ms < 1136073600000 || ms > 4102444800000) return null;
+      const d = new Date(ms);
+      return Number.isNaN(d.getTime()) ? null : d;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function resolveTweetDate(rawCreatedAt, tweetId) {
+    if (rawCreatedAt !== undefined && rawCreatedAt !== null && rawCreatedAt !== '') {
+      let d = null;
+      if (rawCreatedAt instanceof Date) {
+        d = rawCreatedAt;
+      } else if (typeof rawCreatedAt === 'number') {
+        d = new Date(rawCreatedAt < 1e12 ? rawCreatedAt * 1000 : rawCreatedAt);
+      } else {
+        const s = String(rawCreatedAt).trim();
+        if (/^\d{10,16}$/.test(s)) {
+          const n = Number(s);
+          d = new Date(n < 1e12 ? n * 1000 : n);
+        } else {
+          d = new Date(s);
+        }
+      }
+      if (d && !Number.isNaN(d.getTime())) return d;
+    }
+    const sf = decodeTweetSnowflakeTimestamp(tweetId);
+    if (sf) return sf;
+    return new Date();
+  }
+
+  function sanitizeFilenameSegment(raw, maxLen = 110, maxBytes = 200) {
+    let s = String(raw || '')
+      .replace(UNSAFE_FILENAME_CTRL_RE, '')
+      .replace(/[<>:"/\\|?*]+/g, '_')
+      .replace(/\s+/g, ' ')
+      .trim();
+    // Windows forbids leading/trailing dots or spaces in filenames/folders
+    s = s.replace(/^[.\s]+|[.\s]+$/g, '');
+    if (!s || s === '.' || s === '..') return '';
+    if (WINDOWS_RESERVED_NAME_RE.test(s)) s = `_${s}`;
+    s = sliceUtf8Safe(s, maxLen, maxBytes).replace(/[.\s]+$/g, '');
+    if (!s || s === '.' || s === '..') return '';
+    return s;
+  }
+
+  function sanitizeTweetTextSnippet(rawText, maxChars = 32) {
+    const cleaned = String(rawText || '')
+      .replace(UNSAFE_FILENAME_CTRL_RE, '')
+      .replace(/https?:\/\/t\.co\/[A-Za-z0-9]+/gi, ' ')
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/[<>:"/\\|?*]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned) return '';
+    const sliced = sliceUtf8Safe(cleaned, maxChars, 96).trim();
+    return sliced.replace(/[.\s]+$/g, '');
+  }
+
+  function buildMediaFilename(template, ctx, opts) {
+    const rawTpl = String(template || '').replace(/[\r\n\0]/g, '').trim();
+    const effectiveTpl = rawTpl || DEFAULT_CONFIG.mediaFilenameTemplate;
+    const rawArchiveDir = String((opts && opts.archiveFolder) || '').replace(/[\r\n\0]/g, '').trim();
+    const ext = String((opts && opts.ext) || 'jpg')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '') || 'jpg';
+    const d = resolveTweetDate(ctx && ctx.createdAt, ctx && ctx.tweetId);
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const dateStr = `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`;
+    const timeStr = `${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
+    const handle =
+      String((ctx && ctx.handle) || '').replace(/[^A-Za-z0-9_-]/g, '') || 'x';
+    const tweetId =
+      String((ctx && ctx.tweetId) || '').replace(/[^A-Za-z0-9_-]/g, '') || String(Date.now());
+    const nameStr = sanitizeFilenameSegment((ctx && ctx.name) || handle, 40, 80) || handle;
+    const textStr = sanitizeTweetTextSnippet((ctx && ctx.text) || '', 32);
+    const typeStr = String((opts && opts.type) || 'photo').replace(/[^a-z0-9_-]/gi, '') || 'photo';
+    const indexStr = opts && opts.indexStr !== undefined && opts.indexStr !== null ? String(opts.indexStr) : '';
+
+    const tokenMap = {
+      handle,
+      name: nameStr,
+      id: tweetId,
+      index: indexStr,
+      date: dateStr,
+      time: timeStr,
+      type: typeStr,
+      text: textStr,
+    };
+
+    const EMPTY_TOK = '\u0001';
+    const renderSegment = (rawSeg, maxLen, maxBytes, preserveTailToken) => {
+      if (!rawSeg) return '';
+      // Mark empty token substitutions with a sentinel so we collapse only separators adjacent
+      // to empty tokens without ever mangling valid handles like `@_alice_` or `user__name`.
+      let part = rawSeg.replace(/\{(handle|name|id|index|date|time|type|text)\}/gi, (_, key) => {
+        const val = tokenMap[key.toLowerCase()];
+        return val ? val : EMPTY_TOK;
+      });
+      if (part.includes(EMPTY_TOK)) {
+        part = part
+          .replace(/(\s*[_\-.]\s*)\u0001+\1/g, '$1')
+          .replace(/^\u0001+[\s_\-.]*/g, '')
+          .replace(/[\s_\-.]*\u0001+$/g, '')
+          .replace(/\s*[_\-.]\s*\u0001+(?=$|\s*[_\-.])/g, '')
+          .replace(/\u0001+\s*[_\-.]\s*/g, '')
+          .replace(/\u0001+/g, '');
+      }
+      // Trim only OS-forbidden leading/trailing dots/spaces so valid handles like @_alice_ stay distinct
+      part = part.replace(/^[.\s]+|[.\s]+$/g, '');
+      const cleanFull = sanitizeFilenameSegment(part, 512, 1024);
+      if (!cleanFull) return '';
+      // Reserve space for trailing _{index} so long templates never chop off the index and cause batch overwrites
+      if (preserveTailToken) {
+        const tailSuffix = `_${preserveTailToken}`;
+        const endsWithTail =
+          cleanFull.endsWith(tailSuffix) ||
+          cleanFull.endsWith(`-${preserveTailToken}`) ||
+          cleanFull.endsWith(`.${preserveTailToken}`);
+        if (endsWithTail && (Array.from(cleanFull).length > maxLen || getUtf8ByteLength(cleanFull) > maxBytes)) {
+          const tail = cleanFull.slice(-tailSuffix.length);
+          const tailChars = Array.from(tail).length;
+          const tailBytes = getUtf8ByteLength(tail);
+          const headMaxChars = Math.max(8, maxLen - tailChars);
+          const headMaxBytes = Math.max(16, maxBytes - tailBytes);
+          const head = sanitizeFilenameSegment(cleanFull.slice(0, -tailSuffix.length), headMaxChars, headMaxBytes);
+          if (head) return `${head}${tail}`;
+        }
+      }
+      return sanitizeFilenameSegment(cleanFull, maxLen, maxBytes);
+    };
+
+    const dirParts = [];
+    if (rawArchiveDir) {
+      let dirCharsUsed = 0;
+      for (const seg of rawArchiveDir.replace(/\\/g, '/').split('/')) {
+        if (dirParts.length >= 4 || dirCharsUsed >= 110) break;
+        const cleanDir = renderSegment(seg, 48, 80, '');
+        if (cleanDir) {
+          dirParts.push(cleanDir);
+          dirCharsUsed += cleanDir.length + 1;
+        }
+      }
+    }
+
+    const hasIndexToken = /\{index\}/i.test(effectiveTpl);
+    const rawTplParts = effectiveTpl.replace(/\\/g, '/').split('/');
+    const fileParts = [];
+    const extSuffix = `.${ext}`;
+    const extBytes = getUtf8ByteLength(extSuffix);
+    const maxBaseChars = 110;
+    const maxBaseBytes = Math.max(64, 210 - extBytes);
+    for (let pi = 0; pi < rawTplParts.length; pi++) {
+      const isLast = pi === rawTplParts.length - 1;
+      if (!isLast && dirParts.length + fileParts.length >= 4) continue;
+      const cleanSeg = renderSegment(
+        rawTplParts[pi],
+        isLast ? maxBaseChars : 48,
+        isLast ? maxBaseBytes : 80,
+        isLast && hasIndexToken ? indexStr : ''
+      );
+      if (cleanSeg) fileParts.push(cleanSeg);
+    }
+
+    if (fileParts.length === 0) {
+      fileParts.push(`${handle}_${tweetId}`);
+    }
+
+    let lastSeg = fileParts[fileParts.length - 1];
+    const forceSuffix = opts && opts.forceSuffixIfNoIndex ? String(opts.forceSuffixIfNoIndex) : '';
+    if (forceSuffix && !hasIndexToken) {
+      const cleanSuffix = sanitizeFilenameSegment(forceSuffix, 24, 32) || '1';
+      const suffixPart = `_${cleanSuffix}`;
+      const suffixChars = Array.from(suffixPart).length;
+      const suffixBytes = getUtf8ByteLength(suffixPart);
+      const head =
+        sanitizeFilenameSegment(lastSeg, Math.max(8, maxBaseChars - suffixChars), Math.max(16, maxBaseBytes - suffixBytes)) ||
+        `${handle}_${tweetId}`;
+      lastSeg = `${head}${suffixPart}`;
+    }
+    if (!lastSeg.toLowerCase().endsWith(extSuffix)) {
+      lastSeg = `${lastSeg}${extSuffix}`;
+    }
+    fileParts[fileParts.length - 1] = lastSeg;
+
+    const allParts = dirParts.concat(fileParts);
+    const hasSubdir = allParts.length > 1;
+    const dirPath = hasSubdir ? allParts.slice(0, -1).join('/') : '';
+    const basename = lastSeg;
+    const filename = allParts.join('/');
+    let flatFilename = lastSeg;
+    if (hasSubdir) {
+      const lastSegBytes = getUtf8ByteLength(lastSeg);
+      const prefixMaxBytes = 210 - lastSegBytes - 1;
+      if (prefixMaxBytes >= 12) {
+        const flatPrefix = sanitizeFilenameSegment(allParts.slice(0, -1).join('_'), 64, prefixMaxBytes);
+        if (flatPrefix) flatFilename = `${flatPrefix}_${lastSeg}`;
+      }
+    }
+    return { filename, flatFilename, hasSubdir, dirPath, basename };
+  }
+
+  function extractBundleNamingBase(bundle, item) {
+    const tweetUrl = (bundle && bundle.tweetUrl) || '';
+    const urlMatch = tweetUrl.match(/(?:x|twitter)\.com\/([^/]+)\/status\/(\d+)/i);
+    const info = (bundle && bundle.info) || null;
+    const handle =
+      (
+        (item && item.sourceScreenName) ||
+        (info && info.screenName) ||
+        (urlMatch && urlMatch[1]) ||
+        ''
+      ).replace(/[^A-Za-z0-9_-]/g, '') || 'x';
+    const tweetId =
+      (item && item.sourceTweetId) ||
+      (info && info.tweetId) ||
+      (urlMatch && urlMatch[2]) ||
+      String(Date.now());
+    const name = (item && item.sourceName) || (info && info.name) || handle;
+    const createdAt = (item && item.sourceCreatedAt) || (info && info.createdAt) || '';
+    const text = (item && item.sourceText) || (info && info.text) || '';
+    return { handle, tweetId, name, createdAt, text };
+  }
+
   /**
    * Download one media file at its ORIGINAL quality (callers always pass the orig photo URL / the
    * highest-bitrate MP4). Returns { ok, usedGmDownload } (truthy via `.ok`).
    */
   async function downloadMediaFile(url, filename, kind, options) {
     const isVideo = kind === 'video' || kind === 'gif' || /\.mp4(?:\?|$)/i.test(url);
-    const preferGm = isVideo || Boolean(options && options.preferGmDownload);
+    const hasSubdir = typeof filename === 'string' && filename.includes('/');
+    const flatFilename =
+      (options && options.flatFilename) || (hasSubdir ? filename.replace(/\//g, '_') : filename);
+    const preferGm = isVideo || hasSubdir || Boolean(options && options.preferGmDownload);
     let gmTried = false;
-    // 1. Videos & multi-file batches: GM_download streams straight to disk and avoids Chromium's
-    //    multi-file <a download> user-gesture block on items 2..N.
+    // 1. Videos, subfolder paths & multi-file batches: GM_download streams straight to disk and
+    //    avoids Chromium's multi-file <a download> user-gesture block on items 2..N.
     if (preferGm && typeof GM_download === 'function') {
       gmTried = true;
       try {
-        await gmDownloadDirect(url, filename, isVideo ? 10 * 60_000 : 2 * 60_000);
+        await gmDownloadDirect(url, filename, isVideo ? 10 * 60_000 : 2 * 60_000, { isVideo });
         return { ok: true, usedGmDownload: true };
       } catch (err) {
         // Respect user cancellation and do not start a second blob download of a huge video
@@ -11841,7 +14892,7 @@
     ) {
       try {
         const blob = await gmFetchBlob(url, isVideo ? 5 * 60_000 : 60_000);
-        await triggerBlobDownload(blob, filename);
+        await triggerBlobDownload(blob, flatFilename);
         return { ok: true, usedGmDownload: false };
       } catch (_) {}
     }
@@ -11854,7 +14905,7 @@
         if (res.ok) {
           const blob = await res.blob();
           blob._xenhLocalRealm = true;
-          await triggerBlobDownload(blob, filename);
+          await triggerBlobDownload(blob, flatFilename);
           return { ok: true, usedGmDownload: false };
         }
       } catch (_) {
@@ -11922,7 +14973,7 @@
       set.delete(oldest);
     }
     state.downloadedMediaEpoch++;
-    saveDownloadedMediaSet(set);
+    saveDownloadedMediaSet(set, keys);
   }
 
   function isBundleDownloaded(bundle) {
@@ -11943,19 +14994,3056 @@
     return true;
   }
 
+  function getStitchablePhotosFromBundle(bundle) {
+    if (!bundle || typeof bundle !== 'object') return [];
+    const pool =
+      Array.isArray(bundle.allItems) && bundle.allItems.length > 0
+        ? bundle.allItems
+        : Array.isArray(bundle.items)
+          ? bundle.items
+          : [];
+    const out = [];
+    const seen = new Set();
+    for (let i = 0; i < pool.length; i++) {
+      const item = pool[i];
+      if (!item || item.kind !== 'photo' || !isSafeHttpUrl(item.url)) continue;
+      if (seen.has(item.url)) continue;
+      seen.add(item.url);
+      out.push(item);
+    }
+    return out;
+  }
+
   function applyDownloadButtonIdleState(btn, bundle, svgWidth) {
     if (!btn) return;
     const baseTip = buildLightboxDownloadTooltip(bundle);
     const done = isBundleDownloaded(bundle);
     const tip = done ? t('dl_done_prefix', { tip: baseTip }) : baseTip;
+    const stitchPhotos = getStitchablePhotosFromBundle(bundle);
     btn.classList.remove('xenh-downloaded');
     btn.classList.toggle('xenh-downloaded-done', done);
     if (done) btn.setAttribute('data-xenh-dl-done', '1');
     else btn.removeAttribute('data-xenh-dl-done');
+    if (stitchPhotos.length >= 2) {
+      btn.setAttribute('data-xenh-stitch-capable', '1');
+      btn.setAttribute('data-xenh-stitch-count', String(stitchPhotos.length));
+    } else {
+      btn.removeAttribute('data-xenh-stitch-capable');
+      btn.removeAttribute('data-xenh-stitch-count');
+    }
     btn.setAttribute('aria-label', tip);
     btn.setAttribute('data-xenh-tip', tip);
     btn._xenhNeedsHydrateTip = !bundle || !bundle.items || bundle.items.length === 0;
     btn.replaceChildren(createSvgIcon(done ? ICONS.check : ICONS.download, svgWidth));
+  }
+
+  // ---- Scheme B: Floating Frosted Dual-Action Hover Capsule + Right-Click / Long-Press Stitch ----
+  let dlCapsuleAnchor = null;
+  let dlCapsulePendingAnchor = null;
+  let dlCapsuleShowTimer = 0;
+  let dlCapsuleHideTimer = 0;
+  let dlCapsuleGlobalBound = false;
+  let dlCapsuleSafeBounds = null;
+  let dlCapsuleMoveTracking = false;
+
+  function getEffectiveDownloadCapsuleSafeBounds() {
+    const b = dlCapsuleSafeBounds;
+    if (!b) return null;
+    if (
+      dlCapsuleAnchor &&
+      dlCapsuleAnchor.isConnected &&
+      typeof dlCapsuleAnchor.getBoundingClientRect === 'function'
+    ) {
+      try {
+        const r = dlCapsuleAnchor.getBoundingClientRect();
+        if (r && r.width > 0 && r.height > 0) {
+          return {
+            capLeft: b.capLeft,
+            capTop: b.capTop,
+            capRight: b.capRight,
+            capBottom: b.capBottom,
+            btnLeft: r.left,
+            btnTop: r.top,
+            btnRight: r.right,
+            btnBottom: r.bottom,
+            isBelow: b.isBelow,
+          };
+        }
+      } catch (_) {}
+    }
+    return b;
+  }
+
+  function isPointInDownloadCapsuleSafeZone(px, py) {
+    const b = getEffectiveDownloadCapsuleSafeBounds();
+    if (!b || !Number.isFinite(px) || !Number.isFinite(py)) return false;
+    const { capLeft, capTop, capRight, capBottom, btnLeft, btnTop, btnRight, btnBottom, isBelow } = b;
+    // 1. Inside floating capsule (with forgiving halo)
+    if (px >= capLeft - 10 && px <= capRight + 10 && py >= capTop - 8 && py <= capBottom + 6) {
+      return true;
+    }
+    // 2. Inside anchor download button (with forgiving halo)
+    if (px >= btnLeft - 8 && px <= btnRight + 8 && py >= btnTop - 6 && py <= btnBottom + 10) {
+      return true;
+    }
+    // 3. Inside safe funnel / V-triangle connecting capsule edges and download button
+    if (!isBelow) {
+      const yTop = capBottom - 4;
+      const yBot = btnBottom + 10;
+      if (py >= yTop && py <= yBot) {
+        const t = (py - yTop) / Math.max(1, yBot - yTop);
+        const minX = capLeft - 10 + t * (btnLeft - 8 - (capLeft - 10));
+        const maxX = capRight + 10 + t * (btnRight + 8 - (capRight + 10));
+        if (px >= minX && px <= maxX) return true;
+      }
+    } else {
+      const yTop = btnTop - 10;
+      const yBot = capTop + 4;
+      if (py >= yTop && py <= yBot) {
+        const t = (py - yTop) / Math.max(1, yBot - yTop);
+        const minX = btnLeft - 8 + t * (capLeft - 10 - (btnLeft - 8));
+        const maxX = btnRight + 8 + t * (capRight + 10 - (btnRight + 8));
+        if (px >= minX && px <= maxX) return true;
+      }
+    }
+    return false;
+  }
+
+  function onDownloadCapsulePointerMove(e) {
+    if (!e || e.pointerType === 'touch') return;
+    if (!dlCapsuleSafeBounds) {
+      stopDownloadCapsuleMoveTracking();
+      return;
+    }
+    if (dlCapsuleAnchor && !dlCapsuleAnchor.isConnected) {
+      hideDownloadCapsule(true);
+      return;
+    }
+    const cap = document.getElementById('xenh-dl-capsule');
+    if (!cap || !cap.classList.contains('is-open')) {
+      stopDownloadCapsuleMoveTracking();
+      return;
+    }
+    const tEl = e.target;
+    if (
+      isElementNode(tEl) &&
+      (cap.contains(tEl) ||
+        (dlCapsuleAnchor && dlCapsuleAnchor.contains(tEl)) ||
+        (dlCapsulePendingAnchor && dlCapsulePendingAnchor.contains(tEl)))
+    ) {
+      if (dlCapsuleHideTimer) {
+        clearTimeout(dlCapsuleHideTimer);
+        dlCapsuleHideTimer = 0;
+      }
+      return;
+    }
+    // Switching to another download button: never let old bounds cancel the new button's show timer.
+    if (dlCapsulePendingAnchor && dlCapsulePendingAnchor !== dlCapsuleAnchor) {
+      return;
+    }
+    if (isPointInDownloadCapsuleSafeZone(e.clientX, e.clientY)) {
+      if (dlCapsuleHideTimer) {
+        clearTimeout(dlCapsuleHideTimer);
+        dlCapsuleHideTimer = 0;
+      }
+    } else if (!dlCapsuleHideTimer) {
+      hideDownloadCapsule(false, { keepPending: true });
+    }
+  }
+
+  function startDownloadCapsuleMoveTracking() {
+    if (dlCapsuleMoveTracking) return;
+    dlCapsuleMoveTracking = true;
+    document.addEventListener('pointermove', onDownloadCapsulePointerMove, { passive: true });
+  }
+
+  function stopDownloadCapsuleMoveTracking() {
+    if (!dlCapsuleMoveTracking) return;
+    dlCapsuleMoveTracking = false;
+    document.removeEventListener('pointermove', onDownloadCapsulePointerMove);
+  }
+
+  function ensureDownloadCapsuleGlobalListeners() {
+    if (dlCapsuleGlobalBound) return;
+    dlCapsuleGlobalBound = true;
+    const dismiss = () => hideDownloadCapsule(true);
+    const onScroll = (e) => {
+      if (!dlCapsuleAnchor && !dlCapsulePendingAnchor && !dlCapsuleShowTimer) return;
+      const tEl = e && e.target;
+      // Ignore scroll events from unrelated nested containers (sidebars, panels, drawers)
+      // that do not contain the active or pending anchor button.
+      if (
+        tEl &&
+        tEl !== document &&
+        tEl !== document.documentElement &&
+        tEl !== document.body &&
+        isElementNode(tEl)
+      ) {
+        const activeBtn = dlCapsuleAnchor || dlCapsulePendingAnchor;
+        if (activeBtn && !tEl.contains(activeBtn)) return;
+      }
+      hideDownloadCapsule(true);
+    };
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    window.addEventListener('resize', dismiss, { passive: true });
+    window.addEventListener('blur', dismiss, { passive: true });
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        const cap = document.getElementById('xenh-dl-capsule');
+        const isOpen = Boolean(cap && cap.classList.contains('is-open'));
+        if (!isOpen && !dlCapsuleShowTimer) return;
+        const tEl = e.target;
+        if (
+          isElementNode(tEl) &&
+          ((cap && cap.contains(tEl)) ||
+            (dlCapsuleAnchor && dlCapsuleAnchor.contains(tEl)) ||
+            (dlCapsulePendingAnchor && dlCapsulePendingAnchor.contains(tEl)))
+        ) {
+          return;
+        }
+        hideDownloadCapsule(true);
+      },
+      true
+    );
+  }
+
+  function cancelDownloadCapsuleTimers() {
+    if (dlCapsuleShowTimer) {
+      clearTimeout(dlCapsuleShowTimer);
+      dlCapsuleShowTimer = 0;
+    }
+    dlCapsulePendingAnchor = null;
+    if (dlCapsuleHideTimer) {
+      clearTimeout(dlCapsuleHideTimer);
+      dlCapsuleHideTimer = 0;
+    }
+  }
+
+  function hideDownloadCapsule(immediate = false, options) {
+    const isImmediate = immediate === true;
+    const keepPending = Boolean(!isImmediate && options && options.keepPending);
+    if (!keepPending) {
+      if (dlCapsuleShowTimer) {
+        clearTimeout(dlCapsuleShowTimer);
+        dlCapsuleShowTimer = 0;
+      }
+      dlCapsulePendingAnchor = null;
+    }
+    if (isImmediate) {
+      if (dlCapsuleHideTimer) {
+        clearTimeout(dlCapsuleHideTimer);
+        dlCapsuleHideTimer = 0;
+      }
+      if (options && options.suppressUntilLeave && dlCapsuleAnchor) {
+        let isAnchorHovered = false;
+        try {
+          isAnchorHovered = Boolean(
+            dlCapsuleAnchor.isConnected &&
+              typeof dlCapsuleAnchor.matches === 'function' &&
+              dlCapsuleAnchor.matches(':hover')
+          );
+        } catch (_) {}
+        if (isAnchorHovered) {
+          dlCapsuleAnchor._xenhCapsuleSuppressedUntilLeave = true;
+        }
+      }
+      dlCapsuleAnchor = null;
+      dlCapsuleSafeBounds = null;
+      stopDownloadCapsuleMoveTracking();
+      const cap = document.getElementById('xenh-dl-capsule');
+      if (cap) {
+        cap.classList.remove('is-open');
+        cap._xenhActiveMeta = null;
+      }
+      return;
+    }
+    if (dlCapsuleHideTimer) clearTimeout(dlCapsuleHideTimer);
+    dlCapsuleHideTimer = setTimeout(() => {
+      dlCapsuleHideTimer = 0;
+      if (dlCapsulePendingAnchor && dlCapsulePendingAnchor !== dlCapsuleAnchor) {
+        return;
+      }
+      hideDownloadCapsule(true);
+    }, 150);
+  }
+
+  function ensureDownloadCapsuleEl() {
+    let cap = document.getElementById('xenh-dl-capsule');
+    if (cap) return cap;
+    cap = document.createElement('div');
+    cap.id = 'xenh-dl-capsule';
+    cap.setAttribute('data-xenh-own', '1');
+    cap.setAttribute('role', 'toolbar');
+
+    const dlAction = document.createElement('button');
+    dlAction.type = 'button';
+    dlAction.className = 'xenh-cap-btn';
+    dlAction.setAttribute('data-xenh-cap-act', 'download');
+
+    const divider = document.createElement('span');
+    divider.className = 'xenh-cap-div';
+
+    const stitchAction = document.createElement('button');
+    stitchAction.type = 'button';
+    stitchAction.className = 'xenh-cap-btn';
+    stitchAction.setAttribute('data-xenh-cap-act', 'stitch');
+
+    cap.appendChild(dlAction);
+    cap.appendChild(divider);
+    cap.appendChild(stitchAction);
+
+    cap.addEventListener('pointerenter', () => {
+      if (dlCapsuleHideTimer) {
+        clearTimeout(dlCapsuleHideTimer);
+        dlCapsuleHideTimer = 0;
+      }
+    });
+    cap.addEventListener('pointerleave', (e) => {
+      const rel = e.relatedTarget;
+      if (isElementNode(rel) && dlCapsuleAnchor && dlCapsuleAnchor.contains(rel)) return;
+      if (isElementNode(rel) && dlCapsulePendingAnchor && dlCapsulePendingAnchor.contains(rel)) return;
+      if (isPointInDownloadCapsuleSafeZone(e.clientX, e.clientY)) return;
+      hideDownloadCapsule(false, { keepPending: true });
+    });
+    dlAction.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const meta = cap._xenhActiveMeta;
+      hideDownloadCapsule(true, { suppressUntilLeave: true });
+      if (!meta || !meta.btn || !meta.btn.isConnected || meta.btn.classList.contains('xenh-busy')) return;
+      const latestBundle = typeof meta.getBundle === 'function' ? meta.getBundle() : meta.bundle;
+      runMediaDownload(meta.btn, latestBundle, meta.svgWidth);
+    });
+    stitchAction.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const meta = cap._xenhActiveMeta;
+      hideDownloadCapsule(true, { suppressUntilLeave: true });
+      if (!meta || !meta.btn || !meta.btn.isConnected) return;
+      const latestBundle = typeof meta.getBundle === 'function' ? meta.getBundle() : meta.bundle;
+      if (typeof openStitchWorkbench === 'function') {
+        openStitchWorkbench({ bundle: latestBundle, triggerBtn: meta.btn, svgWidth: meta.svgWidth });
+      }
+    });
+
+    document.body.appendChild(cap);
+    return cap;
+  }
+
+  function showDownloadCapsule(anchorBtn, getBundle, svgWidth) {
+    if (!anchorBtn || !anchorBtn.isConnected || anchorBtn.classList.contains('xenh-busy')) return;
+    ensureDownloadCapsuleGlobalListeners();
+    const bundle = typeof getBundle === 'function' ? getBundle() : null;
+    const stitchPhotos = getStitchablePhotosFromBundle(bundle);
+    if (stitchPhotos.length < 2) {
+      anchorBtn.removeAttribute('data-xenh-stitch-capable');
+      anchorBtn.removeAttribute('data-xenh-stitch-count');
+      hideDownloadCapsule(true);
+      return;
+    }
+    anchorBtn.setAttribute('data-xenh-stitch-capable', '1');
+    anchorBtn.setAttribute('data-xenh-stitch-count', String(stitchPhotos.length));
+
+    hideHoverTooltip();
+    cancelDownloadCapsuleTimers();
+    dlCapsuleAnchor = anchorBtn;
+
+    const cap = ensureDownloadCapsuleEl();
+    const theme = getThemePalette();
+    const isLight = theme.mode === 'light';
+    const popBg =
+      theme.mode === 'light'
+        ? 'rgba(255, 255, 255, 0.96)'
+        : theme.mode === 'dim'
+          ? 'rgba(21, 32, 43, 0.96)'
+          : 'rgba(16, 18, 22, 0.94)';
+    cap.classList.toggle('is-light', isLight);
+    cap.style.setProperty('--xenh-pop-bg', popBg);
+    cap.style.setProperty('--xenh-border', theme.border);
+    cap.style.setProperty('--xenh-text', theme.text);
+    cap.style.setProperty('--xenh-hover', theme.hover);
+
+    const dlActBtn = cap.querySelector('[data-xenh-cap-act="download"]');
+    const stActBtn = cap.querySelector('[data-xenh-cap-act="stitch"]');
+    if (dlActBtn) {
+      const dlLabel =
+        bundle && bundle.totalCount > 1 && bundle.currentIndex >= 1
+          ? t('dl_cap_cur', { i: bundle.currentIndex, total: bundle.totalCount })
+          : t('dl_cap_all', { n: (bundle && bundle.items && bundle.items.length) || stitchPhotos.length });
+      dlActBtn.textContent = dlLabel;
+    }
+    if (stActBtn) {
+      stActBtn.textContent = t('dl_cap_stitch');
+    }
+    cap._xenhActiveMeta = { btn: anchorBtn, getBundle, bundle, svgWidth };
+
+    // Measure while invisible (display: inline-flex is always active), position centered, then trigger spring enter
+    cap.classList.remove('is-open', 'is-below');
+    cap.style.left = '-9999px';
+    cap.style.top = '-9999px';
+
+    const rect = anchorBtn.getBoundingClientRect();
+    const capW = cap.offsetWidth || 168;
+    const capH = cap.offsetHeight || 34;
+    const vw = window.innerWidth || 1280;
+    const left = Math.max(8, Math.min(rect.left + rect.width / 2 - capW / 2, vw - capW - 8));
+    let top = rect.top - capH - 8;
+    let isBelow = false;
+    if (top < 8) {
+      top = rect.bottom + 8;
+      isBelow = true;
+      cap.classList.add('is-below');
+    }
+    const roundedLeft = Math.round(left);
+    const roundedTop = Math.round(top);
+    cap.style.left = `${roundedLeft}px`;
+    cap.style.top = `${roundedTop}px`;
+    dlCapsuleSafeBounds = {
+      capLeft: roundedLeft,
+      capTop: roundedTop,
+      capRight: roundedLeft + capW,
+      capBottom: roundedTop + capH,
+      btnLeft: rect.left,
+      btnTop: rect.top,
+      btnRight: rect.right,
+      btnBottom: rect.bottom,
+      isBelow,
+    };
+    startDownloadCapsuleMoveTracking();
+    void cap.offsetWidth;
+    cap.classList.add('is-open');
+  }
+
+  function attachDownloadButtonStitchTriggers(btn, { getBundle, svgWidth }) {
+    if (!btn || btn._xenhStitchTriggersBound) return;
+    btn._xenhStitchTriggersBound = true;
+
+    // 1. Desktop hover -> floating dual-action capsule
+    const scheduleHoverShow = (e) => {
+      if (e && e.pointerType === 'touch') return;
+      if (btn.classList.contains('xenh-busy')) return;
+      if (btn._xenhCapsuleSuppressedUntilLeave) return;
+      if (dlCapsuleAnchor === btn) {
+        const cap = document.getElementById('xenh-dl-capsule');
+        if (cap && cap.classList.contains('is-open')) {
+          if (dlCapsuleHideTimer) {
+            clearTimeout(dlCapsuleHideTimer);
+            dlCapsuleHideTimer = 0;
+          }
+          return;
+        }
+      }
+      if (dlCapsuleShowTimer && dlCapsulePendingAnchor === btn) return;
+
+      let stitchCapable = btn.getAttribute('data-xenh-stitch-capable') === '1';
+      if (!stitchCapable) {
+        const now = Date.now();
+        if (
+          e &&
+          e.type === 'pointermove' &&
+          btn._xenhLastStitchProbeAt &&
+          now - btn._xenhLastStitchProbeAt < 400
+        ) {
+          return;
+        }
+        btn._xenhLastStitchProbeAt = now;
+        const probeBundle = typeof getBundle === 'function' ? getBundle() : null;
+        const probePhotos = getStitchablePhotosFromBundle(probeBundle);
+        if (probePhotos.length >= 2) {
+          stitchCapable = true;
+          btn.setAttribute('data-xenh-stitch-capable', '1');
+          btn.setAttribute('data-xenh-stitch-count', String(probePhotos.length));
+          hideHoverTooltip();
+        } else {
+          return;
+        }
+      }
+
+      if (dlCapsuleHideTimer) {
+        clearTimeout(dlCapsuleHideTimer);
+        dlCapsuleHideTimer = 0;
+      }
+      // Close any previous button's capsule & detach its safe-bounds before queuing a new anchor
+      // so stale bounds can never cancel this button's pending show timer or strand the old capsule.
+      if (dlCapsuleAnchor && dlCapsuleAnchor !== btn) {
+        hideDownloadCapsule(true);
+      }
+      if (dlCapsuleShowTimer) clearTimeout(dlCapsuleShowTimer);
+      dlCapsulePendingAnchor = btn;
+      dlCapsuleShowTimer = setTimeout(() => {
+        dlCapsuleShowTimer = 0;
+        const targetPending = dlCapsulePendingAnchor;
+        dlCapsulePendingAnchor = null;
+        if (targetPending && targetPending !== btn) return;
+        if (
+          !btn.isConnected ||
+          btn.classList.contains('xenh-busy') ||
+          btn._xenhCapsuleSuppressedUntilLeave
+        ) {
+          return;
+        }
+        showDownloadCapsule(btn, getBundle, btn._xenhSvgWidth || svgWidth);
+      }, 95);
+    };
+
+    btn.addEventListener('pointerenter', scheduleHoverShow);
+    btn.addEventListener('pointermove', scheduleHoverShow, { passive: true });
+
+    btn.addEventListener('pointerleave', (e) => {
+      btn._xenhCapsuleSuppressedUntilLeave = false;
+      if (e && e.pointerType === 'touch') return;
+      if (dlCapsuleShowTimer && dlCapsulePendingAnchor === btn) {
+        clearTimeout(dlCapsuleShowTimer);
+        dlCapsuleShowTimer = 0;
+        dlCapsulePendingAnchor = null;
+      }
+      const rel = e && e.relatedTarget;
+      const cap = document.getElementById('xenh-dl-capsule');
+      if (cap && isElementNode(rel) && cap.contains(rel)) return;
+      if (dlCapsuleAnchor === btn) {
+        if (e && isPointInDownloadCapsuleSafeZone(e.clientX, e.clientY)) return;
+        hideDownloadCapsule(false, { keepPending: true });
+      }
+    });
+
+    // 2. Desktop right-click -> open Stitch Workbench directly when ≥2 photos
+    btn.addEventListener('contextmenu', (e) => {
+      if (btn.classList.contains('xenh-busy')) return;
+      if (btn._xenhLastLongPressAt && Date.now() - btn._xenhLastLongPressAt < 850) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      const bundle = getBundle();
+      const photos = getStitchablePhotosFromBundle(bundle);
+      if (photos.length < 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      btn._xenhCapsuleSuppressedUntilLeave = true;
+      hideHoverTooltip();
+      hideDownloadCapsule(true);
+      if (typeof openStitchWorkbench === 'function') {
+        openStitchWorkbench({ bundle, triggerBtn: btn, svgWidth: btn._xenhSvgWidth || svgWidth });
+      }
+    });
+
+    // 3. Mobile touch long-press -> open Stitch Workbench directly when ≥2 photos
+    let pressTimer = 0;
+    let suppressResetTimer = 0;
+    let activePointerId = null;
+    let startX = 0;
+    let startY = 0;
+    const armSuppressReset = (delayMs) => {
+      if (suppressResetTimer) clearTimeout(suppressResetTimer);
+      suppressResetTimer = setTimeout(() => {
+        suppressResetTimer = 0;
+        btn._xenhSuppressNextClick = false;
+      }, delayMs);
+    };
+    const cancelLongPress = (e) => {
+      if (e && activePointerId !== null && e.pointerId !== undefined && e.pointerId !== activePointerId) {
+        return;
+      }
+      if (pressTimer) {
+        clearTimeout(pressTimer);
+        pressTimer = 0;
+      }
+      if (btn._xenhSuppressNextClick) {
+        armSuppressReset(350);
+      }
+      activePointerId = null;
+    };
+    btn.addEventListener('pointerdown', (e) => {
+      if (!e || e.pointerType !== 'touch') return;
+      if (btn.classList.contains('xenh-busy')) return;
+      if (activePointerId !== null) return;
+      cancelLongPress();
+      activePointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      pressTimer = setTimeout(() => {
+        pressTimer = 0;
+        if (!btn.isConnected || btn.classList.contains('xenh-busy')) return;
+        const bundle = getBundle();
+        if (getStitchablePhotosFromBundle(bundle).length < 2) return;
+        btn._xenhLastLongPressAt = Date.now();
+        btn._xenhSuppressNextClick = true;
+        // Fallback safety reset in case pointerup/pointercancel is never delivered
+        armSuppressReset(3000);
+        try {
+          if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate(10);
+        } catch (_) {}
+        hideHoverTooltip();
+        hideDownloadCapsule(true);
+        if (typeof openStitchWorkbench === 'function') {
+          openStitchWorkbench({ bundle, triggerBtn: btn, svgWidth: btn._xenhSvgWidth || svgWidth });
+        }
+      }, 420);
+    });
+    btn.addEventListener('pointermove', (e) => {
+      if (!pressTimer || !e) return;
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      if (Math.abs(e.clientX - startX) > 10 || Math.abs(e.clientY - startY) > 10) {
+        cancelLongPress(e);
+      }
+    });
+    btn.addEventListener('pointerup', cancelLongPress);
+    btn.addEventListener('pointercancel', cancelLongPress);
+  }
+
+  // ---- Multi-Photo Stitch Workbench Modal (Apple HIG × Microsoft Fluent × X Native) ----
+  const STITCH_MAX_CANVAS_SIDE = 16384;
+  const STITCH_MAX_CANVAS_PIXELS = IS_FIREFOX ? 100_000_000 : 140_000_000;
+  const STITCH_ORIG_IDLE_EVICT_MS = 3 * 60_000;
+  let activeStitchSession = null;
+  let stitchCacheIdleTimer = 0;
+
+  function cancelStitchCacheIdleEvict() {
+    if (stitchCacheIdleTimer) {
+      clearTimeout(stitchCacheIdleTimer);
+      stitchCacheIdleTimer = 0;
+    }
+  }
+
+  function scheduleStitchCacheIdleEvict() {
+    cancelStitchCacheIdleEvict();
+    if (activeStitchSession || stitchOrigPhotoCache.size === 0) return;
+    stitchCacheIdleTimer = setTimeout(() => {
+      stitchCacheIdleTimer = 0;
+      if (activeStitchSession || stitchOrigPhotoCache.size === 0) return;
+      for (const entry of stitchOrigPhotoCache.values()) {
+        if (entry && entry.blobUrl) {
+          try {
+            URL.revokeObjectURL(entry.blobUrl);
+          } catch (_) {}
+        }
+      }
+      stitchOrigPhotoCache.clear();
+    }, STITCH_ORIG_IDLE_EVICT_MS);
+  }
+
+  function closeStitchWorkbench(immediate = false) {
+    const isImmediate = immediate === true;
+    if (activeStitchSession) {
+      activeStitchSession.aborted = true;
+      if (typeof activeStitchSession.cleanup === 'function') {
+        try {
+          activeStitchSession.cleanup(isImmediate);
+        } catch (_) {}
+      }
+      activeStitchSession = null;
+    }
+    const existing = document.getElementById('xenh-stitch-backdrop');
+    if (existing) dismissOverlayWithMotion(existing, { immediate: isImmediate, durationMs: 140 });
+    if (!isImmediate) scheduleStitchCacheIdleEvict();
+  }
+
+  function createStitchLayoutIcon(layoutKey, count) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '13');
+    svg.setAttribute('height', '13');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.4');
+    svg.setAttribute('aria-hidden', 'true');
+    const addEl = (tag, attrs) => {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+      svg.appendChild(el);
+    };
+    if (layoutKey === 'h') {
+      addEl('rect', { x: 1.5, y: 2.5, width: 13, height: 11, rx: 1.8 });
+      const cols = Math.max(2, Math.min(4, count || 4));
+      for (let i = 1; i < cols; i++) {
+        const x = (1.5 + (13 * i) / cols).toFixed(2);
+        addEl('line', { x1: x, y1: 2.5, x2: x, y2: 13.5 });
+      }
+    } else if (layoutKey === 'v') {
+      addEl('rect', { x: 2.5, y: 1.5, width: 11, height: 13, rx: 1.8 });
+      const rows = Math.max(2, Math.min(4, count || 4));
+      for (let i = 1; i < rows; i++) {
+        const y = (1.5 + (13 * i) / rows).toFixed(2);
+        addEl('line', { x1: 2.5, y1: y, x2: 13.5, y2: y });
+      }
+    } else if (layoutKey === '2x2') {
+      addEl('rect', { x: 1.5, y: 1.5, width: 13, height: 13, rx: 1.8 });
+      addEl('line', { x1: 8, y1: 1.5, x2: 8, y2: 14.5 });
+      addEl('line', { x1: 1.5, y1: 8, x2: 14.5, y2: 8 });
+    } else if (layoutKey === '1p2') {
+      addEl('rect', { x: 1.5, y: 2, width: 13, height: 12, rx: 1.8 });
+      addEl('line', { x1: 8, y1: 2, x2: 8, y2: 14 });
+      addEl('line', { x1: 8, y1: 8, x2: 14.5, y2: 8 });
+    }
+    return svg;
+  }
+
+  function createStitchFitIcon() {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '13');
+    svg.setAttribute('height', '13');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.4');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    const addEl = (tag, attrs) => {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+      svg.appendChild(el);
+    };
+    addEl('path', { d: 'M2 5.2V3a1 1 0 0 1 1-1h2.2' });
+    addEl('path', { d: 'M10.8 2H13a1 1 0 0 1 1 1v2.2' });
+    addEl('path', { d: 'M14 10.8V13a1 1 0 0 1-1 1h-2.2' });
+    addEl('path', { d: 'M5.2 14H3a1 1 0 0 1-1-1v-2.2' });
+    addEl('rect', { x: 5, y: 5.5, width: 6, height: 5, rx: 0.9 });
+    return svg;
+  }
+
+  function getAvailableStitchLayouts(count) {
+    if (count === 4) {
+      return [
+        { key: 'h', label: t('stitch_layout_h', { n: 4 }) },
+        { key: '2x2', label: t('stitch_layout_2x2') },
+        { key: 'v', label: t('stitch_layout_v', { n: 4 }) },
+      ];
+    }
+    if (count === 3) {
+      return [
+        { key: 'h', label: t('stitch_layout_h', { n: 3 }) },
+        { key: '1p2', label: t('stitch_layout_1p2') },
+        { key: 'v', label: t('stitch_layout_v', { n: 3 }) },
+      ];
+    }
+    return [
+      { key: 'h', label: t('stitch_layout_h', { n: count }) },
+      { key: 'v', label: t('stitch_layout_v', { n: count }) },
+    ];
+  }
+
+  function chooseSmartStitchLayout(photos) {
+    const n = photos.length;
+    if (n < 2) return 'h';
+    let arSum = 0;
+    for (let i = 0; i < n; i++) {
+      const w = Math.max(1, Number(photos[i].w) || 1);
+      const h = Math.max(1, Number(photos[i].h) || 1);
+      arSum += w / h;
+    }
+    const avgAr = arSum / n;
+    if (n === 4) {
+      if (avgAr < 0.72) return 'h';
+      if (avgAr > 1.85) return 'v';
+      return '2x2';
+    }
+    if (n === 3) {
+      if (avgAr < 0.78) return 'h';
+      if (avgAr > 1.75) return 'v';
+      const ar0 = (photos[0].w || 1) / (photos[0].h || 1);
+      const ar1 = (photos[1].w || 1) / (photos[1].h || 1);
+      const ar2 = (photos[2].w || 1) / (photos[2].h || 1);
+      if (ar0 < 0.88 && (ar1 > 1.05 || ar2 > 1.05)) return '1p2';
+      const hPlan = computeStitchPlan(photos, 'h', 0);
+      const vPlan = computeStitchPlan(photos, 'v', 0);
+      const score = (p) => Math.abs(Math.log(Math.max(0.05, p.totalW / Math.max(1, p.totalH)) / 1.2));
+      return score(hPlan) <= score(vPlan) ? 'h' : 'v';
+    }
+    return avgAr < 1.05 ? 'h' : 'v';
+  }
+
+  function computeStitchPlan(photos, layout, gapPx) {
+    const n = photos.length;
+    const gap = Math.max(0, Number(gapPx) || 0);
+    if (n === 0) return { totalW: 1, totalH: 1, rects: [] };
+    const dims = photos.map((p) => ({
+      w: Math.max(1, Math.round(Number(p.w) || 1000)),
+      h: Math.max(1, Math.round(Number(p.h) || 1000)),
+    }));
+
+    if (layout === '2x2' && n === 4) {
+      const r0H = Math.max(dims[0].h, dims[1].h);
+      const r0w0 = Math.max(1, Math.round((dims[0].w * r0H) / dims[0].h));
+      const r0w1 = Math.max(1, Math.round((dims[1].w * r0H) / dims[1].h));
+      const r0Sum = r0w0 + r0w1;
+
+      const r1H = Math.max(dims[2].h, dims[3].h);
+      const r1w0 = Math.max(1, Math.round((dims[2].w * r1H) / dims[2].h));
+      const r1w1 = Math.max(1, Math.round((dims[3].w * r1H) / dims[3].h));
+      const r1Sum = r1w0 + r1w1;
+
+      const contentW = Math.max(r0Sum, r1Sum);
+      const s0 = contentW / Math.max(1, r0Sum);
+      const s1 = contentW / Math.max(1, r1Sum);
+      const f0w0 = s0 === 1 ? r0w0 : Math.max(1, Math.round(r0w0 * s0));
+      const f0w1 = Math.max(1, contentW - f0w0);
+      const f0H = s0 === 1 ? r0H : Math.max(1, Math.round(r0H * s0));
+
+      const f1w0 = s1 === 1 ? r1w0 : Math.max(1, Math.round(r1w0 * s1));
+      const f1w1 = Math.max(1, contentW - f1w0);
+      const f1H = s1 === 1 ? r1H : Math.max(1, Math.round(r1H * s1));
+
+      return {
+        totalW: contentW + gap,
+        totalH: f0H + gap + f1H,
+        rects: [
+          { x: 0, y: 0, w: f0w0, h: f0H },
+          { x: f0w0 + gap, y: 0, w: f0w1, h: f0H },
+          { x: 0, y: f0H + gap, w: f1w0, h: f1H },
+          { x: f1w0 + gap, y: f0H + gap, w: f1w1, h: f1H },
+        ],
+      };
+    }
+
+    if (layout === '1p2' && n === 3) {
+      const rightW = Math.max(dims[1].w, dims[2].w);
+      const h1 = Math.max(1, Math.round((dims[1].h * rightW) / dims[1].w));
+      const h2 = Math.max(1, Math.round((dims[2].h * rightW) / dims[2].w));
+      const totalH = h1 + gap + h2;
+      const leftW = Math.max(1, Math.round((dims[0].w * totalH) / dims[0].h));
+      return {
+        totalW: leftW + gap + rightW,
+        totalH,
+        rects: [
+          { x: 0, y: 0, w: leftW, h: totalH },
+          { x: leftW + gap, y: 0, w: rightW, h: h1 },
+          { x: leftW + gap, y: h1 + gap, w: rightW, h: h2 },
+        ],
+      };
+    }
+
+    if (layout === 'v') {
+      const targetW = Math.max(...dims.map((d) => d.w));
+      const rects = [];
+      let y = 0;
+      for (let i = 0; i < n; i++) {
+        const h = dims[i].w === targetW ? dims[i].h : Math.max(1, Math.round((dims[i].h * targetW) / dims[i].w));
+        rects.push({ x: 0, y, w: targetW, h });
+        y += h + (i + 1 < n ? gap : 0);
+      }
+      return { totalW: targetW, totalH: Math.max(1, y), rects };
+    }
+
+    // Default: 'h' (1×N horizontal strip)
+    const targetH = Math.max(...dims.map((d) => d.h));
+    const rects = [];
+    let x = 0;
+    for (let i = 0; i < n; i++) {
+      const w = dims[i].h === targetH ? dims[i].w : Math.max(1, Math.round((dims[i].w * targetH) / dims[i].h));
+      rects.push({ x, y: 0, w, h: targetH });
+      x += w + (i + 1 < n ? gap : 0);
+    }
+    return { totalW: Math.max(1, x), totalH: targetH, rects };
+  }
+
+  async function fetchStitchPhotoBlob(url) {
+    // 1. Try native browser fetch first: reuses page HTTP/3 connection pool & disk cache with zero
+    //    userscript-extension IPC Blob serialization overhead (dramatically faster & instant on cache hit).
+    if (typeof fetch === 'function') {
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 25_000) : 0;
+      try {
+        const res = await fetch(url, {
+          mode: 'cors',
+          credentials: 'omit',
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        if (res.ok) {
+          const blob = await res.blob();
+          blob._xenhLocalRealm = true;
+          return blob;
+        }
+      } catch (_) {
+        // CORS or proxy error -> fall through seamlessly to GM_xmlhttpRequest
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    // 2. GM_xmlhttpRequest CORS-free fallback
+    if (
+      typeof GM_xmlhttpRequest === 'function' ||
+      (typeof GM !== 'undefined' && GM && typeof GM.xmlHttpRequest === 'function')
+    ) {
+      return await gmFetchBlob(url, 45_000);
+    }
+    throw new Error('Failed to fetch photo blob');
+  }
+
+  const STITCH_ORIG_CACHE_MAX = 16;
+  const stitchOrigPhotoCache = new Map(); // url -> { blobUrl, img, w, h }
+  const stitchOrigInflightMap = new Map(); // url -> Promise<{ blobUrl, img, w, h }>
+
+  function getCachedStitchOrigPhoto(url) {
+    if (!url || !stitchOrigPhotoCache.has(url)) return null;
+    const entry = stitchOrigPhotoCache.get(url);
+    stitchOrigPhotoCache.delete(url);
+    stitchOrigPhotoCache.set(url, entry);
+    return entry;
+  }
+
+  function putCachedStitchOrigPhoto(url, entry) {
+    if (!url || !entry) return;
+    if (stitchOrigPhotoCache.has(url)) {
+      const prevEntry = stitchOrigPhotoCache.get(url);
+      stitchOrigPhotoCache.delete(url);
+      if (prevEntry && prevEntry.blobUrl && prevEntry.blobUrl !== entry.blobUrl) {
+        const inActive =
+          activeStitchSession &&
+          activeStitchSession.activeUrls &&
+          activeStitchSession.activeUrls.has(prevEntry.blobUrl);
+        if (!inActive) {
+          try {
+            URL.revokeObjectURL(prevEntry.blobUrl);
+          } catch (_) {}
+        }
+      }
+    }
+    stitchOrigPhotoCache.set(url, entry);
+    while (stitchOrigPhotoCache.size > STITCH_ORIG_CACHE_MAX) {
+      const oldestKey = stitchOrigPhotoCache.keys().next().value;
+      if (!oldestKey) break;
+      const oldEntry = stitchOrigPhotoCache.get(oldestKey);
+      stitchOrigPhotoCache.delete(oldestKey);
+      if (oldEntry && oldEntry.blobUrl) {
+        const inActive =
+          activeStitchSession &&
+          activeStitchSession.activeUrls &&
+          activeStitchSession.activeUrls.has(oldEntry.blobUrl);
+        if (!inActive) {
+          try {
+            URL.revokeObjectURL(oldEntry.blobUrl);
+          } catch (_) {}
+        }
+      }
+    }
+  }
+
+  function buildFastStitchPreviewUrl(origUrl) {
+    if (!origUrl || typeof origUrl !== 'string') return origUrl || '';
+    if (!origUrl.includes('pbs.twimg.com/media/')) return origUrl;
+    try {
+      const u = new URL(origUrl, location.origin);
+      if (u.hostname !== 'pbs.twimg.com' || !u.pathname.startsWith('/media/')) return origUrl;
+      const legacyMatch = u.pathname.match(/^(\/media\/[^.:/]+)\.([a-z0-9]+)(?::([a-z0-9_]+))?$/i);
+      if (legacyMatch) {
+        const ext = legacyMatch[2].toLowerCase() === 'jpeg' ? 'jpg' : legacyMatch[2].toLowerCase();
+        return `https://pbs.twimg.com${legacyMatch[1]}?format=${ext}&name=medium`;
+      }
+      u.searchParams.set('name', 'medium');
+      return u.toString();
+    } catch (_) {
+      return origUrl;
+    }
+  }
+
+  function findCachedDomPhotoPreview(origUrl, triggerBtn) {
+    const mediaKey = getTwitterMediaKey(origUrl);
+    if (!mediaKey) return null;
+    const scopes = [];
+    if (triggerBtn && triggerBtn.isConnected && typeof triggerBtn.closest === 'function') {
+      const local = triggerBtn.closest(
+        `${ARTICLE_SEL}, [role="dialog"], .xenh-plikes-card, #xenh-likes-img-lightbox`
+      );
+      if (local) scopes.push(local);
+    }
+    scopes.push(document);
+    for (const scope of scopes) {
+      let imgs;
+      try {
+        imgs = scope.querySelectorAll('img[src*="pbs.twimg.com/media/"]');
+      } catch (_) {
+        continue;
+      }
+      for (const img of imgs) {
+        const src = img.currentSrc || img.getAttribute('src') || '';
+        if (!src || getTwitterMediaKey(src) !== mediaKey) continue;
+        if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+          return { src, w: img.naturalWidth, h: img.naturalHeight };
+        }
+      }
+    }
+    return null;
+  }
+
+  async function loadStitchPhotoEntry(item, origIdx) {
+    const url = item && item.url ? item.url : '';
+    const cached = getCachedStitchOrigPhoto(url);
+    if (cached) {
+      return { origIdx, item, ...cached };
+    }
+    let pending = stitchOrigInflightMap.get(url);
+    if (!pending) {
+      pending = (async () => {
+        let blob = await fetchStitchPhotoBlob(url);
+        if (IS_FIREFOX && blob && !blob._xenhLocalRealm && typeof blob.arrayBuffer === 'function') {
+          try {
+            const buf = await blob.arrayBuffer();
+            blob = new Blob([buf], { type: blob.type || 'image/jpeg' });
+            blob._xenhLocalRealm = true;
+          } catch (_) {}
+        }
+        const blobUrl = URL.createObjectURL(blob);
+        try {
+          const img = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.decoding = 'async';
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('Image decode failed'));
+            el.src = blobUrl;
+          });
+          if (!(img.naturalWidth > 0 && img.naturalHeight > 0)) {
+            throw new Error('Decoded image has zero dimensions');
+          }
+          const rec = {
+            blobUrl,
+            img,
+            w: img.naturalWidth,
+            h: img.naturalHeight,
+          };
+          if (activeStitchSession && activeStitchSession.activeUrls) {
+            activeStitchSession.activeUrls.add(blobUrl);
+          }
+          putCachedStitchOrigPhoto(url, rec);
+          return rec;
+        } catch (err) {
+          try {
+            URL.revokeObjectURL(blobUrl);
+          } catch (_) {}
+          throw err;
+        }
+      })();
+      stitchOrigInflightMap.set(url, pending);
+      pending.finally(() => {
+        if (stitchOrigInflightMap.get(url) === pending) {
+          stitchOrigInflightMap.delete(url);
+        }
+      });
+    }
+    const rec = await pending;
+    return { origIdx, item, ...rec };
+  }
+
+  async function saveStitchedCanvasBlob(blob, builtName) {
+    if (builtName.hasSubdir && typeof GM_download === 'function') {
+      let localBlob = blob;
+      if (IS_FIREFOX && localBlob && !localBlob._xenhLocalRealm && typeof localBlob.arrayBuffer === 'function') {
+        try {
+          const buf = await localBlob.arrayBuffer();
+          localBlob = new Blob([buf], { type: localBlob.type || 'image/png' });
+        } catch (_) {}
+      }
+      const objUrl = URL.createObjectURL(localBlob);
+      try {
+        await gmDownloadDirect(objUrl, builtName.filename, 60_000);
+        setTimeout(() => {
+          try {
+            URL.revokeObjectURL(objUrl);
+          } catch (_) {}
+        }, 60_000);
+        return;
+      } catch (err) {
+        try {
+          URL.revokeObjectURL(objUrl);
+        } catch (_) {}
+        if (err && err.userCanceled) throw err;
+      }
+    }
+    await triggerBlobDownload(blob, builtName.flatFilename);
+  }
+
+  function openStitchWorkbench({ bundle, triggerBtn, svgWidth }) {
+    const rawPhotos = getStitchablePhotosFromBundle(bundle);
+    if (rawPhotos.length < 2) {
+      showToast(t('dl_none_found'));
+      return;
+    }
+
+    closeStitchWorkbench(true);
+    cancelStitchCacheIdleEvict();
+    ensureStitchWorkbenchStyles();
+    hideHoverTooltip();
+    hideDownloadCapsule(true);
+
+    const prevFocusedEl = document.activeElement;
+    const theme = getThemePalette();
+    const baseMeta = extractBundleNamingBase(bundle, rawPhotos[0]);
+    const session = {
+      aborted: false,
+      activeUrls: new Set(),
+      cleanup: null,
+    };
+    activeStitchSession = session;
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'xenh-stitch-backdrop';
+    backdrop.className = 'xenh-backdrop-stitch';
+    backdrop.setAttribute('data-xenh-own', '1');
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeStitchWorkbench();
+    });
+
+    const modal = document.createElement('div');
+    modal.id = 'xenh-stitch-modal';
+    modal.className = 'xenh-stitch-modal';
+    modal.tabIndex = -1;
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', t('stitch_title'));
+    modal.style.setProperty('--xenh-bg', theme.bg);
+    modal.style.setProperty('--xenh-surface', theme.surface);
+    modal.style.setProperty('--xenh-hover', theme.hover);
+    modal.style.setProperty('--xenh-border', theme.border);
+    modal.style.setProperty('--xenh-text', theme.text);
+    modal.style.setProperty('--xenh-muted', theme.muted);
+    modal.style.setProperty(
+      '--xenh-canvas',
+      theme.mode === 'light' ? '#f2f4f6' : theme.mode === 'dim' ? '#101923' : '#090a0c'
+    );
+    modal.style.setProperty(
+      '--xenh-board-shadow',
+      theme.mode === 'light' ? '0 6px 20px rgba(15, 20, 25, 0.14)' : '0 6px 20px rgba(0, 0, 0, 0.38)'
+    );
+    modal.style.setProperty(
+      '--xenh-seg-active',
+      theme.mode === 'light' ? '#ffffff' : theme.mode === 'dim' ? '#2c3846' : '#272b30'
+    );
+    modal.style.setProperty(
+      '--xenh-seg-shadow',
+      theme.mode === 'light' ? '0 1px 3px rgba(15, 20, 25, 0.14)' : '0 1px 3px rgba(0, 0, 0, 0.42)'
+    );
+    modal.style.setProperty(
+      '--xenh-chip-bg',
+      theme.mode === 'light'
+        ? 'rgba(15, 20, 25, 0.05)'
+        : theme.mode === 'dim'
+          ? 'rgba(247, 249, 249, 0.07)'
+          : 'rgba(231, 233, 234, 0.06)'
+    );
+    modal.style.setProperty(
+      '--xenh-zoom-bg',
+      theme.mode === 'light'
+        ? 'rgba(255, 255, 255, 0.92)'
+        : theme.mode === 'dim'
+          ? 'rgba(21, 32, 43, 0.88)'
+          : 'rgba(16, 18, 22, 0.84)'
+    );
+    modal.style.setProperty(
+      '--xenh-zoom-shadow',
+      theme.mode === 'light'
+        ? '0 4px 16px rgba(15, 20, 25, 0.14)'
+        : '0 4px 16px rgba(0, 0, 0, 0.42)'
+    );
+
+    // Header
+    const header = document.createElement('div');
+    header.className = 'xenh-stitch-header';
+
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'xenh-stitch-title-wrap';
+    const h3 = document.createElement('h3');
+    h3.className = 'xenh-stitch-title';
+    h3.textContent = t('stitch_title');
+    const metaSpan = document.createElement('span');
+    metaSpan.className = 'xenh-stitch-meta';
+    metaSpan.textContent = `@${baseMeta.handle}`;
+    titleWrap.appendChild(h3);
+    titleWrap.appendChild(metaSpan);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'xenh-panel-close';
+    closeBtn.setAttribute('aria-label', t('close'));
+    closeBtn.appendChild(createSvgIcon(ICONS.close, '18px'));
+    closeBtn.addEventListener('click', closeStitchWorkbench);
+
+    header.appendChild(titleWrap);
+    header.appendChild(closeBtn);
+
+    // Toolbar
+    const toolbar = document.createElement('div');
+    toolbar.className = 'xenh-stitch-toolbar';
+
+    const layoutSeg = document.createElement('div');
+    layoutSeg.className = 'xenh-seg';
+    layoutSeg.setAttribute('role', 'tablist');
+    const segThumb = document.createElement('span');
+    segThumb.className = 'xenh-seg-thumb';
+    segThumb.setAttribute('aria-hidden', 'true');
+    layoutSeg.appendChild(segThumb);
+
+    const tools = document.createElement('div');
+    tools.className = 'xenh-stitch-tools';
+
+    const reverseBtn = document.createElement('button');
+    reverseBtn.type = 'button';
+    reverseBtn.className = 'xenh-ghost-btn';
+    reverseBtn.textContent = t('stitch_reverse');
+
+    const transposeBtn = document.createElement('button');
+    transposeBtn.type = 'button';
+    transposeBtn.className = 'xenh-ghost-btn';
+    transposeBtn.textContent = t('stitch_transpose');
+    transposeBtn.style.display = 'none';
+
+    const restoreExclBtn = document.createElement('button');
+    restoreExclBtn.type = 'button';
+    restoreExclBtn.className = 'xenh-ghost-btn';
+    restoreExclBtn.style.display = 'none';
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'xenh-ghost-btn';
+    resetBtn.textContent = t('stitch_reset');
+
+    const toggleIdxBtn = document.createElement('button');
+    toggleIdxBtn.type = 'button';
+    toggleIdxBtn.className = 'xenh-ghost-btn is-active';
+    toggleIdxBtn.textContent = t('stitch_show_idx');
+
+    const hintEl = document.createElement('div');
+    hintEl.className = 'xenh-stitch-hint';
+    hintEl.style.visibility = 'hidden';
+
+    tools.appendChild(reverseBtn);
+    tools.appendChild(transposeBtn);
+    tools.appendChild(restoreExclBtn);
+    tools.appendChild(resetBtn);
+    tools.appendChild(toggleIdxBtn);
+
+    toolbar.appendChild(layoutSeg);
+    toolbar.appendChild(hintEl);
+    toolbar.appendChild(tools);
+
+    // Canvas Stage (Normal Single Canvas OR Adaptive Three-Zone Split Workspace with Full-Strip Overview)
+    const stage = document.createElement('div');
+    stage.className = 'xenh-stitch-stage';
+
+    const loadingBox = document.createElement('div');
+    loadingBox.className = 'xenh-stitch-loading';
+    const spinner = document.createElement('div');
+    spinner.className = 'xenh-plikes-spinner';
+    const loadText = document.createElement('div');
+    loadText.textContent = t('stitch_loading', { done: 0, total: rawPhotos.length });
+    loadingBox.appendChild(spinner);
+    loadingBox.appendChild(loadText);
+    stage.appendChild(loadingBox);
+
+    const workspace = document.createElement('div');
+    workspace.className = 'xenh-stitch-workspace';
+    workspace.style.display = 'none';
+
+    const mainArea = document.createElement('div');
+    mainArea.className = 'xenh-stitch-main';
+
+    // Zone 1: Full-Strip Overview Rail (Left in N×1 vertical split, Bottom in 1×N horizontal split)
+    const overviewRail = document.createElement('div');
+    overviewRail.className = 'xenh-overview-rail';
+    overviewRail.setAttribute('aria-label', t('stitch_overview_title'));
+
+    const activeLocale = getActiveLocale();
+    const overviewHead = document.createElement('div');
+    overviewHead.className =
+      'xenh-overview-head' +
+      (activeLocale === 'ko'
+        ? ' is-upright-compact'
+        : activeLocale === 'zh-CN' || activeLocale === 'zh-TW' || activeLocale === 'ja'
+          ? ' is-upright'
+          : '');
+    overviewHead.textContent = t('stitch_overview_title');
+
+    const overviewBody = document.createElement('div');
+    overviewBody.className = 'xenh-overview-body';
+
+    const overviewStrip = document.createElement('div');
+    overviewStrip.className = 'xenh-overview-strip';
+    overviewStrip.title = t('stitch_overview_tip');
+
+    const ovViewport = document.createElement('div');
+    ovViewport.className = 'xenh-ov-viewport';
+    overviewStrip.appendChild(ovViewport);
+    overviewBody.appendChild(overviewStrip);
+
+    overviewRail.appendChild(overviewHead);
+    overviewRail.appendChild(overviewBody);
+
+    // Zone 2: Scrollable Exact-Ratio Preview Pane + Floating Zoom Pill
+    const previewWrap = document.createElement('div');
+    previewWrap.className = 'xenh-preview-wrap';
+
+    const previewPane = document.createElement('div');
+    previewPane.className = 'xenh-preview-pane';
+
+    const previewInner = document.createElement('div');
+    previewInner.className = 'xenh-preview-scroll-inner';
+
+    const board = document.createElement('div');
+    board.className = 'xenh-stitch-board';
+
+    const boardClip = document.createElement('div');
+    boardClip.className = 'xenh-stitch-board-clip';
+    board.appendChild(boardClip);
+
+    previewInner.appendChild(board);
+    previewPane.appendChild(previewInner);
+
+    const zoomPill = document.createElement('div');
+    zoomPill.className = 'xenh-zoom-pill';
+    zoomPill.setAttribute('role', 'group');
+
+    const zoomOutBtn = document.createElement('button');
+    zoomOutBtn.type = 'button';
+    zoomOutBtn.className = 'xenh-zoom-btn';
+    zoomOutBtn.textContent = '−';
+    zoomOutBtn.setAttribute('aria-label', t('stitch_zoom_out'));
+    zoomOutBtn.title = t('stitch_zoom_out');
+
+    const zoomPctBtn = document.createElement('button');
+    zoomPctBtn.type = 'button';
+    zoomPctBtn.className = 'xenh-zoom-btn xenh-zoom-pct';
+    zoomPctBtn.textContent = '100%';
+    zoomPctBtn.setAttribute('aria-label', t('stitch_zoom_reset'));
+    zoomPctBtn.title = t('stitch_zoom_reset');
+
+    const zoomInBtn = document.createElement('button');
+    zoomInBtn.type = 'button';
+    zoomInBtn.className = 'xenh-zoom-btn';
+    zoomInBtn.textContent = '+';
+    zoomInBtn.setAttribute('aria-label', t('stitch_zoom_in'));
+    zoomInBtn.title = t('stitch_zoom_in');
+
+    const zoomSep = document.createElement('span');
+    zoomSep.className = 'xenh-zoom-sep';
+    zoomSep.setAttribute('aria-hidden', 'true');
+
+    const zoomFitBtn = document.createElement('button');
+    zoomFitBtn.type = 'button';
+    zoomFitBtn.className = 'xenh-zoom-btn xenh-zoom-fit';
+    zoomFitBtn.setAttribute('aria-pressed', 'false');
+    zoomFitBtn.setAttribute('aria-label', t('stitch_zoom_fit_tip'));
+    zoomFitBtn.title = t('stitch_zoom_fit_tip');
+    zoomFitBtn.appendChild(createStitchFitIcon());
+    const zoomFitLabel = document.createElement('span');
+    zoomFitLabel.textContent = t('stitch_zoom_fit');
+    zoomFitBtn.appendChild(zoomFitLabel);
+
+    zoomPill.appendChild(zoomOutBtn);
+    zoomPill.appendChild(zoomPctBtn);
+    zoomPill.appendChild(zoomInBtn);
+    zoomPill.appendChild(zoomSep);
+    zoomPill.appendChild(zoomFitBtn);
+
+    previewWrap.appendChild(previewPane);
+    previewWrap.appendChild(zoomPill);
+
+    // Zone 3: Dedicated Sort Dock
+    const sortDock = document.createElement('aside');
+    sortDock.className = 'xenh-sort-dock';
+    sortDock.setAttribute('aria-label', t('stitch_dock_title'));
+
+    const dockHead = document.createElement('div');
+    dockHead.className = 'xenh-dock-head';
+    const dockHeadTitle = document.createElement('span');
+    dockHeadTitle.textContent = t('stitch_dock_title');
+    const dockHeadSub = document.createElement('span');
+    dockHeadSub.textContent = t('stitch_dock_sub');
+    dockHead.appendChild(dockHeadTitle);
+    dockHead.appendChild(dockHeadSub);
+
+    const dockList = document.createElement('div');
+    dockList.className = 'xenh-dock-list';
+
+    sortDock.appendChild(dockHead);
+    sortDock.appendChild(dockList);
+
+    mainArea.appendChild(overviewRail);
+    mainArea.appendChild(previewWrap);
+    workspace.appendChild(mainArea);
+    workspace.appendChild(sortDock);
+
+    stage.appendChild(workspace);
+
+    // Footer (lossless PNG by default, no format selector clutter)
+    const footer = document.createElement('div');
+    footer.className = 'xenh-stitch-footer';
+
+    const footLeft = document.createElement('div');
+    footLeft.className = 'xenh-stitch-foot-left';
+
+    const fallbackSingleBtn = document.createElement('button');
+    fallbackSingleBtn.type = 'button';
+    fallbackSingleBtn.className = 'xenh-action-btn';
+    fallbackSingleBtn.textContent = t('stitch_fallback_single');
+
+    const gapSelect = document.createElement('select');
+    gapSelect.className = 'xenh-select-pill';
+    gapSelect.setAttribute('aria-label', 'Gap');
+    for (const gDef of [
+      { value: '0', key: 'stitch_gap_none' },
+      { value: '4', key: 'stitch_gap_4' },
+    ]) {
+      const o = document.createElement('option');
+      o.value = gDef.value;
+      o.textContent = t(gDef.key);
+      gapSelect.appendChild(o);
+    }
+    gapSelect.value = String(Number(state.config.stitchGapPx) === 4 ? 4 : 0);
+
+    footLeft.appendChild(fallbackSingleBtn);
+    footLeft.appendChild(gapSelect);
+
+    const footRight = document.createElement('div');
+    footRight.className = 'xenh-stitch-foot-right';
+
+    const fnameEl = document.createElement('span');
+    fnameEl.className = 'xenh-stitch-fname';
+
+    const dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
+    dlBtn.className = 'xenh-stitch-dl-btn';
+    dlBtn.textContent = t('stitch_download_btn');
+    dlBtn.disabled = true;
+
+    footRight.appendChild(fnameEl);
+    footRight.appendChild(dlBtn);
+
+    footer.appendChild(footLeft);
+    footer.appendChild(footRight);
+
+    modal.appendChild(header);
+    modal.appendChild(toolbar);
+    modal.appendChild(stage);
+    modal.appendChild(footer);
+    backdrop.appendChild(modal);
+    document.body.appendChild(backdrop);
+
+    // Workbench mutable state
+    let loadedPhotos = []; // Array of { origIdx, item, previewUrl, origBlobUrl, origImg, origReady, origPromise, w, h, hasExactDims }
+    let activeOrder = []; // Indices into loadedPhotos
+    let excludedList = []; // Indices into loadedPhotos
+    let activeLayout = 'h';
+    let userPickedLayout = false;
+    let lastRenderedLayout = '';
+    let boardFlipGen = 0;
+    let currentSplitMode = 'none'; // 'none' | 'v' | 'h'
+    let zoomFactor = 1; // Relative to smart baseline (0.25 .. 4.0)
+    let isFitScreen = false; // Full-image fit-to-screen preview mode
+    let lastPctZoom = 1; // Saved percentage zoom to toggle back to when exiting fit-to-screen
+    let lastBaseScale = 1;
+    let lastPaneFitScale = 1;
+    const ZOOM_STEPS = [0.25, 0.35, 0.5, 0.65, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, 4];
+    const ZOOM_MIN = ZOOM_STEPS[0];
+    const ZOOM_MAX = ZOOM_STEPS[ZOOM_STEPS.length - 1];
+    let selectedSlot = -1;
+    let dragFromSlot = -1;
+    let dragOverSlot = -1;
+    let showIndices = true;
+    let exporting = false;
+
+    // Persistent element caches keyed by photo.origIdx for smooth interruptible FLIP animations
+    const tileEls = new Map();
+    const ovTileEls = new Map();
+    const dockEls = new Map();
+    let lastLayoutSig = '';
+    const segBtnMap = new Map();
+
+    const getBuiltStitchFilename = () =>
+      buildMediaFilename(state.config.mediaFilenameTemplate, baseMeta, {
+        archiveFolder: state.config.mediaArchiveFolder || '',
+        ext: 'png',
+        type: 'stitch',
+        indexStr: 'stitch',
+        forceSuffixIfNoIndex: 'stitch',
+      });
+
+    const syncFooterFilename = () => {
+      const built = getBuiltStitchFilename();
+      fnameEl.textContent = built.filename;
+      fnameEl.title = built.filename;
+    };
+
+    const getActivePhotos = () => activeOrder.map((idx) => loadedPhotos[idx]).filter(Boolean);
+
+    const syncHighlightStates = () => {
+      const activePhotos = getActivePhotos();
+      const srcSlot = dragFromSlot;
+      const tgtSlot = dragFromSlot !== -1 && dragOverSlot !== -1 && dragOverSlot !== dragFromSlot ? dragOverSlot : -1;
+
+      for (let slotIdx = 0; slotIdx < activePhotos.length; slotIdx++) {
+        const photo = activePhotos[slotIdx];
+        const isSrc = slotIdx === srcSlot;
+        const isTgt = slotIdx === tgtSlot;
+        const tile = tileEls.get(photo.origIdx);
+        if (tile) {
+          tile.classList.toggle('is-drag-source', isSrc);
+          tile.classList.toggle('is-drop-target', isTgt);
+          const pill = tile._xenhDropPill;
+          if (pill) {
+            const tileW = parseFloat(tile.style.width) || 160;
+            pill.textContent =
+              tileW < 125
+                ? t('stitch_drop_zone_compact', { i: slotIdx + 1 })
+                : t('stitch_drop_zone', { i: slotIdx + 1 });
+          }
+        }
+        const ov = ovTileEls.get(photo.origIdx);
+        if (ov) {
+          ov.classList.toggle('is-drag-source', isSrc);
+          ov.classList.toggle('is-drop-target', isTgt);
+        }
+        const card = dockEls.get(photo.origIdx);
+        if (card) {
+          card.classList.toggle('is-drag-source', isSrc);
+          card.classList.toggle('is-drop-target', isTgt);
+          if (card._xenhDropPill) {
+            card._xenhDropPill.textContent = t('stitch_drop_zone', { i: slotIdx + 1 });
+          }
+        }
+      }
+
+      if (srcSlot !== -1 && tgtSlot !== -1) {
+        hintEl.textContent = t('stitch_hint_drop', { src: srcSlot + 1, dst: tgtSlot + 1 });
+        hintEl.classList.add('is-targeting');
+      } else if (selectedSlot >= 0) {
+        hintEl.textContent = t('stitch_hint_selected', { i: selectedSlot + 1 });
+        hintEl.classList.add('is-targeting');
+      } else {
+        hintEl.textContent = t('stitch_hint_idle');
+        hintEl.classList.remove('is-targeting');
+      }
+      hintEl.title = hintEl.textContent;
+    };
+
+    const syncOverviewViewport = () => {
+      if (currentSplitMode === 'none') return;
+      if (currentSplitMode === 'v') {
+        const stripH = overviewStrip.clientHeight;
+        const totalScrollH = previewPane.scrollHeight;
+        const viewH = previewPane.clientHeight;
+        if (stripH <= 0 || totalScrollH <= 0) return;
+        const ratioH = Math.min(1, viewH / totalScrollH);
+        const vpH = Math.max(22, Math.round(stripH * ratioH));
+        const maxScroll = Math.max(1, totalScrollH - viewH);
+        const frac = Math.min(1, Math.max(0, previewPane.scrollTop / maxScroll));
+        const maxTop = Math.max(0, stripH - vpH);
+        ovViewport.style.left = '-1px';
+        ovViewport.style.right = '-1px';
+        ovViewport.style.width = '';
+        ovViewport.style.bottom = '';
+        ovViewport.style.height = `${vpH}px`;
+        ovViewport.style.top = `${Math.round(frac * maxTop)}px`;
+      } else if (currentSplitMode === 'h') {
+        const stripW = overviewStrip.clientWidth;
+        const totalScrollW = previewPane.scrollWidth;
+        const viewW = previewPane.clientWidth;
+        if (stripW <= 0 || totalScrollW <= 0) return;
+        const ratioW = Math.min(1, viewW / totalScrollW);
+        const vpW = Math.max(26, Math.round(stripW * ratioW));
+        const maxScroll = Math.max(1, totalScrollW - viewW);
+        const frac = Math.min(1, Math.max(0, previewPane.scrollLeft / maxScroll));
+        const maxLeft = Math.max(0, stripW - vpW);
+        ovViewport.style.top = '-1px';
+        ovViewport.style.bottom = '-1px';
+        ovViewport.style.height = '';
+        ovViewport.style.right = '';
+        ovViewport.style.width = `${vpW}px`;
+        ovViewport.style.left = `${Math.round(frac * maxLeft)}px`;
+      }
+    };
+
+    previewPane.addEventListener('scroll', syncOverviewViewport, { passive: true });
+
+    // Click / pointer-drag on Full-Strip Overview jumps Detail Preview directly
+    let ovScrubbing = false;
+    const jumpFromOverview = (clientX, clientY) => {
+      const rect = overviewStrip.getBoundingClientRect();
+      if (currentSplitMode === 'v' && rect.height > 0) {
+        const frac = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+        const maxScroll = Math.max(0, previewPane.scrollHeight - previewPane.clientHeight);
+        previewPane.scrollTop = Math.max(
+          0,
+          Math.min(maxScroll, frac * previewPane.scrollHeight - previewPane.clientHeight / 2)
+        );
+        syncOverviewViewport();
+      } else if (currentSplitMode === 'h' && rect.width > 0) {
+        const frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+        const maxScroll = Math.max(0, previewPane.scrollWidth - previewPane.clientWidth);
+        previewPane.scrollLeft = Math.max(
+          0,
+          Math.min(maxScroll, frac * previewPane.scrollWidth - previewPane.clientWidth / 2)
+        );
+        syncOverviewViewport();
+      }
+    };
+    overviewStrip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      ovScrubbing = true;
+      try {
+        overviewStrip.setPointerCapture(e.pointerId);
+      } catch (_) {}
+      jumpFromOverview(e.clientX, e.clientY);
+    });
+    overviewStrip.addEventListener('pointermove', (e) => {
+      if (ovScrubbing) jumpFromOverview(e.clientX, e.clientY);
+    });
+    const endOvScrub = () => {
+      ovScrubbing = false;
+    };
+    overviewStrip.addEventListener('pointerup', endOvScrub);
+    overviewStrip.addEventListener('pointercancel', endOvScrub);
+
+    workspace.addEventListener('dragleave', (e) => {
+      const rel = e.relatedTarget;
+      if (!rel || !workspace.contains(rel)) {
+        if (dragOverSlot !== -1) {
+          dragOverSlot = -1;
+          syncHighlightStates();
+        }
+      }
+    });
+
+    const captureFlipRects = (elMap) => {
+      const map = new Map();
+      const connected = [];
+      // Pass 1: read all bounding rects before any class/animation writes (avoid layout thrashing)
+      for (const [id, el] of elMap) {
+        if (!el || !el.isConnected) continue;
+        const rect = el.getBoundingClientRect();
+        connected.push(el);
+        if (rect.width > 0 && rect.height > 0) map.set(id, rect);
+      }
+      // Pass 2: cancel in-flight animations & strip class
+      for (const el of connected) {
+        if (el._xenhFlipAnim) {
+          try {
+            el._xenhFlipAnim.cancel();
+          } catch (_) {}
+          el._xenhFlipAnim = null;
+        }
+        el.classList.remove('is-animating');
+      }
+      return map;
+    };
+
+    const playFlipAnimations = (elMap, oldRects, { maxDx = 0, maxDy = 0, duration = 280 } = {}) => {
+      const started = [];
+      if (prefersReducedMotion() || oldRects.size === 0) return started;
+      const pending = [];
+      // Pass 1: measure all destination rects first
+      for (const [id, prev] of oldRects.entries()) {
+        const el = elMap.get(id);
+        if (!el || !el.isConnected || typeof el.animate !== 'function') continue;
+        const next = el.getBoundingClientRect();
+        let dx = prev.left - next.left;
+        let dy = prev.top - next.top;
+        if (maxDx > 0) dx = Math.max(-maxDx, Math.min(maxDx, dx));
+        if (maxDy > 0) dy = Math.max(-maxDy, Math.min(maxDy, dy));
+        const sx = prev.width / Math.max(1, next.width);
+        const sy = prev.height / Math.max(1, next.height);
+        if (
+          Math.abs(dx) < 0.5 &&
+          Math.abs(dy) < 0.5 &&
+          Math.abs(sx - 1) < 0.01 &&
+          Math.abs(sy - 1) < 0.01
+        ) {
+          continue;
+        }
+        pending.push({ el, dx, dy, sx, sy });
+      }
+      // Pass 2: apply styles & start WAAPI animations
+      for (const { el, dx, dy, sx, sy } of pending) {
+        el.style.transformOrigin = 'top left';
+        el.classList.add('is-animating');
+        const anim = el.animate(
+          [
+            { transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})` },
+            { transform: 'translate3d(0, 0, 0) scale(1, 1)' },
+          ],
+          {
+            duration,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          }
+        );
+        el._xenhFlipAnim = anim;
+        started.push(anim);
+        const done = () => {
+          if (el._xenhFlipAnim === anim) {
+            el._xenhFlipAnim = null;
+            el.classList.remove('is-animating');
+            el.style.transformOrigin = '';
+          }
+        };
+        anim.onfinish = done;
+        anim.oncancel = done;
+      }
+      return started;
+    };
+
+    const syncSegThumb = (animate = true) => {
+      const activeBtn = segBtnMap.get(activeLayout);
+      if (!activeBtn || !activeBtn.isConnected) {
+        segThumb.style.opacity = '0';
+        return;
+      }
+      const toX = activeBtn.offsetLeft;
+      const toW = activeBtn.offsetWidth;
+      if (toW <= 0) return;
+
+      const prevRect = segThumb._xenhRect;
+      if (!animate || !prevRect || prefersReducedMotion() || typeof segThumb.animate !== 'function') {
+        if (segThumb._xenhSlideAnim) {
+          try {
+            segThumb._xenhSlideAnim.cancel();
+          } catch (_) {}
+          segThumb._xenhSlideAnim = null;
+        }
+        segThumb.style.width = `${toW}px`;
+        segThumb.style.transform = `translate3d(${toX}px, 0, 0)`;
+        segThumb.style.opacity = '1';
+        segThumb._xenhRect = { x: toX, w: toW };
+        return;
+      }
+
+      let fromX = prevRect.x;
+      let fromW = prevRect.w;
+      if (segThumb._xenhSlideAnim) {
+        try {
+          const cs = getComputedStyle(segThumb).transform;
+          if (cs && cs !== 'none') {
+            const m2 = cs.match(/^matrix\(([^)]+)\)$/);
+            const m3 = !m2 ? cs.match(/^matrix3d\(([^)]+)\)$/) : null;
+            if (m2) {
+              const p = m2[1].split(',').map(Number);
+              if (p.length === 6 && p.every(Number.isFinite)) {
+                fromX = p[4];
+                fromW = Math.max(1, fromW * p[0]);
+              }
+            } else if (m3) {
+              const p = m3[1].split(',').map(Number);
+              if (p.length === 16 && p.every(Number.isFinite)) {
+                fromX = p[12];
+                fromW = Math.max(1, fromW * p[0]);
+              }
+            }
+          }
+        } catch (_) {}
+        try {
+          segThumb._xenhSlideAnim.cancel();
+        } catch (_) {}
+        segThumb._xenhSlideAnim = null;
+      }
+
+      const dx = Math.abs(toX - fromX);
+      const dw = Math.abs(toW - fromW);
+      segThumb.style.width = `${toW}px`;
+      segThumb.style.transform = `translate3d(${toX}px, 0, 0)`;
+      segThumb.style.opacity = '1';
+      segThumb._xenhRect = { x: toX, w: toW };
+
+      if (dx < 0.5 && dw < 0.5) return;
+
+      const sx = fromW / Math.max(1, toW);
+      const dur = Math.round(Math.min(280, Math.max(190, 175 + dx * 0.42)));
+      segThumb.style.transformOrigin = 'left center';
+      const anim = segThumb.animate(
+        [
+          { transform: `translate3d(${fromX}px, 0, 0) scaleX(${sx})` },
+          { transform: `translate3d(${toX}px, 0, 0) scaleX(1)` },
+        ],
+        {
+          duration: dur,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        }
+      );
+      segThumb._xenhSlideAnim = anim;
+      const done = () => {
+        if (segThumb._xenhSlideAnim === anim) {
+          segThumb._xenhSlideAnim = null;
+          segThumb.style.transformOrigin = '';
+        }
+      };
+      anim.onfinish = done;
+      anim.oncancel = done;
+    };
+
+    const ensureValidLayout = (preferSmart = false) => {
+      const activePhotos = getActivePhotos();
+      const avail = getAvailableStitchLayouts(activePhotos.length);
+      if (preferSmart || !avail.some((a) => a.key === activeLayout)) {
+        activeLayout = chooseSmartStitchLayout(activePhotos);
+      }
+      const sig = `${activePhotos.length}|${avail.map((a) => a.key).join(',')}`;
+      const rebuilt = sig !== lastLayoutSig;
+      if (rebuilt) {
+        lastLayoutSig = sig;
+        segBtnMap.clear();
+        layoutSeg.replaceChildren(segThumb);
+        for (const opt of avail) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'xenh-seg-btn' + (opt.key === activeLayout ? ' is-active' : '');
+          b.setAttribute('role', 'tab');
+          b.setAttribute('aria-selected', String(opt.key === activeLayout));
+          b.appendChild(createStitchLayoutIcon(opt.key, activePhotos.length));
+          const sp = document.createElement('span');
+          sp.textContent = opt.label;
+          b.appendChild(sp);
+          b.addEventListener('click', () => {
+            if (activeLayout === opt.key) return;
+            activeLayout = opt.key;
+            userPickedLayout = true;
+            zoomFactor = 1;
+            isFitScreen = false;
+            lastPctZoom = 1;
+            selectedSlot = -1;
+            dragFromSlot = -1;
+            dragOverSlot = -1;
+            ensureValidLayout(false);
+            renderBoard(true);
+          });
+          layoutSeg.appendChild(b);
+          segBtnMap.set(opt.key, b);
+        }
+        syncSegThumb(false);
+        requestAnimationFrame(() => syncSegThumb(false));
+      } else {
+        for (const [k, btn] of segBtnMap.entries()) {
+          const isAct = k === activeLayout;
+          btn.classList.toggle('is-active', isAct);
+          btn.setAttribute('aria-selected', String(isAct));
+        }
+        syncSegThumb(true);
+      }
+    };
+
+    const swapSlots = (a, b) => {
+      if (a < 0 || b < 0 || a === b || a >= activeOrder.length || b >= activeOrder.length) return;
+      const tmp = activeOrder[a];
+      activeOrder[a] = activeOrder[b];
+      activeOrder[b] = tmp;
+      selectedSlot = -1;
+      dragFromSlot = -1;
+      dragOverSlot = -1;
+      renderBoard(true);
+    };
+
+    const excludeSlot = (slotIdx) => {
+      if (activeOrder.length <= 2) {
+        showToast(t('stitch_exclude_min'));
+        return;
+      }
+      const removed = activeOrder.splice(slotIdx, 1)[0];
+      if (removed !== undefined) excludedList.push(removed);
+      selectedSlot = -1;
+      dragFromSlot = -1;
+      dragOverSlot = -1;
+      ensureValidLayout(false);
+      renderBoard(true);
+    };
+
+    const upgradeTileImgToOrig = (photo) => {
+      if (session.aborted || !photo || !photo.origBlobUrl) return;
+      const tile = tileEls.get(photo.origIdx);
+      if (!tile || !tile.isConnected) return;
+      const curImg = tile._xenhImg;
+      if (curImg && (curImg.src === photo.origBlobUrl || curImg._xenhIsOrig)) return;
+      if (tile._xenhUpgradingOrigUrl === photo.origBlobUrl) return;
+      tile._xenhUpgradingOrigUrl = photo.origBlobUrl;
+
+      // Double-buffered decode: decode full ?name=orig off-screen first, then atomically swap with zero flicker
+      const nextImg = document.createElement('img');
+      nextImg.alt = '';
+      nextImg.decoding = 'sync';
+      nextImg._xenhIsOrig = true;
+      nextImg.src = photo.origBlobUrl;
+      const commitSwap = () => {
+        if (session.aborted || !tile.isConnected || tile._xenhUpgradingOrigUrl !== photo.origBlobUrl) return;
+        if (!(nextImg.naturalWidth > 0 && nextImg.naturalHeight > 0)) {
+          tile._xenhUpgradingOrigUrl = '';
+          return;
+        }
+        const oldImg = tile._xenhImg;
+        if (oldImg && oldImg.parentNode === tile) {
+          tile.replaceChild(nextImg, oldImg);
+        } else {
+          tile.insertBefore(nextImg, tile.firstChild);
+        }
+        tile._xenhImg = nextImg;
+      };
+      const onSwapFail = () => {
+        if (tile._xenhUpgradingOrigUrl === photo.origBlobUrl) {
+          tile._xenhUpgradingOrigUrl = '';
+        }
+      };
+      if (typeof nextImg.decode === 'function') {
+        nextImg.decode().then(commitSwap, onSwapFail);
+      } else {
+        nextImg.onload = commitSwap;
+        nextImg.onerror = onSwapFail;
+      }
+    };
+
+    const ensurePhotoOrigLoaded = (photo) => {
+      if (!photo) return Promise.reject(new Error('Invalid photo'));
+      if (photo.origReady && photo.origImg) {
+        upgradeTileImgToOrig(photo);
+        return Promise.resolve(photo);
+      }
+      if (photo.origPromise) return photo.origPromise;
+      photo.origPromise = loadStitchPhotoEntry(photo.item, photo.origIdx)
+        .then((entry) => {
+          photo.origImg = entry.img;
+          photo.origBlobUrl = entry.blobUrl;
+          photo.origReady = true;
+          session.activeUrls.add(entry.blobUrl);
+          if (!session.aborted) {
+            upgradeTileImgToOrig(photo);
+          }
+          if (!session.aborted && entry.w > 0 && entry.h > 0) {
+            const prevAspect = photo.w / Math.max(1, photo.h);
+            const nextAspect = entry.w / Math.max(1, entry.h);
+            const dimsChanged = photo.w !== entry.w || photo.h !== entry.h;
+            const aspectChanged = !photo.hasExactDims || Math.abs(prevAspect - nextAspect) > 0.015;
+            photo.w = entry.w;
+            photo.h = entry.h;
+            photo.hasExactDims = true;
+            if (dimsChanged) {
+              const card = dockEls.get(photo.origIdx);
+              if (card && card._xenhDim) card._xenhDim.textContent = `${photo.w} × ${photo.h}`;
+              if (!exporting && dragFromSlot === -1) {
+                if (aspectChanged && !userPickedLayout) ensureValidLayout(true);
+                renderBoard(false);
+              } else {
+                const plan = computeStitchPlan(
+                  getActivePhotos(),
+                  activeLayout,
+                  Number(gapSelect.value) === 4 ? 4 : 0
+                );
+                metaSpan.textContent = `@${baseMeta.handle} · ${plan.totalW} × ${plan.totalH}`;
+              }
+            }
+          }
+          return photo;
+        })
+        .catch((err) => {
+          photo.origPromise = null;
+          throw err;
+        });
+      return photo.origPromise;
+    };
+
+    const bindPreviewImgLifecycle = (imgEl, photo, updateDimsOnLoad) => {
+      if (updateDimsOnLoad) {
+        imgEl.addEventListener('load', () => {
+          if (session.aborted || photo.hasExactDims) return;
+          if (imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
+            photo.w = imgEl.naturalWidth;
+            photo.h = imgEl.naturalHeight;
+            photo.hasExactDims = true;
+            const card = dockEls.get(photo.origIdx);
+            if (card && card._xenhDim) card._xenhDim.textContent = `${photo.w} × ${photo.h}`;
+            if (!userPickedLayout) ensureValidLayout(true);
+            renderBoard(false);
+          }
+        });
+      }
+      imgEl.addEventListener('error', () => {
+        if (session.aborted || imgEl._xenhTriedFallback) return;
+        imgEl._xenhTriedFallback = true;
+        if (photo.origBlobUrl) {
+          imgEl.src = photo.origBlobUrl;
+        } else {
+          ensurePhotoOrigLoaded(photo)
+            .then((p) => {
+              if (!session.aborted && p.origBlobUrl) imgEl.src = p.origBlobUrl;
+            })
+            .catch(() => {});
+        }
+      });
+    };
+
+    const createTileNode = (photo) => {
+      const tile = document.createElement('div');
+      tile.className = 'xenh-stitch-tile';
+      tile.draggable = true;
+
+      const imgEl = document.createElement('img');
+      imgEl.src = photo.origBlobUrl || photo.previewUrl || photo.item.url;
+      imgEl.alt = '';
+      imgEl.decoding = 'async';
+      if (photo.origBlobUrl) imgEl._xenhIsOrig = true;
+      bindPreviewImgLifecycle(imgEl, photo, true);
+      tile.appendChild(imgEl);
+      tile._xenhImg = imgEl;
+
+      const numBadge = document.createElement('span');
+      numBadge.className = 'xenh-tile-num';
+      tile.appendChild(numBadge);
+
+      const srcPill = document.createElement('span');
+      srcPill.className = 'xenh-tile-src-pill';
+      srcPill.textContent = t('stitch_moving_tag');
+      tile.appendChild(srcPill);
+
+      const dropOverlay = document.createElement('div');
+      dropOverlay.className = 'xenh-tile-drop-overlay';
+      const dropPill = document.createElement('span');
+      dropPill.className = 'xenh-tile-drop-pill';
+      dropOverlay.appendChild(dropPill);
+      tile.appendChild(dropOverlay);
+
+      const bar = document.createElement('div');
+      bar.className = 'xenh-tile-bar';
+
+      const prevBtn = document.createElement('button');
+      prevBtn.type = 'button';
+      prevBtn.className = 'xenh-tile-act';
+
+      const nextBtn = document.createElement('button');
+      nextBtn.type = 'button';
+      nextBtn.className = 'xenh-tile-act';
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'xenh-tile-act is-remove';
+      removeBtn.textContent = '×';
+
+      bar.appendChild(prevBtn);
+      bar.appendChild(nextBtn);
+      bar.appendChild(removeBtn);
+      tile.appendChild(bar);
+
+      tile._xenhNum = numBadge;
+      tile._xenhDropPill = dropPill;
+      tile._xenhPrev = prevBtn;
+      tile._xenhNext = nextBtn;
+      tile._xenhRem = removeBtn;
+      return tile;
+    };
+
+    const createOverviewNode = (photo) => {
+      const ov = document.createElement('div');
+      ov.className = 'xenh-ov-tile';
+      const imgEl = document.createElement('img');
+      imgEl.src = photo.origBlobUrl || photo.previewUrl || photo.item.url;
+      imgEl.alt = '';
+      imgEl.decoding = 'async';
+      bindPreviewImgLifecycle(imgEl, photo, false);
+      const idxEl = document.createElement('span');
+      idxEl.className = 'xenh-ov-tile-idx';
+      ov.appendChild(imgEl);
+      ov.appendChild(idxEl);
+      ov._xenhIdx = idxEl;
+      return ov;
+    };
+
+    const createDockCardNode = (photo) => {
+      const card = document.createElement('div');
+      card.className = 'xenh-dock-card';
+      card.draggable = true;
+
+      const idxEl = document.createElement('span');
+      idxEl.className = 'xenh-dock-idx';
+
+      const thumb = document.createElement('span');
+      thumb.className = 'xenh-dock-thumb';
+      const imgEl = document.createElement('img');
+      imgEl.src = photo.origBlobUrl || photo.previewUrl || photo.item.url;
+      imgEl.alt = '';
+      imgEl.decoding = 'async';
+      bindPreviewImgLifecycle(imgEl, photo, false);
+      thumb.appendChild(imgEl);
+
+      const info = document.createElement('div');
+      info.className = 'xenh-dock-info';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'xenh-dock-name';
+      nameEl.textContent = t('stitch_slice_orig', { n: photo.origIdx + 1 });
+      const dimEl = document.createElement('div');
+      dimEl.className = 'xenh-dock-dim';
+      dimEl.textContent = `${photo.w} × ${photo.h}`;
+      info.appendChild(nameEl);
+      info.appendChild(dimEl);
+      card._xenhDim = dimEl;
+
+      const acts = document.createElement('div');
+      acts.className = 'xenh-dock-acts';
+
+      const prevBtn = document.createElement('button');
+      prevBtn.type = 'button';
+      prevBtn.className = 'xenh-dock-btn';
+
+      const nextBtn = document.createElement('button');
+      nextBtn.type = 'button';
+      nextBtn.className = 'xenh-dock-btn';
+
+      const remBtn = document.createElement('button');
+      remBtn.type = 'button';
+      remBtn.className = 'xenh-dock-btn is-remove';
+      remBtn.textContent = '×';
+
+      acts.appendChild(prevBtn);
+      acts.appendChild(nextBtn);
+      acts.appendChild(remBtn);
+
+      const dropBar = document.createElement('span');
+      dropBar.className = 'xenh-dock-drop-bar';
+      const dropPill = document.createElement('span');
+      dropPill.className = 'xenh-dock-drop-pill';
+
+      card.appendChild(idxEl);
+      card.appendChild(thumb);
+      card.appendChild(info);
+      card.appendChild(acts);
+      card.appendChild(dropBar);
+      card.appendChild(dropPill);
+
+      card._xenhIdx = idxEl;
+      card._xenhPrev = prevBtn;
+      card._xenhNext = nextBtn;
+      card._xenhRem = remBtn;
+      card._xenhDropPill = dropPill;
+      return card;
+    };
+
+    const renderBoard = (withFlip = false) => {
+      const activePhotos = getActivePhotos();
+      if (activePhotos.length < 2) return;
+      const gapPx = Number(gapSelect.value) === 4 ? 4 : 0;
+      const plan = computeStitchPlan(activePhotos, activeLayout, gapPx);
+
+      const isLayoutChange = Boolean(lastRenderedLayout && lastRenderedLayout !== activeLayout);
+      lastRenderedLayout = activeLayout;
+
+      // Capture live visual rects (including mid-flight positions on rapid switching) before re-layout
+      const prevTiles = withFlip ? captureFlipRects(tileEls) : new Map();
+      const prevOv = withFlip ? captureFlipRects(ovTileEls) : new Map();
+      const prevDocks = withFlip ? captureFlipRects(dockEls) : new Map();
+      if (!withFlip) {
+        for (const m of [tileEls, ovTileEls, dockEls]) {
+          for (const el of m.values()) {
+            if (el && el._xenhFlipAnim) {
+              try {
+                el._xenhFlipAnim.cancel();
+              } catch (_) {}
+              el._xenhFlipAnim = null;
+              el.classList.remove('is-animating');
+              el.style.transformOrigin = '';
+            }
+          }
+        }
+      }
+
+      metaSpan.textContent = `@${baseMeta.handle} · ${plan.totalW} × ${plan.totalH}`;
+      transposeBtn.style.display =
+        activeLayout === '2x2' && activePhotos.length === 4 ? 'inline-flex' : 'none';
+      if (excludedList.length > 0) {
+        restoreExclBtn.style.display = 'inline-flex';
+        restoreExclBtn.textContent = t('stitch_restore_excluded', { n: excludedList.length });
+      } else {
+        restoreExclBtn.style.display = 'none';
+      }
+
+      workspace.style.display = 'flex';
+      hintEl.style.visibility = 'visible';
+
+      // Read untransformed clientWidth/clientHeight so modal entrance scale animation never shrinks canvas fit
+      const stageW = Math.max(300, stage.clientWidth || 1000);
+      const stageInnerH = Math.max(260, stage.clientHeight || 620);
+      const maxFitW = Math.max(220, stageW - 36);
+      const maxFitH = Math.max(180, stageInnerH - 34);
+      const fitScale = Math.min(maxFitW / plan.totalW, maxFitH / plan.totalH, 1);
+      const fitW = plan.totalW * fitScale;
+      const fitH = plan.totalH * fitScale;
+
+      const prevSplitMode = currentSplitMode;
+      let nextSplitMode = 'none';
+      if (activeLayout === 'v' && fitW < 180) {
+        nextSplitMode = 'v';
+      } else if (
+        activeLayout === 'h' &&
+        (fitH < 320 || (activePhotos.length >= 5 && plan.totalW / Math.max(1, plan.totalH) > 2.6))
+      ) {
+        nextSplitMode = 'h';
+      }
+      currentSplitMode = nextSplitMode;
+
+      workspace.classList.toggle('is-split-v', nextSplitMode === 'v');
+      workspace.classList.toggle('is-split-h', nextSplitMode === 'h');
+      board.classList.toggle('is-split-mode', nextSplitMode !== 'none');
+      board.classList.toggle('is-hide-idx', !showIndices);
+      overviewStrip.classList.toggle('is-hide-idx', !showIndices);
+
+      if (prevSplitMode !== nextSplitMode) {
+        previewPane.scrollTop = 0;
+        previewPane.scrollLeft = 0;
+      }
+
+      const isNarrowStage = stageW < 680;
+      const fallbackPaneW =
+        nextSplitMode === 'v'
+          ? Math.max(180, stageW - (isNarrowStage ? 78 : 112) - (isNarrowStage ? 0 : 280))
+          : nextSplitMode === 'h'
+            ? Math.max(200, stageW - (isNarrowStage ? 0 : 280))
+            : stageW;
+      const fallbackPaneH =
+        nextSplitMode === 'h'
+          ? Math.max(160, (isNarrowStage ? Math.round(stageInnerH * 0.6) : stageInnerH) - (isNarrowStage ? 70 : 86))
+          : nextSplitMode === 'v' && isNarrowStage
+            ? Math.max(180, Math.round(stageInnerH * 0.6))
+            : stageInnerH;
+      const paneW = previewWrap.clientWidth > 0 ? previewWrap.clientWidth : fallbackPaneW;
+      const paneH = previewWrap.clientHeight > 0 ? previewWrap.clientHeight : fallbackPaneH;
+      // Subtract .xenh-preview-pane padding (32px) + board border (2px) + 2px breathing room so Fit mode never spawns scrollbars
+      const availPaneW = Math.max(120, paneW - 36);
+      const availPaneH = Math.max(100, paneH - 36);
+      const paneFitScale = Math.min(availPaneW / plan.totalW, availPaneH / plan.totalH, 1);
+
+      let baseScale = paneFitScale;
+      if (nextSplitMode === 'v') {
+        const railW = isNarrowStage ? 78 : 112;
+        const dockW = isNarrowStage ? 0 : 280;
+        const splitPaneH = isNarrowStage ? Math.max(180, Math.round(stageInnerH * 0.6)) : stageInnerH;
+        const availCenterW = Math.max(180, stageW - railW - dockW - 28);
+        const avgSliceAspect = plan.totalW / Math.max(1, plan.totalH / Math.max(1, activePhotos.length));
+        const maxWBySliceH = Math.round(splitPaneH * 0.9 * avgSliceAspect);
+        const targetW = Math.min(availCenterW * 0.78, Math.max(240, maxWBySliceH), 760, plan.totalW);
+        const comfortW = Math.max(176, Math.min(availCenterW - 12, Math.round(targetW)));
+        baseScale = comfortW / plan.totalW;
+      } else if (nextSplitMode === 'h') {
+        const dockW = isNarrowStage ? 0 : 280;
+        const railH = isNarrowStage ? 70 : 86;
+        const mainW = Math.max(200, stageW - dockW);
+        const mainH = isNarrowStage ? Math.max(180, Math.round(stageInnerH * 0.6)) : stageInnerH;
+        const availCenterH = Math.max(160, mainH - railH - 32);
+        const avgSliceAspect = plan.totalW / Math.max(1, activePhotos.length) / Math.max(1, plan.totalH);
+        const maxHBySliceW = Math.round(((mainW - 32) * 0.85) / Math.max(0.25, avgSliceAspect));
+        const targetH = Math.min(availCenterH * 0.82, Math.max(200, maxHBySliceW), 680, plan.totalH);
+        const comfortH = Math.max(150, Math.min(availCenterH - 12, Math.round(targetH)));
+        baseScale = comfortH / plan.totalH;
+      }
+
+      lastBaseScale = baseScale;
+      lastPaneFitScale = paneFitScale;
+
+      const fitFactor = baseScale > 0 ? paneFitScale / baseScale : 1;
+      const scale = isFitScreen ? paneFitScale : baseScale * zoomFactor;
+      const effectiveFactor = isFitScreen ? fitFactor : zoomFactor;
+      const isAtFit =
+        isFitScreen ||
+        Math.abs(scale - paneFitScale) / Math.max(paneFitScale, 1e-6) < 0.015;
+
+      const syncZoomUi = () => {
+        const pct = Math.max(1, Math.round(effectiveFactor * 100));
+        zoomPctBtn.textContent = `${pct}%`;
+        zoomPctBtn.classList.toggle('is-zoomed', !isAtFit && Math.abs(effectiveFactor - 1) > 0.005);
+        zoomOutBtn.disabled = effectiveFactor <= ZOOM_MIN + 0.001;
+        zoomInBtn.disabled = effectiveFactor >= ZOOM_MAX - 0.001;
+        zoomFitBtn.classList.toggle('is-active', isAtFit);
+        zoomFitBtn.setAttribute('aria-pressed', String(isAtFit));
+        const fitTip = isAtFit ? t('stitch_zoom_pct_tip') : t('stitch_zoom_fit_tip');
+        zoomFitBtn.setAttribute('aria-label', fitTip);
+        zoomFitBtn.title = fitTip;
+      };
+      syncZoomUi();
+
+      const dispW = Math.max(1, Math.round(plan.totalW * scale));
+      const dispH = Math.max(1, Math.round(plan.totalH * scale));
+      board.style.width = `${dispW}px`;
+      board.style.height = `${dispH}px`;
+      board.style.background = gapPx > 0 ? 'var(--xenh-bg, #000000)' : 'transparent';
+
+      const activeSet = new Set(activePhotos.map((p) => p.origIdx));
+      for (const [id, el] of tileEls) {
+        if (!activeSet.has(id) && el.parentNode) el.parentNode.removeChild(el);
+      }
+      for (const [id, el] of ovTileEls) {
+        if (!activeSet.has(id) && el.parentNode) el.parentNode.removeChild(el);
+      }
+
+      // 1. Center / Main Canvas Tiles (inside inner clip container so outer board box-shadow stays rock-solid)
+      for (let slotIdx = 0; slotIdx < activePhotos.length; slotIdx++) {
+        const photo = activePhotos[slotIdx];
+        let tile = tileEls.get(photo.origIdx);
+        if (!tile) {
+          tile = createTileNode(photo);
+          tileEls.set(photo.origIdx, tile);
+        }
+        if (tile.parentNode !== boardClip) boardClip.appendChild(tile);
+        if (photo.origReady && photo.origBlobUrl) upgradeTileImgToOrig(photo);
+
+        const r = plan.rects[slotIdx];
+        const leftPx = Math.round(r.x * scale);
+        const topPx = Math.round(r.y * scale);
+        const rightPx = Math.round((r.x + r.w) * scale);
+        const bottomPx = Math.round((r.y + r.h) * scale);
+        const touchL = r.x <= 1;
+        const touchT = r.y <= 1;
+        const touchR = r.x + r.w >= plan.totalW - 1;
+        const touchB = r.y + r.h >= plan.totalH - 1;
+        tile.style.left = `${leftPx}px`;
+        tile.style.top = `${topPx}px`;
+        tile.style.width = `${Math.max(1, rightPx - leftPx)}px`;
+        tile.style.height = `${Math.max(1, bottomPx - topPx)}px`;
+        tile.style.borderRadius = `${touchT && touchL ? '9px' : '0px'} ${touchT && touchR ? '9px' : '0px'} ${touchB && touchR ? '9px' : '0px'} ${touchB && touchL ? '9px' : '0px'}`;
+        tile.classList.toggle('is-selected', selectedSlot === slotIdx);
+        tile._xenhNum.textContent = String(slotIdx + 1);
+
+        const isVert = activeLayout === 'v';
+        tile._xenhPrev.textContent = isVert ? '↑' : '‹';
+        tile._xenhPrev.title = isVert ? t('stitch_move_up') : t('stitch_move_prev');
+        tile._xenhNext.textContent = isVert ? '↓' : '›';
+        tile._xenhNext.title = isVert ? t('stitch_move_down') : t('stitch_move_next');
+        tile._xenhRem.disabled = activeOrder.length <= 2;
+        tile._xenhRem.title = activeOrder.length <= 2 ? t('stitch_exclude_min') : t('stitch_exclude');
+
+        tile._xenhPrev.onclick = (e) => {
+          e.stopPropagation();
+          swapSlots(slotIdx, (slotIdx - 1 + activeOrder.length) % activeOrder.length);
+        };
+        tile._xenhNext.onclick = (e) => {
+          e.stopPropagation();
+          swapSlots(slotIdx, (slotIdx + 1) % activeOrder.length);
+        };
+        tile._xenhRem.onclick = (e) => {
+          e.stopPropagation();
+          excludeSlot(slotIdx);
+        };
+
+        tile.onclick = () => {
+          if (selectedSlot === -1) {
+            selectedSlot = slotIdx;
+            renderBoard(false);
+          } else if (selectedSlot === slotIdx) {
+            selectedSlot = -1;
+            renderBoard(false);
+          } else {
+            swapSlots(selectedSlot, slotIdx);
+          }
+        };
+        tile.ondragstart = (e) => {
+          dragFromSlot = slotIdx;
+          dragOverSlot = -1;
+          if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = 'move';
+            try {
+              e.dataTransfer.setData('text/plain', String(slotIdx));
+            } catch (_) {}
+          }
+          syncHighlightStates();
+        };
+        tile.ondragover = (e) => {
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+          if (dragFromSlot !== -1 && dragOverSlot !== slotIdx) {
+            dragOverSlot = slotIdx;
+            syncHighlightStates();
+          }
+        };
+        tile.ondrop = (e) => {
+          e.preventDefault();
+          if (dragFromSlot !== -1 && dragFromSlot !== slotIdx) {
+            swapSlots(dragFromSlot, slotIdx);
+          } else {
+            dragFromSlot = -1;
+            dragOverSlot = -1;
+            syncHighlightStates();
+          }
+        };
+        tile.ondragend = () => {
+          dragFromSlot = -1;
+          dragOverSlot = -1;
+          syncHighlightStates();
+        };
+      }
+
+      // 2. Full-Strip Overview + Persistent Right Sort Dock in Split Modes
+      if (nextSplitMode !== 'none') {
+        let ovScale = 1;
+        let ovW = 40;
+        let ovH = 200;
+        const isNarrowOv = stageW < 680;
+        if (nextSplitMode === 'v') {
+          const ovMaxH = Math.max(
+            120,
+            isNarrowOv ? Math.round(stageInnerH * 0.6) - 44 : stageInnerH - 50
+          );
+          const ovMaxW = isNarrowOv ? 56 : 84;
+          ovScale = Math.min(ovMaxW / plan.totalW, ovMaxH / plan.totalH);
+          ovW = Math.max(34, Math.round(plan.totalW * ovScale));
+          ovH = Math.max(80, Math.round(plan.totalH * ovScale));
+        } else {
+          const mainW = Math.max(200, stageW - (isNarrowOv ? 0 : 280));
+          const ovMaxW = Math.max(160, mainW - (isNarrowOv ? 48 : 68));
+          const ovMaxH = isNarrowOv ? 52 : 66;
+          ovScale = Math.min(ovMaxW / plan.totalW, ovMaxH / plan.totalH);
+          ovW = Math.max(100, Math.round(plan.totalW * ovScale));
+          ovH = Math.max(30, Math.round(plan.totalH * ovScale));
+        }
+        overviewStrip.style.width = `${ovW}px`;
+        overviewStrip.style.height = `${ovH}px`;
+
+        for (let slotIdx = 0; slotIdx < activePhotos.length; slotIdx++) {
+          const photo = activePhotos[slotIdx];
+          let ov = ovTileEls.get(photo.origIdx);
+          if (!ov) {
+            ov = createOverviewNode(photo);
+            ovTileEls.set(photo.origIdx, ov);
+          }
+          if (ov.parentNode !== overviewStrip) overviewStrip.insertBefore(ov, ovViewport);
+          const r = plan.rects[slotIdx];
+          const ox = Math.round(r.x * ovScale);
+          const oy = Math.round(r.y * ovScale);
+          const ow = Math.max(1, Math.round((r.x + r.w) * ovScale) - ox);
+          const oh = Math.max(1, Math.round((r.y + r.h) * ovScale) - oy);
+          ov.style.left = `${ox}px`;
+          ov.style.top = `${oy}px`;
+          ov.style.width = `${ow}px`;
+          ov.style.height = `${oh}px`;
+          ov.classList.toggle('is-selected', selectedSlot === slotIdx);
+          ov._xenhIdx.textContent = String(slotIdx + 1);
+          ov.ondragover = (e) => {
+            e.preventDefault();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+            if (dragFromSlot !== -1 && dragOverSlot !== slotIdx) {
+              dragOverSlot = slotIdx;
+              syncHighlightStates();
+            }
+          };
+          ov.ondrop = (e) => {
+            e.preventDefault();
+            if (dragFromSlot !== -1 && dragFromSlot !== slotIdx) {
+              swapSlots(dragFromSlot, slotIdx);
+            } else {
+              dragFromSlot = -1;
+              dragOverSlot = -1;
+              syncHighlightStates();
+            }
+          };
+        }
+
+        const frag = document.createDocumentFragment();
+        for (let slotIdx = 0; slotIdx < activePhotos.length; slotIdx++) {
+          const photo = activePhotos[slotIdx];
+          let card = dockEls.get(photo.origIdx);
+          if (!card) {
+            card = createDockCardNode(photo);
+            dockEls.set(photo.origIdx, card);
+          }
+          card.classList.toggle('is-selected', selectedSlot === slotIdx);
+          card._xenhIdx.textContent = String(slotIdx + 1);
+
+          const isVertSplit = nextSplitMode === 'v';
+          card._xenhPrev.textContent = '↑';
+          card._xenhPrev.title = t('stitch_move_up');
+          card._xenhNext.textContent = '↓';
+          card._xenhNext.title = t('stitch_move_down');
+          card._xenhPrev.disabled = slotIdx === 0;
+          card._xenhNext.disabled = slotIdx === activeOrder.length - 1;
+          card._xenhRem.disabled = activeOrder.length <= 2;
+          card._xenhRem.title = activeOrder.length <= 2 ? t('stitch_exclude_min') : t('stitch_exclude');
+
+          card._xenhPrev.onclick = (e) => {
+            e.stopPropagation();
+            if (slotIdx > 0) swapSlots(slotIdx, slotIdx - 1);
+          };
+          card._xenhNext.onclick = (e) => {
+            e.stopPropagation();
+            if (slotIdx < activeOrder.length - 1) swapSlots(slotIdx, slotIdx + 1);
+          };
+          card._xenhRem.onclick = (e) => {
+            e.stopPropagation();
+            excludeSlot(slotIdx);
+          };
+
+          card.onclick = () => {
+            if (selectedSlot === -1) {
+              selectedSlot = slotIdx;
+              renderBoard(false);
+              const targetTile = tileEls.get(photo.origIdx);
+              if (targetTile) {
+                if (isVertSplit) {
+                  previewPane.scrollTo({
+                    top: Math.max(0, targetTile.offsetTop - 20),
+                    behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+                  });
+                } else {
+                  previewPane.scrollTo({
+                    left: Math.max(0, targetTile.offsetLeft - 20),
+                    behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+                  });
+                }
+              }
+            } else if (selectedSlot === slotIdx) {
+              selectedSlot = -1;
+              renderBoard(false);
+            } else {
+              swapSlots(selectedSlot, slotIdx);
+            }
+          };
+          card.ondragstart = (e) => {
+            dragFromSlot = slotIdx;
+            dragOverSlot = -1;
+            if (e.dataTransfer) {
+              e.dataTransfer.effectAllowed = 'move';
+              try {
+                e.dataTransfer.setData('text/plain', String(slotIdx));
+              } catch (_) {}
+            }
+            syncHighlightStates();
+          };
+          card.ondragover = (e) => {
+            e.preventDefault();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+            if (dragFromSlot !== -1 && dragOverSlot !== slotIdx) {
+              dragOverSlot = slotIdx;
+              syncHighlightStates();
+            }
+          };
+          card.ondrop = (e) => {
+            e.preventDefault();
+            if (dragFromSlot !== -1 && dragFromSlot !== slotIdx) {
+              swapSlots(dragFromSlot, slotIdx);
+            } else {
+              dragFromSlot = -1;
+              dragOverSlot = -1;
+              syncHighlightStates();
+            }
+          };
+          card.ondragend = () => {
+            dragFromSlot = -1;
+            dragOverSlot = -1;
+            syncHighlightStates();
+          };
+          frag.appendChild(card);
+        }
+        dockList.replaceChildren(frag);
+      }
+
+      syncHighlightStates();
+
+      if (withFlip && !prefersReducedMotion()) {
+        const myGen = ++boardFlipGen;
+        const tileAnims = playFlipAnimations(tileEls, prevTiles, {
+          maxDx: Math.max(stageW, 600),
+          maxDy: Math.max(stageInnerH, 500),
+          duration: isLayoutChange ? 300 : 280,
+        });
+        if (isLayoutChange && tileAnims.length > 0) {
+          board.classList.add('is-layout-flying');
+          Promise.allSettled(tileAnims.map((a) => a.finished)).then(() => {
+            if (myGen === boardFlipGen && board.isConnected) {
+              board.classList.remove('is-layout-flying');
+            }
+          });
+        } else {
+          board.classList.remove('is-layout-flying');
+        }
+        if (prevSplitMode === nextSplitMode && nextSplitMode !== 'none') {
+          playFlipAnimations(ovTileEls, prevOv);
+          playFlipAnimations(dockEls, prevDocks);
+        } else if (prevSplitMode !== nextSplitMode && nextSplitMode !== 'none') {
+          if (overviewRail._xenhEnterAnim) {
+            try {
+              overviewRail._xenhEnterAnim.cancel();
+            } catch (_) {}
+            overviewRail._xenhEnterAnim = null;
+          }
+          if (typeof overviewRail.animate === 'function') {
+            const ovAnim = overviewRail.animate(
+              [
+                { opacity: 0, transform: nextSplitMode === 'v' ? 'translate3d(-10px, 0, 0)' : 'translate3d(0, 10px, 0)' },
+                { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+              ],
+              { duration: 200, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+            );
+            overviewRail._xenhEnterAnim = ovAnim;
+            ovAnim.onfinish = () => {
+              if (overviewRail._xenhEnterAnim === ovAnim) overviewRail._xenhEnterAnim = null;
+            };
+          }
+          if (prevSplitMode === 'none') {
+            if (sortDock._xenhEnterAnim) {
+              try {
+                sortDock._xenhEnterAnim.cancel();
+              } catch (_) {}
+              sortDock._xenhEnterAnim = null;
+            }
+            if (typeof sortDock.animate === 'function') {
+              const dkAnim = sortDock.animate(
+                [
+                  { opacity: 0, transform: 'translate3d(10px, 0, 0)' },
+                  { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+                ],
+                { duration: 200, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+              );
+              sortDock._xenhEnterAnim = dkAnim;
+              dkAnim.onfinish = () => {
+                if (sortDock._xenhEnterAnim === dkAnim) sortDock._xenhEnterAnim = null;
+              };
+            }
+          }
+        }
+      } else {
+        boardFlipGen++;
+        board.classList.remove('is-layout-flying');
+      }
+
+      syncOverviewViewport();
+    };
+
+    const setStitchZoom = (nextFactor, { force = false } = {}) => {
+      const wasFit = isFitScreen;
+      const clamped = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(nextFactor * 100) / 100));
+      if (!force && !wasFit && Math.abs(clamped - zoomFactor) < 0.005) return;
+      // Preserve viewport scroll center across zoom change
+      const prevScrollW = Math.max(1, previewPane.scrollWidth);
+      const prevScrollH = Math.max(1, previewPane.scrollHeight);
+      const cxFrac = (previewPane.scrollLeft + previewPane.clientWidth / 2) / prevScrollW;
+      const cyFrac = (previewPane.scrollTop + previewPane.clientHeight / 2) / prevScrollH;
+      isFitScreen = false;
+      zoomFactor = clamped;
+      renderBoard(false);
+      previewPane.scrollLeft = Math.max(
+        0,
+        Math.round(cxFrac * previewPane.scrollWidth - previewPane.clientWidth / 2)
+      );
+      previewPane.scrollTop = Math.max(
+        0,
+        Math.round(cyFrac * previewPane.scrollHeight - previewPane.clientHeight / 2)
+      );
+      syncOverviewViewport();
+    };
+
+    const toggleStitchFitScreen = () => {
+      const fitFactor = lastBaseScale > 0 ? lastPaneFitScale / lastBaseScale : 1;
+      const curScale = isFitScreen ? lastPaneFitScale : lastBaseScale * zoomFactor;
+      const isCurrentlyFit =
+        isFitScreen ||
+        Math.abs(curScale - lastPaneFitScale) / Math.max(lastPaneFitScale, 1e-6) < 0.015;
+
+      if (isCurrentlyFit) {
+        let target = lastPctZoom;
+        if (Math.abs(target - fitFactor) < 0.05) {
+          target = Math.abs(1 - fitFactor) >= 0.05 ? 1 : 1.5;
+        }
+        setStitchZoom(target, { force: true });
+      } else {
+        if (
+          zoomFactor > fitFactor + 0.05 ||
+          (currentSplitMode === 'none' && Math.abs(zoomFactor - 1) >= 0.05)
+        ) {
+          lastPctZoom = zoomFactor;
+        } else {
+          lastPctZoom = 1;
+        }
+        isFitScreen = true;
+        renderBoard(false);
+        previewPane.scrollLeft = 0;
+        previewPane.scrollTop = 0;
+        syncOverviewViewport();
+      }
+    };
+
+    const stepStitchZoom = (dir) => {
+      const currentEff = isFitScreen
+        ? lastBaseScale > 0
+          ? lastPaneFitScale / lastBaseScale
+          : zoomFactor
+        : zoomFactor;
+      const tol = isFitScreen ? 0.02 : 0.005;
+      if (dir > 0) {
+        const next = ZOOM_STEPS.find((s) => s > currentEff + tol);
+        setStitchZoom(next !== undefined ? next : ZOOM_MAX, { force: isFitScreen });
+      } else {
+        for (let i = ZOOM_STEPS.length - 1; i >= 0; i--) {
+          if (ZOOM_STEPS[i] < currentEff - tol) {
+            setStitchZoom(ZOOM_STEPS[i], { force: isFitScreen });
+            return;
+          }
+        }
+        setStitchZoom(ZOOM_MIN, { force: isFitScreen });
+      }
+    };
+
+    zoomOutBtn.addEventListener('click', () => stepStitchZoom(-1));
+    zoomInBtn.addEventListener('click', () => stepStitchZoom(1));
+    zoomPctBtn.addEventListener('click', () => setStitchZoom(1));
+    zoomFitBtn.addEventListener('click', toggleStitchFitScreen);
+
+    let pinchWheelAccum = 0;
+    let pinchWheelResetAt = 0;
+    previewPane.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+          const now = Date.now();
+          if (now > pinchWheelResetAt) pinchWheelAccum = 0;
+          pinchWheelResetAt = now + 220;
+          // Normalize discrete mouse wheel vs high-frequency trackpad pinch deltaY
+          const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
+          pinchWheelAccum += dy;
+          if (Math.abs(pinchWheelAccum) >= 48) {
+            const delta = pinchWheelAccum < 0 ? 1 : -1;
+            pinchWheelAccum = 0;
+            stepStitchZoom(delta);
+          }
+          return;
+        }
+        if (
+          currentSplitMode === 'h' &&
+          !e.shiftKey &&
+          Math.abs(e.deltaY) > Math.abs(e.deltaX) &&
+          previewPane.scrollWidth > previewPane.clientWidth + 1 &&
+          previewPane.scrollHeight <= previewPane.clientHeight + 2
+        ) {
+          e.preventDefault();
+          previewPane.scrollLeft += e.deltaY;
+        }
+      },
+      { passive: false }
+    );
+
+    const onStitchKeyDown = (e) => {
+      if (session.aborted) return;
+      if (e.isComposing || e.keyCode === 229) return;
+      const tEl = e.target;
+      const tag = tEl && tEl.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (tEl && tEl.isContentEditable)) {
+        return;
+      }
+      if ((e.key === '+' || e.key === '=') && !e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        stepStitchZoom(1);
+      } else if ((e.key === '-' || e.key === '_') && !e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        stepStitchZoom(-1);
+      } else if (
+        e.key === '0' &&
+        !e.altKey &&
+        (e.ctrlKey || e.metaKey || isFitScreen || Math.abs(zoomFactor - 1) > 0.005)
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        setStitchZoom(1);
+      } else if (
+        (e.key === 'f' || e.key === 'F') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleStitchFitScreen();
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key && e.key.length === 1) {
+        // Prevent unmodified single-character keys from triggering underlying X hotkeys (l, n, j, k, /)
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener('keydown', onStitchKeyDown, true);
+
+    let stitchResizeRaf = 0;
+    const onWindowResize = () => {
+      if (session.aborted || stitchResizeRaf) return;
+      stitchResizeRaf = requestAnimationFrame(() => {
+        stitchResizeRaf = 0;
+        if (!session.aborted && loadedPhotos.length >= 2) {
+          renderBoard(false);
+          syncSegThumb(false);
+        }
+      });
+    };
+    window.addEventListener('resize', onWindowResize, { passive: true });
+    session.cleanup = () => {
+      window.removeEventListener('resize', onWindowResize);
+      window.removeEventListener('keydown', onStitchKeyDown, true);
+      if (stitchResizeRaf) {
+        cancelAnimationFrame(stitchResizeRaf);
+        stitchResizeRaf = 0;
+      }
+      // Revoke any active Blob URLs that were evicted from the LRU cache while this session was open
+      if (session.activeUrls.size > 0) {
+        const stillCached = new Set();
+        for (const cached of stitchOrigPhotoCache.values()) {
+          if (cached && cached.blobUrl) stillCached.add(cached.blobUrl);
+        }
+        for (const blobUrl of session.activeUrls) {
+          if (blobUrl && !stillCached.has(blobUrl)) {
+            try {
+              URL.revokeObjectURL(blobUrl);
+            } catch (_) {}
+          }
+        }
+        session.activeUrls.clear();
+      }
+      if (prevFocusedEl && prevFocusedEl.isConnected && typeof prevFocusedEl.focus === 'function') {
+        try {
+          prevFocusedEl.focus({ preventScroll: true });
+        } catch (_) {}
+      }
+    };
+
+    // Toolbar button handlers
+    reverseBtn.addEventListener('click', () => {
+      if (activeOrder.length < 2) return;
+      activeOrder.reverse();
+      selectedSlot = -1;
+      renderBoard(true);
+    });
+    transposeBtn.addEventListener('click', () => {
+      if (activeOrder.length !== 4) return;
+      activeOrder = [activeOrder[0], activeOrder[2], activeOrder[1], activeOrder[3]];
+      selectedSlot = -1;
+      renderBoard(true);
+    });
+    restoreExclBtn.addEventListener('click', () => {
+      if (excludedList.length === 0) return;
+      activeOrder = activeOrder.concat(excludedList);
+      excludedList = [];
+      selectedSlot = -1;
+      ensureValidLayout(false);
+      renderBoard(true);
+    });
+    resetBtn.addEventListener('click', () => {
+      activeOrder = loadedPhotos.map((_, i) => i);
+      excludedList = [];
+      userPickedLayout = false;
+      zoomFactor = 1;
+      isFitScreen = false;
+      lastPctZoom = 1;
+      selectedSlot = -1;
+      ensureValidLayout(true);
+      renderBoard(true);
+    });
+    toggleIdxBtn.addEventListener('click', () => {
+      showIndices = !showIndices;
+      toggleIdxBtn.classList.toggle('is-active', showIndices);
+      toggleIdxBtn.textContent = showIndices ? t('stitch_show_idx') : t('stitch_hide_idx');
+      board.classList.toggle('is-hide-idx', !showIndices);
+      overviewStrip.classList.toggle('is-hide-idx', !showIndices);
+    });
+
+    gapSelect.addEventListener('change', () => {
+      const g = Number(gapSelect.value) === 4 ? 4 : 0;
+      updateConfigKey('stitchGapPx', g);
+      if (loadedPhotos.length >= 2) renderBoard(true);
+    });
+    fallbackSingleBtn.addEventListener('click', () => {
+      closeStitchWorkbench();
+      const fullBundle = {
+        ...bundle,
+        items: rawPhotos,
+        currentIndex: 0,
+        totalCount: rawPhotos.length,
+      };
+      runMediaDownload(triggerBtn, fullBundle, svgWidth || '18.75px');
+    });
+
+    dlBtn.addEventListener('click', async () => {
+      if (exporting || loadedPhotos.length < 2) return;
+      const snapPhotos = getActivePhotos().slice();
+      if (snapPhotos.length < 2) return;
+      const snapLayout = activeLayout;
+      const snapGapPx = Number(gapSelect.value) === 4 ? 4 : 0;
+      exporting = true;
+      dlBtn.disabled = true;
+      gapSelect.disabled = true;
+      try {
+        // Ensure full lossless ?name=orig images are ready (most are already prefetched in background!)
+        const pendingOrig = snapPhotos.filter((p) => !p.origReady || !p.origImg);
+        if (pendingOrig.length > 0) {
+          let origDone = snapPhotos.length - pendingOrig.length;
+          dlBtn.textContent = t('stitch_loading', { done: origDone, total: snapPhotos.length });
+          const origSettled = await Promise.allSettled(
+            pendingOrig.map((p) =>
+              ensurePhotoOrigLoaded(p).then((res) => {
+                origDone++;
+                if (!session.aborted) {
+                  dlBtn.textContent = t('stitch_loading', { done: origDone, total: snapPhotos.length });
+                }
+                return res;
+              })
+            )
+          );
+          if (session.aborted) return;
+          if (origSettled.some((r) => r.status !== 'fulfilled')) {
+            showToast(t('stitch_load_fail'), t('stitch_retry'), () => {
+              if (!session.aborted && !exporting) dlBtn.click();
+            });
+            dlBtn.disabled = false;
+            dlBtn.textContent = t('stitch_download_btn');
+            return;
+          }
+        }
+        dlBtn.textContent = t('stitch_exporting');
+        const plan = computeStitchPlan(snapPhotos, snapLayout, snapGapPx);
+        const isSmallViewport = Math.min(window.innerWidth || 1024, window.innerHeight || 768) < 600;
+        const maxPixels = isSmallViewport ? Math.min(STITCH_MAX_CANVAS_PIXELS, 24_000_000) : STITCH_MAX_CANVAS_PIXELS;
+        let exportScale = 1;
+        if (plan.totalW > STITCH_MAX_CANVAS_SIDE || plan.totalH > STITCH_MAX_CANVAS_SIDE) {
+          exportScale = Math.min(
+            exportScale,
+            STITCH_MAX_CANVAS_SIDE / Math.max(plan.totalW, plan.totalH)
+          );
+        }
+        const totalPixels = plan.totalW * exportScale * (plan.totalH * exportScale);
+        if (totalPixels > maxPixels) {
+          exportScale *= Math.sqrt(maxPixels / totalPixels);
+        }
+
+        const renderToPngBlob = async (scale) => {
+          const cw = Math.max(1, Math.min(STITCH_MAX_CANVAS_SIDE, Math.floor(plan.totalW * scale)));
+          const ch = Math.max(1, Math.min(STITCH_MAX_CANVAS_SIDE, Math.floor(plan.totalH * scale)));
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          try {
+            const ctx = canvas.getContext('2d');
+            if (!ctx) throw new Error('Canvas 2D unavailable');
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            if (snapGapPx > 0) {
+              ctx.fillStyle = theme.bg || (theme.mode === 'light' ? '#ffffff' : '#000000');
+              ctx.fillRect(0, 0, cw, ch);
+            }
+            for (let i = 0; i < snapPhotos.length; i++) {
+              const r = plan.rects[i];
+              const dx = Math.round(r.x * scale);
+              const dy = Math.round(r.y * scale);
+              const dw = Math.max(1, Math.round((r.x + r.w) * scale) - dx);
+              const dh = Math.max(1, Math.round((r.y + r.h) * scale) - dy);
+              ctx.drawImage(snapPhotos[i].origImg, dx, dy, dw, dh);
+            }
+            return await new Promise((resolve) => {
+              canvas.toBlob((b) => resolve(b || null), 'image/png');
+            });
+          } finally {
+            // Immediately release backing buffer RAM instead of waiting for GC
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+        };
+
+        // Retry with progressive 0.75x downscale if the browser rejects the canvas allocation
+        let blob = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          blob = await renderToPngBlob(exportScale);
+          if (blob) break;
+          exportScale *= 0.75;
+        }
+        if (!blob) throw new Error('toBlob returned null');
+        blob._xenhLocalRealm = true;
+        if (session.aborted) return;
+
+        const builtName = getBuiltStitchFilename();
+        await saveStitchedCanvasBlob(blob, builtName);
+        if (session.aborted || activeStitchSession !== session) return;
+
+        const succeededEntries = snapPhotos.map((p, idx) => ({
+          item: p.item,
+          index: p.item.slotIndex || idx + 1,
+        }));
+        const totalMediaInTweet = (bundle.allItems || bundle.items || rawPhotos).length;
+        recordDownloadedBundle(
+          { ...bundle, items: snapPhotos.map((p) => p.item), currentIndex: 0 },
+          succeededEntries,
+          snapPhotos.length === totalMediaInTweet
+        );
+        if (triggerBtn && triggerBtn.isConnected) {
+          applyDownloadButtonIdleState(triggerBtn, bundle, triggerBtn._xenhSvgWidth || svgWidth || '18.75px');
+        }
+        scheduleScan();
+        showToast(exportScale < 0.999 ? t('stitch_scaled_note') : t('stitch_started'));
+        closeStitchWorkbench();
+      } catch (err) {
+        if (!session.aborted) {
+          if (!err || !err.userCanceled) {
+            showToast(t('stitch_failed'));
+          }
+          dlBtn.disabled = false;
+          dlBtn.textContent = t('stitch_download_btn');
+        }
+      } finally {
+        exporting = false;
+        gapSelect.disabled = false;
+      }
+    });
+
+    syncFooterFilename();
+
+    // Instant-open with cached DOM / fast preview images (0ms), while silently prefetching lossless ?name=orig in background
+    const initPhotosInstant = () => {
+      tileEls.clear();
+      ovTileEls.clear();
+      dockEls.clear();
+      boardClip.replaceChildren();
+      overviewStrip.replaceChildren(ovViewport);
+      dockList.replaceChildren();
+
+      loadedPhotos = rawPhotos.map((item, idx) => {
+        const cachedOrig = getCachedStitchOrigPhoto(item.url);
+        const domPreview = cachedOrig ? null : findCachedDomPhotoPreview(item.url, triggerBtn);
+        if (cachedOrig && cachedOrig.blobUrl) session.activeUrls.add(cachedOrig.blobUrl);
+        const initW =
+          (cachedOrig && cachedOrig.w) ||
+          Number(item.width) ||
+          (domPreview && domPreview.w) ||
+          1000;
+        const initH =
+          (cachedOrig && cachedOrig.h) ||
+          Number(item.height) ||
+          (domPreview && domPreview.h) ||
+          1000;
+        const hasExactDims = Boolean(
+          (cachedOrig && cachedOrig.w) ||
+            (Number(item.width) > 0 && Number(item.height) > 0) ||
+            (domPreview && domPreview.w)
+        );
+        return {
+          origIdx: idx,
+          item,
+          previewUrl: cachedOrig
+            ? cachedOrig.blobUrl
+            : domPreview
+              ? domPreview.src
+              : buildFastStitchPreviewUrl(item.url),
+          origBlobUrl: cachedOrig ? cachedOrig.blobUrl : '',
+          origImg: cachedOrig ? cachedOrig.img : null,
+          origReady: Boolean(cachedOrig),
+          origPromise: null,
+          w: initW,
+          h: initH,
+          hasExactDims,
+        };
+      });
+
+      activeOrder = loadedPhotos.map((_, i) => i);
+      excludedList = [];
+      userPickedLayout = false;
+      selectedSlot = -1;
+      dragFromSlot = -1;
+      dragOverSlot = -1;
+      loadingBox.style.display = 'none';
+      dlBtn.disabled = false;
+      ensureValidLayout(true);
+      renderBoard(false);
+
+      // Quietly prefetch all lossless ?name=orig photos in parallel while user previews/reorders
+      for (const p of loadedPhotos) {
+        if (!p.origReady) {
+          ensurePhotoOrigLoaded(p).catch(() => {});
+        }
+      }
+    };
+
+    initPhotosInstant();
+    try {
+      modal.focus({ preventScroll: true });
+    } catch (_) {}
   }
 
   async function runMediaDownload(btn, bundle, svgWidth) {
@@ -11964,47 +18052,70 @@
       showToast(t('dl_none_found'));
       return;
     }
-    const tweetUrl = bundle.tweetUrl || '';
-    const urlMatch = tweetUrl.match(/(?:x|twitter)\.com\/([^/]+)\/status\/(\d+)/i);
-    const firstSrcHandle = items[0] && items[0].sourceScreenName ? items[0].sourceScreenName : '';
-    const firstSrcId = items[0] && items[0].sourceTweetId ? items[0].sourceTweetId : '';
-    const handle =
-      (
-        firstSrcHandle ||
-        (bundle.info && bundle.info.screenName) ||
-        (urlMatch && urlMatch[1]) ||
-        ''
-      ).replace(/[^A-Za-z0-9_-]/g, '') || 'x';
-    const tweetId =
-      firstSrcId ||
-      (bundle.info && bundle.info.tweetId) ||
-      (urlMatch && urlMatch[2]) ||
-      String(Date.now());
+    const baseMeta = extractBundleNamingBase(bundle, items[0]);
+    const tweetId = baseMeta.tweetId;
     const activeRunToken = `${tweetId}:${Date.now()}:${Math.random()}`;
-    btn._xenhDlRunToken = activeRunToken;
-    btn._xenhDlActiveTweetId = tweetId;
-
-    btn.classList.add('xenh-busy');
-    btn.setAttribute('data-xenh-tip', t('dl_downloading'));
+    if (btn) {
+      btn._xenhDlRunToken = activeRunToken;
+      btn._xenhDlActiveTweetId = tweetId;
+      btn.classList.add('xenh-busy');
+      btn.setAttribute('data-xenh-tip', t('dl_downloading'));
+    }
     let okCount = 0;
     let anyCanceled = false;
     let firstFailedUrl = '';
     const succeededItems = [];
     const isMultiBatch = items.length > 1;
+    const filenameTpl = state.config.mediaFilenameTemplate || DEFAULT_CONFIG.mediaFilenameTemplate;
+    const archiveFolderTpl = state.config.mediaArchiveFolder || '';
+    const usedBatchNames = new Set();
+    const dedupePath = (rawPath) => {
+      const lower = rawPath.toLowerCase();
+      if (!usedBatchNames.has(lower)) {
+        usedBatchNames.add(lower);
+        return rawPath;
+      }
+      const dot = rawPath.lastIndexOf('.');
+      const stem = dot > rawPath.lastIndexOf('/') ? rawPath.slice(0, dot) : rawPath;
+      const extPart = dot > rawPath.lastIndexOf('/') ? rawPath.slice(dot) : '';
+      let n = 2;
+      let candidate = `${stem}_${n}${extPart}`;
+      while (usedBatchNames.has(candidate.toLowerCase())) {
+        n++;
+        candidate = `${stem}_${n}${extPart}`;
+      }
+      usedBatchNames.add(candidate.toLowerCase());
+      return candidate;
+    };
     try {
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         if (!isSafeHttpUrl(item && item.url)) continue;
         const itemIndex = bundle.currentIndex >= 1 ? bundle.currentIndex : item.slotIndex || i + 1;
-        const suffix =
+        const indexToken =
           bundle.totalCount > 1 && bundle.currentIndex >= 1
-            ? `_${bundle.currentIndex}`
+            ? String(bundle.currentIndex)
             : items.length > 1
-              ? `_${i + 1}`
+              ? String(i + 1)
               : '';
-        const filename = `${handle}_${tweetId}${suffix}.${item.ext || 'jpg'}`;
-        const dlRes = await downloadMediaFile(item.url, filename, item.kind, {
-          preferGmDownload: isMultiBatch,
+        const itemMeta = extractBundleNamingBase(bundle, item);
+        const built = buildMediaFilename(filenameTpl, itemMeta, {
+          archiveFolder: archiveFolderTpl,
+          ext: item.ext || 'jpg',
+          type: item.kind || 'photo',
+          indexStr: indexToken,
+          forceSuffixIfNoIndex: indexToken,
+        });
+        const uniqueFilename = dedupePath(built.filename);
+        const uniqueFlatFilename =
+          uniqueFilename === built.filename
+            ? built.flatFilename
+            : built.hasSubdir
+              ? uniqueFilename.replace(/\//g, '_')
+              : uniqueFilename;
+        const dlRes = await downloadMediaFile(item.url, uniqueFilename, item.kind, {
+          preferGmDownload: isMultiBatch || built.hasSubdir,
+          flatFilename: uniqueFlatFilename,
         });
         const ok = Boolean(dlRes && (dlRes === true || dlRes.ok));
         if (ok) {
@@ -12021,10 +18132,10 @@
         }
       }
     } finally {
-      btn.classList.remove('xenh-busy');
+      if (btn) btn.classList.remove('xenh-busy');
     }
 
-    const stillSameButton = btn.isConnected && btn._xenhDlRunToken === activeRunToken;
+    const stillSameButton = Boolean(btn && btn.isConnected && btn._xenhDlRunToken === activeRunToken);
 
     if (okCount > 0) {
       recordDownloadedBundle(bundle, succeededItems, okCount === items.length);
@@ -12156,10 +18267,17 @@
     btn.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (btn._xenhSuppressNextClick) {
+        btn._xenhSuppressNextClick = false;
+        return;
+      }
+      btn._xenhCapsuleSuppressedUntilLeave = true;
       hideHoverTooltip();
+      hideDownloadCapsule(true);
       if (btn.classList.contains('xenh-busy')) return;
       await runMediaDownload(btn, getBundle(), svgWidth);
     });
+    attachDownloadButtonStitchTriggers(btn, { getBundle, svgWidth });
 
     wrap.appendChild(btn);
     return wrap;
@@ -12743,11 +18861,37 @@
     return t('dl_orig_photo');
   }
 
+  function enrichTweetInfoFromDom(article, baseInfo) {
+    if (!article || typeof article.querySelector !== 'function') return baseInfo || null;
+    const out = baseInfo && typeof baseInfo === 'object' ? { ...baseInfo } : {};
+    if (!out.name) {
+      const header = article.querySelector('[data-testid="User-Name"]');
+      if (header) {
+        const firstLink = header.querySelector('a');
+        const txt = firstLink ? (firstLink.textContent || '').trim() : '';
+        if (txt && !txt.startsWith('@')) out.name = txt;
+      }
+    }
+    if (!out.createdAt) {
+      const timeEl = article.querySelector('a[href*="/status/"] time[datetime], time[datetime]');
+      const dt = timeEl ? timeEl.getAttribute('datetime') : '';
+      if (dt) out.createdAt = dt;
+    }
+    if (!out.text) {
+      const textEl = article.querySelector('[data-testid="tweetText"]');
+      const txt = textEl ? (textEl.innerText || textEl.textContent || '').trim() : '';
+      if (txt) out.text = txt;
+    }
+    return out;
+  }
+
   function buildTimelineDownloadBundle(article, fallbackInfo) {
-    const info = getTweetMeta(article) || fallbackInfo || null;
-    const items = extractTweetMediaItems(article, info);
+    const rawInfo = getTweetMeta(article) || fallbackInfo || null;
+    const items = extractTweetMediaItems(article, rawInfo);
+    const info = enrichTweetInfoFromDom(article, rawInfo);
     return {
       items,
+      allItems: items,
       currentIndex: 0,
       totalCount: items.length,
       info,
@@ -12804,7 +18948,15 @@
           !existingBtn.classList.contains('xenh-busy') &&
           !existingBtn.classList.contains('xenh-downloaded')
         ) {
-          const syncKey = `${tweetId}|${state.downloadedMediaEpoch}`;
+          const fiberMediaCount =
+            fiberInfo && Array.isArray(fiberInfo.media) ? fiberInfo.media.length : 0;
+          const mediaCountHint =
+            fiberMediaCount > 0
+              ? fiberMediaCount
+              : article.querySelectorAll(
+                  '[data-testid="tweetPhoto"], img[src*="pbs.twimg.com/media/"]'
+                ).length;
+          const syncKey = `${tweetId}|${state.downloadedMediaEpoch}|${mediaCountHint}`;
           const needsHydrateTip = Boolean(existingBtn._xenhNeedsHydrateTip);
           if (existingBtn._xenhDlSyncKey !== syncKey || needsHydrateTip) {
             existingBtn._xenhDlSyncKey = syncKey;
@@ -12844,7 +18996,7 @@
     const btn = wrap.querySelector('.xenh-dl-btn');
     if (btn) {
       const tweetId = getDownloadBundleTweetId(initialBundle);
-      btn._xenhDlSyncKey = `${tweetId}|${state.downloadedMediaEpoch}`;
+      btn._xenhDlSyncKey = `${tweetId}|${state.downloadedMediaEpoch}|${initialMedia.length}`;
     }
     group.appendChild(wrap);
     ensureActionBarButtonOrder(group);
@@ -13316,6 +19468,7 @@
         );
         return {
           items: [picked],
+          allItems: out,
           currentIndex: routeIndex,
           totalCount: totalSlots,
           info,
@@ -13325,6 +19478,7 @@
     }
     return {
       items: out,
+      allItems: out,
       currentIndex: 0,
       totalCount: out.length,
       info,
@@ -13378,7 +19532,12 @@
         const routeKey = location.pathname;
         const routeChanged = existingBtn.getAttribute('data-xenh-route') !== routeKey;
         const epochChanged = existingBtn._xenhDlEpoch !== state.downloadedMediaEpoch;
-        if (routeChanged || (epochChanged && !existingBtn.classList.contains('xenh-downloaded'))) {
+        const needsHydrate = Boolean(existingBtn._xenhNeedsHydrateTip);
+        if (
+          routeChanged ||
+          needsHydrate ||
+          (epochChanged && !existingBtn.classList.contains('xenh-downloaded'))
+        ) {
           if (routeChanged && existingBtn._xenhResetTimer) {
             clearTimeout(existingBtn._xenhResetTimer);
             existingBtn._xenhResetTimer = 0;
@@ -13430,7 +19589,9 @@
       if (
         !isElementNode(dialog) ||
         dialog.id === 'xenh-panel-modal' ||
-        dialog.id === 'xenh-confirm-modal'
+        dialog.id === 'xenh-confirm-modal' ||
+        dialog.id === 'xenh-stitch-modal' ||
+        (dialog.closest && dialog.closest('[data-xenh-own="1"]'))
       ) {
         continue;
       }
@@ -13543,12 +19704,13 @@
     const imgTarget = isFocal ? 'orig' : 'large';
     const domHasMedia = cfg.enableMediaDownloadBtn ? hasTweetMediaInDom(article) : false;
 
+    // Scan sensitive buttons BEFORE DOM injections so getComputedStyle never flushes our own writes
+    if (ctx.sensitiveActive) scanSensitiveButtonsInScope(article);
     if (group && cfg.enableCopyBtn) injectCopyButton(article, group, info, isFocal);
     if (group && cfg.enableMediaDownloadBtn) {
       injectDownloadButton(article, info, group, isFocal, domHasMedia);
     }
     if (cfg.forceMaxMediaQuality) upgradeMediaQualityIn(article, imgTarget);
-    if (ctx.sensitiveActive) scanSensitiveButtonsInScope(article);
 
     const cell = findTweetCellContainer(article);
     if (!info) {
@@ -13562,10 +19724,17 @@
 
     if (cfg.enableQuickBlockBtn) injectBlockButton(article, info, ctx.self);
 
-    // Hide already-blocked users' tweets if configured (never the focal tweet of a status page),
+    // Hide already-blocked (or rate-limit retry queued) users' tweets if configured (never the focal tweet),
     // and clean up stale hidden markers when X recycles a virtualized cellInnerDiv.
+    const selfUid = ctx.self && ctx.self.uid;
     const shouldHideCell =
-      Boolean(cfg.hideBlockedTweetsInDom && info.userId && isUserBlockedNow(info)) && !isFocal;
+      Boolean(
+        cfg.hideBlockedTweetsInDom &&
+          info.userId &&
+          (isUserBlockedNow(info) ||
+            state.adQueuedIds.has(info.userId) ||
+            (selfUid && isBlockCreateQueuedInRateLimitStore(selfUid, info.userId)))
+      ) && !isFocal;
     if (cell) {
       if (shouldHideCell) {
         cell.classList.add('xenh-blocked-tweet-cell');
@@ -13697,7 +19866,7 @@
     if (btn.getAttribute('aria-disabled') === 'true' || btn.disabled) return true;
     if (
       btn.closest(
-        '#xenh-panel-backdrop, #xenh-confirm-backdrop, #xenh-profile-likes-feed, #xenh-likes-img-lightbox, #xenh-follow-filter-host, #xenh-follow-subbar-host, [role="group"], [role="radiogroup"], [data-testid="User-Name"], [data-testid="tweetText"], [data-testid="cardPoll"]'
+        '#xenh-panel-backdrop, #xenh-confirm-backdrop, #xenh-stitch-backdrop, #xenh-dl-capsule, #xenh-profile-likes-feed, #xenh-likes-img-lightbox, #xenh-follow-filter-host, #xenh-follow-subbar-host, [role="group"], [role="radiogroup"], [data-testid="User-Name"], [data-testid="tweetText"], [data-testid="cardPoll"]'
       )
     ) {
       return true;
@@ -13731,9 +19900,13 @@
     }
   }
 
-  function hasBlurInSubtree(root) {
+  function hasBlurInSubtree(root, visited) {
     if (!isElementNode(root)) return false;
     const checkNode = (node) => {
+      if (visited) {
+        if (visited.has(node)) return false;
+        visited.add(node);
+      }
       const inlineFilter = node.style && node.style.filter;
       if (inlineFilter && /blur\(/i.test(inlineFilter)) return true;
       try {
@@ -13750,8 +19923,10 @@
     while (cur && checked < 32) {
       const tag = cur.tagName;
       if (tag === 'DIV' || tag === 'IMG' || tag === 'VIDEO' || tag === 'CANVAS') {
-        checked++;
-        if (checkNode(cur)) return true;
+        if (!visited || !visited.has(cur)) {
+          checked++;
+          if (checkNode(cur)) return true;
+        }
       }
       cur = walker.nextNode();
     }
@@ -13774,6 +19949,7 @@
       )
     );
 
+    const blurVisited = new Set();
     let cur = btn.parentElement;
     for (let depth = 0; depth < 6 && cur && cur !== scopeRoot; depth++) {
       if (cur.tagName === 'ARTICLE' || cur.getAttribute('role') === 'article') break;
@@ -13784,11 +19960,11 @@
       if (!inMediaEl && cur.querySelector(MEDIA_ANCESTOR_DESC_SEL)) {
         inMediaEl = true;
       }
-      if (inMediaEl && hasBlurInSubtree(cur)) return true;
+      if (inMediaEl && hasBlurInSubtree(cur, blurVisited)) return true;
       cur = cur.parentElement;
     }
 
-    if (scopeRoot && scopeRoot !== document.body && inMediaEl && hasBlurInSubtree(scopeRoot)) {
+    if (scopeRoot && scopeRoot !== document.body && inMediaEl && hasBlurInSubtree(scopeRoot, blurVisited)) {
       const rootTxt = normalizeBtnText(scopeRoot);
       if (!SENSITIVE_EXCLUDE_CONTEXT_RE.test(rootTxt)) return true;
     }
@@ -13930,9 +20106,12 @@
     //    (Tweet articles are handled incrementally by processArticle -> scanSensitiveButtonsInScope.)
     const modalScopes = Array.from(document.querySelectorAll('[aria-modal="true"], [role="dialog"]')).filter(
       (m) =>
-        !m.closest('#xenh-panel-backdrop, #xenh-confirm-backdrop, #xenh-likes-img-lightbox') &&
+        !m.closest(
+          '#xenh-panel-backdrop, #xenh-confirm-backdrop, #xenh-stitch-backdrop, #xenh-likes-img-lightbox, [data-xenh-closing="1"]'
+        ) &&
         m.id !== 'xenh-panel-modal' &&
         m.id !== 'xenh-confirm-modal' &&
+        m.id !== 'xenh-stitch-modal' &&
         m.id !== 'xenh-likes-img-lightbox'
     );
     for (const scope of modalScopes) {
@@ -13943,15 +20122,12 @@
     if (primary && (MEDIA_ROUTE_RE.test(location.pathname) || location.pathname.startsWith('/search'))) {
       const gridItems = primary.querySelectorAll('[role="listitem"]');
       for (const li of gridItems) {
-        const liTextLen = (li.textContent || '').length;
-        if (sensitiveNegGridCache.get(li) === liTextLen) continue;
-        if (li.querySelector(`${ARTICLE_SEL}, [data-testid="UserCell"]`)) {
-          sensitiveNegGridCache.set(li, liTextLen);
-          continue;
-        }
+        if (li.querySelector(`${ARTICLE_SEL}, [data-testid="UserCell"]`)) continue;
+        const liSig = `${li.childElementCount}|${(li.textContent || '').length}`;
+        if (sensitiveNegGridCache.get(li) === liSig) continue;
         const liText = normalizeBtnText(li);
         if (SENSITIVE_EXCLUDE_CONTEXT_RE.test(liText)) {
-          sensitiveNegGridCache.set(li, liTextLen);
+          sensitiveNegGridCache.set(li, liSig);
           continue;
         }
         const btns = li.querySelectorAll('button, [role="button"]');
@@ -13965,11 +20141,10 @@
             SENSITIVE_WARNING_TEXT_RE.test(liText) ||
             hasBlurInSubtree(li)
           ) {
-            safeClickSensitiveButton(btn);
-            clickedAny = true;
+            if (safeClickSensitiveButton(btn)) clickedAny = true;
           }
         }
-        if (!clickedAny) sensitiveNegGridCache.set(li, liTextLen);
+        if (!clickedAny) sensitiveNegGridCache.set(li, liSig);
       }
     }
 
@@ -13978,12 +20153,10 @@
       const isDetailPage = STATUS_PATH_RE.test(location.pathname);
       const cells = primary.querySelectorAll('[data-testid="cellInnerDiv"], ul > li[data-index]');
       for (const cell of cells) {
-        const cellSig = `${isDetailPage ? 1 : 0}|${(cell.textContent || '').length}`;
+        // Skip normal tweet & user cells BEFORE touching cell.textContent (avoids full subtree text concat on scroll)
+        if (cell.querySelector(`${ARTICLE_SEL}, [data-testid="UserCell"]`)) continue;
+        const cellSig = `${isDetailPage ? 1 : 0}|${cell.childElementCount}|${(cell.textContent || '').length}`;
         if (sensitiveNegCellCache.get(cell) === cellSig) continue;
-        if (cell.querySelector(`${ARTICLE_SEL}, [data-testid="UserCell"]`)) {
-          sensitiveNegCellCache.set(cell, cellSig);
-          continue;
-        }
         const cellText = normalizeBtnText(cell);
         if (!cellText || SENSITIVE_EXCLUDE_CONTEXT_RE.test(cellText)) {
           sensitiveNegCellCache.set(cell, cellSig);
@@ -14004,9 +20177,10 @@
             SENSITIVE_SHOW_BTN_RE.test(text) ||
             (isSensitiveReplyCell && SENSITIVE_REPLY_BTN_RE.test(text))
           ) {
-            safeClickSensitiveButton(btn);
-            clickedAny = true;
-            break;
+            if (safeClickSensitiveButton(btn)) {
+              clickedAny = true;
+              break;
+            }
           }
         }
         if (!clickedAny) sensitiveNegCellCache.set(cell, cellSig);
@@ -16629,7 +22803,7 @@
     });
     searchInput.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Escape' && searchInput.value) {
+      if (e.key === 'Escape' && !isComposing && !e.isComposing && e.keyCode !== 229 && searchInput.value) {
         e.preventDefault();
         searchInput.value = '';
         isComposing = false;
@@ -17878,14 +24052,6 @@
   });
   const baseUiTabFlipMap = new WeakMap();
 
-  function isReducedMotionPreferred() {
-    try {
-      return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    } catch (_) {
-      return false;
-    }
-  }
-
   function isBaseUiTablist(tablist) {
     return Boolean(tablist && tablist.querySelector('[data-tab-underline="true"]'));
   }
@@ -18100,7 +24266,7 @@
         prevRect &&
         prevRect.width > 0 &&
         !document.hidden &&
-        !isReducedMotionPreferred()
+        !prefersReducedMotion()
       ) {
         const dx = prevRect.left - cur.rect.left;
         const sx = prevRect.width / cur.rect.width;
@@ -19064,7 +25230,6 @@
   let inlineLikesViewMounted = true; // conservative initial value: first pass may clean up
   let wasInlineLikesActive = false;
   let inlineLikesSentinelObserver = null;
-  let inlineLikesVideoObserver = null;
 
   const NATIVE_VOLUME_KEY_LEGACY = 'volume';
   const NATIVE_VOLUME_KEY_XWEB = 'x-video:volume';
@@ -20290,7 +26455,6 @@
         },
         { rootMargin: '0px', threshold: INLINE_LIKES_VISIBLE_THRESHOLDS }
       );
-      inlineLikesVideoObserver = inlineLikesVideoMgr.visObserver;
     }
 
     if (!inlineLikesVideoMgr.keepAliveObserver) {
@@ -20475,16 +26639,16 @@
       } catch (_) {}
       inlineLikesVideoMgr.keepAliveObserver = null;
     }
-    inlineLikesVideoObserver = null;
   }
 
-  function closeInlineLikesImageLightbox() {
+  function closeInlineLikesImageLightbox(immediate = false) {
+    const isImmediate = immediate === true;
     const existing = document.getElementById('xenh-likes-img-lightbox');
     if (existing) {
       if (typeof existing._xenhCleanup === 'function') {
-        existing._xenhCleanup();
+        existing._xenhCleanup(isImmediate);
       } else {
-        existing.remove();
+        dismissOverlayWithMotion(existing, { immediate: isImmediate, durationMs: 140 });
       }
     }
   }
@@ -21402,15 +27566,17 @@
   }
 
   function openInlineLikesImageLightbox(photos, startIdx, model) {
-    closeInlineLikesImageLightbox();
+    closeInlineLikesImageLightbox(true);
     if (!Array.isArray(photos) || photos.length === 0) return;
     let idx = Math.max(0, Math.min(startIdx, photos.length - 1));
 
     const overlay = document.createElement('div');
     overlay.id = 'xenh-likes-img-lightbox';
+    overlay.className = 'xenh-backdrop-lightbox';
 
     const img = document.createElement('img');
     img.className = 'xenh-plikes-lb-img';
+    img.decoding = 'async';
     overlay.appendChild(img);
 
     const closeBtn = document.createElement('button');
@@ -21453,19 +27619,43 @@
 
     const buildSlideBundle = () => {
       const cur = photos[idx];
+      const allPhotoItems = photos.map((p, pi) => ({
+        url: p.origUrl || p.displayUrl,
+        ext: p.ext || 'jpg',
+        kind: 'photo',
+        slotIndex: pi + 1,
+        width: p.width || 0,
+        height: p.height || 0,
+      }));
       return {
-        items: [{ url: cur.origUrl || cur.displayUrl, ext: cur.ext || 'jpg', kind: 'photo' }],
+        items: [allPhotoItems[idx] || { url: cur.origUrl || cur.displayUrl, ext: cur.ext || 'jpg', kind: 'photo' }],
+        allItems: allPhotoItems,
         totalCount: photos.length,
         currentIndex: idx + 1,
         tweetUrl: `https://x.com${model.tweetPath}`,
-        info: { screenName: model.screenName, tweetId: model.tweetId },
+        info: {
+          screenName: model.screenName,
+          name: model.name,
+          tweetId: model.tweetId,
+          createdAt: model.createdAt,
+          text: model.rawText,
+        },
       };
     };
 
-    const syncSlide = () => {
+    const syncSlide = (dir = 0) => {
       const cur = photos[idx];
       img.src = cur.origUrl || cur.displayUrl;
       img.alt = cur.alt || '';
+      if (dir !== 0 && !prefersReducedMotion() && typeof img.animate === 'function') {
+        img.animate(
+          [
+            { opacity: 0.45, transform: `translate3d(${dir > 0 ? 14 : -14}px, 0, 0) scale(0.985)` },
+            { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+          ],
+          { duration: 180, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+        );
+      }
       if (prevBtn) prevBtn.style.display = idx > 0 ? 'inline-flex' : 'none';
       if (nextBtn) nextBtn.style.display = idx < photos.length - 1 ? 'inline-flex' : 'none';
       if (dlBtn) {
@@ -21479,29 +27669,31 @@
       }
     };
 
-    const cleanup = () => {
+    const cleanup = (immediate = false) => {
       window.removeEventListener('keydown', onKey, true);
       overlay._xenhCleanup = null;
-      overlay.remove();
+      dismissOverlayWithMotion(overlay, { immediate: immediate === true, durationMs: 140 });
       scheduleInlineLikesPlaybackUpdate({ immediate: true });
     };
     overlay._xenhCleanup = cleanup;
     pauseAllInlineLikesVideos({ keepManual: true, preserveUserPaused: true });
     const onKey = (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (document.getElementById('xenh-stitch-backdrop')) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         cleanup();
       } else if (e.key === 'ArrowLeft' && idx > 0) {
         e.preventDefault();
         e.stopPropagation();
         idx--;
-        syncSlide();
+        syncSlide(-1);
       } else if (e.key === 'ArrowRight' && idx < photos.length - 1) {
         e.preventDefault();
         e.stopPropagation();
         idx++;
-        syncSlide();
+        syncSlide(1);
       }
     };
 
@@ -21514,7 +27706,7 @@
         e.stopPropagation();
         if (idx > 0) {
           idx--;
-          syncSlide();
+          syncSlide(-1);
         }
       });
     }
@@ -21523,16 +27715,24 @@
         e.stopPropagation();
         if (idx < photos.length - 1) {
           idx++;
-          syncSlide();
+          syncSlide(1);
         }
       });
     }
     if (dlBtn) {
       dlBtn.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (dlBtn._xenhSuppressNextClick) {
+          dlBtn._xenhSuppressNextClick = false;
+          return;
+        }
+        dlBtn._xenhCapsuleSuppressedUntilLeave = true;
+        hideHoverTooltip();
+        hideDownloadCapsule(true);
         if (dlBtn.classList.contains('xenh-busy')) return;
         runMediaDownload(dlBtn, buildSlideBundle(), '20px');
       });
+      attachDownloadButtonStitchTriggers(dlBtn, { getBundle: buildSlideBundle, svgWidth: '20px' });
     }
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay) cleanup();
@@ -23203,18 +29403,28 @@
     if (state.config.enableMediaDownloadBtn && model.media.length > 0) {
       const dlItems = model.media
         .filter((m) => m.origUrl)
-        .map((m) => ({
+        .map((m, mi) => ({
           url: m.origUrl,
           ext: m.ext || (m.type === 'photo' ? 'jpg' : 'mp4'),
           kind: m.type === 'photo' ? 'photo' : m.type === 'animated_gif' ? 'gif' : 'video',
+          slotIndex: mi + 1,
+          width: m.width || 0,
+          height: m.height || 0,
         }));
       if (dlItems.length > 0) {
         const dlBundle = {
           items: dlItems,
+          allItems: dlItems,
           totalCount: dlItems.length,
           currentIndex: 0,
           tweetUrl: `https://x.com${model.tweetPath}`,
-          info: { screenName: model.screenName, tweetId: model.tweetId },
+          info: {
+            screenName: model.screenName,
+            name: model.name,
+            tweetId: model.tweetId,
+            createdAt: model.createdAt,
+            text: model.rawText,
+          },
         };
         const dlBtn = document.createElement('button');
         dlBtn.type = 'button';
@@ -23222,10 +29432,17 @@
         applyDownloadButtonIdleState(dlBtn, dlBundle, '18.75px');
         dlBtn.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (dlBtn._xenhSuppressNextClick) {
+            dlBtn._xenhSuppressNextClick = false;
+            return;
+          }
+          dlBtn._xenhCapsuleSuppressedUntilLeave = true;
           hideHoverTooltip();
+          hideDownloadCapsule(true);
           if (dlBtn.classList.contains('xenh-busy')) return;
           runMediaDownload(dlBtn, dlBundle, '18.75px');
         });
+        attachDownloadButtonStitchTriggers(dlBtn, { getBundle: () => dlBundle, svgWidth: '18.75px' });
         actRight.appendChild(dlBtn);
       }
     }
@@ -23544,6 +29761,7 @@
 
   function renderInlineLikesFeed(route, preResolved) {
     if (!isInlineLikesViewRequested()) return;
+    ensureProfileLikesStyles();
     ensureVideoVolumeSyncInstalled();
     refreshVideoVolumeFromNativeStorage();
     const primary =
@@ -24427,19 +30645,6 @@
     // Sync inline Likes feed & native tab muting state
     if (inlineActive) {
       const justEnteredLikes = !wasInlineLikesActive;
-      wasInlineLikesActive = true;
-      inlineLikesViewMounted = true;
-      tablist.classList.add('xenh-likes-view-active');
-      tablist.style.setProperty('--xenh-tab-muted-color', theme.muted);
-      const nativeTabs = tablist.querySelectorAll(
-        '[role="tab"]:not(.xenh-likes-tab-link)[aria-selected="true"], [role="tab"]:not(.xenh-likes-tab-link)[data-active]'
-      );
-      for (const nt of nativeTabs) {
-        if (nt.querySelector('[data-xenh-muted-indicator="1"]')) continue;
-        const ind = nt.querySelector('[data-tab-underline="true"]') || findActiveIndicatorInTab(nt);
-        if (ind) ind.setAttribute('data-xenh-muted-indicator', '1');
-      }
-
       const il = state.inlineLikes;
       const myUid = getLoggedInUserId();
       const now = Date.now();
@@ -24458,6 +30663,39 @@
         il.loadedAt > 0 &&
         now - il.loadedAt > 10 * 60_000 &&
         (!il.lastAttemptAt || now - il.lastAttemptAt > 30_000);
+
+      // Fast-exit when Likes feed is already mounted and active (avoids per-mutation tablist/storage churn)
+      if (
+        !justEnteredLikes &&
+        !needInitialLoad &&
+        !staleOnEnter &&
+        tablist.classList.contains('xenh-likes-view-active')
+      ) {
+        const existingFeed = document.getElementById('xenh-profile-likes-feed');
+        const existingList = existingFeed && existingFeed.querySelector('.xenh-plikes-list');
+        if (
+          existingFeed &&
+          existingFeed.isConnected &&
+          existingList &&
+          existingList.children.length === il.items.length
+        ) {
+          return;
+        }
+      }
+
+      wasInlineLikesActive = true;
+      inlineLikesViewMounted = true;
+      tablist.classList.add('xenh-likes-view-active');
+      tablist.style.setProperty('--xenh-tab-muted-color', theme.muted);
+      const nativeTabs = tablist.querySelectorAll(
+        '[role="tab"]:not(.xenh-likes-tab-link)[aria-selected="true"], [role="tab"]:not(.xenh-likes-tab-link)[data-active]'
+      );
+      for (const nt of nativeTabs) {
+        if (nt.querySelector('[data-xenh-muted-indicator="1"]')) continue;
+        const ind = nt.querySelector('[data-tab-underline="true"]') || findActiveIndicatorInTab(nt);
+        if (ind) ind.setAttribute('data-xenh-muted-indicator', '1');
+      }
+
       if (needInitialLoad || staleOnEnter) {
         fetchProfileLikesPage(route, { reset: true });
       } else {
@@ -24483,18 +30721,6 @@
           items: [
             {
               type: 'toggle',
-              key: 'enableCopyBtn',
-              titleKey: 'set_enableCopyBtn_t',
-              descKey: 'set_enableCopyBtn_d',
-            },
-            {
-              type: 'toggle',
-              key: 'enableMediaDownloadBtn',
-              titleKey: 'set_enableMediaDownloadBtn_t',
-              descKey: 'set_enableMediaDownloadBtn_d',
-            },
-            {
-              type: 'toggle',
               key: 'enableQuickBlockBtn',
               titleKey: 'set_enableQuickBlockBtn_t',
               descKey: 'set_enableQuickBlockBtn_d',
@@ -24504,6 +30730,19 @@
               key: 'hideBlockedTweetsInDom',
               titleKey: 'set_hideBlockedTweetsInDom_t',
               descKey: 'set_hideBlockedTweetsInDom_d',
+            },
+            {
+              type: 'toggle',
+              key: 'enableCopyBtn',
+              titleKey: 'set_enableCopyBtn_t',
+              descKey: 'set_enableCopyBtn_d',
+            },
+            {
+              type: 'toggle',
+              key: 'enableMediaDownloadBtn',
+              titleKey: 'set_enableMediaDownloadBtn_t',
+              descKey: 'set_enableMediaDownloadBtn_d',
+              subRenderer: renderDownloadNamingSubPanel,
             },
           ],
         },
@@ -24551,12 +30790,18 @@
               key: 'hideProfileVerifyUpsell',
               titleKey: 'set_hideProfileVerifyUpsell_t',
               descKey: 'set_hideProfileVerifyUpsell_d',
+              iconRenderer: () => {
+                const svg = createSvgIcon(ICONS.verified, '16px');
+                svg.style.color = 'rgb(29, 155, 240)';
+                return svg;
+              },
             },
             {
               type: 'toggle',
               key: 'hideWhatsHappeningAds',
               titleKey: 'set_hideWhatsHappeningAds_t',
               descKey: 'set_hideWhatsHappeningAds_d',
+              iconRenderer: () => createSvgIcon(ICONS.promoted, '16px'),
             },
           ],
         },
@@ -25279,11 +31524,18 @@
     clearPoolBtn.textContent = t('clear_btn');
     clearPoolBtn.disabled = stats.total === 0 || state.syncRunning;
     clearPoolBtn.addEventListener('click', () => {
-      state.sharedAdBlockPool = {};
-      saveSharedAdPool({}, { replace: true });
-      state.syncStatusText = t('pool_cleared_status');
-      requestPanelRender({ immediate: true });
-      showToast(t('pool_cleared_toast'));
+      openConfirmDialog({
+        title: t('pool_clear_confirm_t'),
+        message: t('pool_clear_confirm_m', { n: stats.total }),
+        confirmText: t('clear_btn'),
+        onConfirm: () => {
+          state.sharedAdBlockPool = {};
+          saveSharedAdPool({}, { replace: true });
+          state.syncStatusText = t('pool_cleared_status');
+          requestPanelRender({ immediate: true });
+          showToast(t('pool_cleared_toast'));
+        },
+      });
     });
     actions.appendChild(clearPoolBtn);
 
@@ -25461,9 +31713,9 @@
     container.appendChild(card);
   }
 
-  function closeConfirmDialog() {
+  function closeConfirmDialog(immediate = false) {
     const existing = document.getElementById('xenh-confirm-backdrop');
-    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    if (existing) dismissOverlayWithMotion(existing, { immediate: immediate === true, durationMs: 130 });
   }
 
   function openConfirmDialog({
@@ -25473,17 +31725,19 @@
     cancelText = t('cancel_default'),
     onConfirm,
   }) {
-    closeConfirmDialog();
+    closeConfirmDialog(true);
     const theme = getThemePalette();
 
     const backdrop = document.createElement('div');
     backdrop.id = 'xenh-confirm-backdrop';
+    backdrop.className = 'xenh-backdrop-confirm';
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) closeConfirmDialog();
     });
 
     const modal = document.createElement('div');
     modal.id = 'xenh-confirm-modal';
+    modal.className = 'xenh-confirm-modal';
     modal.setAttribute('role', 'alertdialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-label', title || t('confirm_title_default'));
@@ -25621,6 +31875,13 @@
       swBtn.addEventListener('click', onToggle);
       tile.addEventListener('click', onToggle);
 
+      if (item.iconNode) {
+        const iconWrap = document.createElement('span');
+        iconWrap.className = 'xenh-tile-icon';
+        iconWrap.setAttribute('aria-hidden', 'true');
+        iconWrap.appendChild(item.iconNode);
+        tile.appendChild(iconWrap);
+      }
       tile.appendChild(info);
       tile.appendChild(swBtn);
       grid.appendChild(tile);
@@ -25642,6 +31903,11 @@
 
     const titleLine = document.createElement('div');
     titleLine.className = 'xenh-setting-title-line';
+    const navIconWrap = document.createElement('span');
+    navIconWrap.className = 'xenh-setting-icon';
+    navIconWrap.setAttribute('aria-hidden', 'true');
+    navIconWrap.appendChild(createSvgIcon(ICONS.sliders, '16px'));
+    titleLine.appendChild(navIconWrap);
     const title = document.createElement('span');
     title.className = 'xenh-setting-title';
     title.textContent = t('hide_nav_t');
@@ -25711,6 +31977,7 @@
       items: TWEET_BUTTON_PRESET_KEYS.map((key) => ({
         key,
         label: getTweetButtonFallbackLabel(key),
+        iconNode: getTweetButtonUiIcon(key, '18px'),
       })),
       hiddenMap,
       ariaHideKey: 'aria_hide_tbtn',
@@ -26256,7 +32523,7 @@
         const desc = getNavItemDescriptor(child);
         if (!desc || seen.has(desc.key)) continue;
         seen.add(desc.key);
-        items.push({ key: desc.key, label: desc.label, inCurrentNav: true });
+        items.push({ key: desc.key, label: desc.label, el: desc.el, inCurrentNav: true });
       }
     }
 
@@ -26301,6 +32568,7 @@
       items: collectSidebarManageItems().map((item) => ({
         key: item.key,
         label: item.label,
+        iconNode: getSidebarItemUiIcon(item.key, item.el, '18px'),
         subText: !item.inCurrentNav ? t('not_shown_on_page') : '',
       })),
       hiddenMap: state.config.hiddenSidebarItems || {},
@@ -26509,19 +32777,8 @@
 
     const heading = extractRightCardHeading(slot);
 
-    if (slot.querySelector('a[href^="https://grok.com"], a[href^="/i/grok"]')) {
-      return { key: 'grok_upsell', label: heading || getRightSidebarFallbackLabel('grok_upsell') };
-    }
-
-    if (
-      slot.querySelector('a[href^="/i/premium"], [data-testid="super-upsell-UpsellCardRenderProperties"]') ||
-      /^(订阅\s*Premium|訂閱\s*Premium|Subscribe to Premium|升級到\s*Premium|プレミアムにサブスクライブ|Premium\s*구독|Suscribirse a Premium)/i.test(
-        heading
-      )
-    ) {
-      return { key: 'premium_upsell', label: heading || getRightSidebarFallbackLabel('premium_upsell') };
-    }
-
+    // Check high-specificity structural cards FIRST so Today's News (Grok Stories) or Trends
+    // containing /i/grok links are never misclassified as grok_upsell.
     if (
       slot.querySelector('[data-testid="news_sidebar"]') ||
       /^(今日新闻|今日新聞|Today['’]s News|今日のニュース|오늘의 뉴스)/i.test(heading)
@@ -26581,6 +32838,19 @@
       return { key: 'who_to_follow', label: heading || getRightSidebarFallbackLabel('who_to_follow') };
     }
 
+    if (slot.querySelector('a[href^="https://grok.com"], a[href^="/i/grok"]')) {
+      return { key: 'grok_upsell', label: heading || getRightSidebarFallbackLabel('grok_upsell') };
+    }
+
+    if (
+      slot.querySelector('a[href^="/i/premium"], [data-testid="super-upsell-UpsellCardRenderProperties"]') ||
+      /^(订阅\s*Premium|訂閱\s*Premium|Subscribe to Premium|升級到\s*Premium|プレミアムにサブスクライブ|Premium\s*구독|Suscribirse a Premium)/i.test(
+        heading
+      )
+    ) {
+      return { key: 'premium_upsell', label: heading || getRightSidebarFallbackLabel('premium_upsell') };
+    }
+
     if (
       heading &&
       (slot.tagName === 'SECTION' ||
@@ -26615,7 +32885,9 @@
     return desc;
   }
 
-  function findBaseUiFloatingDrawerTargets({ needGrok = true, needChat = true } = {}) {
+  let lastDrawerFallbackScanAt = 0;
+
+  function findBaseUiFloatingDrawerTargets({ needGrok = true, needChat = true, allowFallbackScan = true } = {}) {
     let grokEl = null;
     let chatEl = null;
     // New X (Base UI): bottom-right floating Grok & Chat docks live inside [data-slot="xds-dock"] > [data-slot="xds-dock-window"]
@@ -26636,7 +32908,12 @@
         chatEl = winEl;
       }
     }
-    if ((needGrok && !grokEl) || (needChat && !chatEl)) {
+    if (allowFallbackScan && ((needGrok && !grokEl) || (needChat && !chatEl))) {
+      const now = Date.now();
+      if (now - lastDrawerFallbackScanAt < 1500) {
+        return { grokEl, chatEl };
+      }
+      lastDrawerFallbackScanAt = now;
       const buttons = document.querySelectorAll(
         'button[aria-label*="Grok" i], button[aria-label^="聊天"], button[aria-label^="私信"], button[aria-label^="訊息"], button[aria-label^="Chat" i], button[aria-label^="Messages" i], button[aria-label^="Mensajes" i], button[aria-label^="チャット"], button[aria-label^="채팅"]'
       );
@@ -26667,15 +32944,17 @@
     return { grokEl, chatEl };
   }
 
-  function tagBaseUiFloatingDrawers() {
+  function tagBaseUiFloatingDrawers(options) {
     const rightHidden = state.config.hiddenRightSidebarItems || {};
     const hideGrok = Boolean(rightHidden.grok_drawer);
     const hideChat = Boolean(rightHidden.chat_drawer);
     if (!hideGrok && !hideChat) return;
     if (!isNewXWebFrontend()) return;
+    const allowFallbackScan = !(options && options.allowFallbackScan === false);
     const { grokEl, chatEl } = findBaseUiFloatingDrawerTargets({
       needGrok: hideGrok,
       needChat: hideChat,
+      allowFallbackScan,
     });
     if (hideGrok && grokEl && grokEl.getAttribute('data-xenh-grok-drawer') !== '1') {
       grokEl.setAttribute('data-xenh-grok-drawer', '1');
@@ -26685,8 +32964,8 @@
     }
   }
 
-  function applyRightSidebarHiding() {
-    tagBaseUiFloatingDrawers();
+  function applyRightSidebarHiding(options) {
+    tagBaseUiFloatingDrawers({ allowFallbackScan: !(options && options.immediate) });
     const hiddenMap = state.config.hiddenRightSidebarItems || {};
     const hasHidden = Object.keys(hiddenMap).length > 0;
     if (!hasHidden && !rightSidebarHadHidden) return;
@@ -26794,6 +33073,7 @@
   }
 
   let trendAdsWereMarked = false;
+  const trendSectionScanCache = new WeakMap(); // section -> sig
 
   function applyWhatsHappeningAdHiding() {
     if (!state.config.hideWhatsHappeningAds) {
@@ -26811,6 +33091,15 @@
 
     const sections = sidebar.querySelectorAll('section');
     for (const section of sections) {
+      const secSig = `${section.childElementCount}|${(section.textContent || '').length}`;
+      if (trendSectionScanCache.get(section) === secSig) continue;
+
+      // Skip Who-to-follow / Relevant-people sections so legitimate user rows are never false-positived
+      if (section.querySelector('[data-testid="UserCell"], [data-who-to-follow], a[href^="/i/connect_people"]')) {
+        trendSectionScanCache.set(section, secSig);
+        continue;
+      }
+
       const trends = section.querySelectorAll('[data-testid="trend"]');
       const adRows = new Set();
 
@@ -26853,6 +33142,7 @@
           row.setAttribute('data-xenh-trend-ad', '1');
         }
       }
+      trendSectionScanCache.set(section, secSig);
     }
   }
 
@@ -26939,7 +33229,7 @@
         for (const child of contents.children) {
           const desc = classifyRightSidebarSlot(child, footerNav);
           if (desc && !detected.has(desc.key)) {
-            detected.set(desc.key, { key: desc.key, label: desc.label, present: true });
+            detected.set(desc.key, { key: desc.key, label: desc.label, el: child, present: true });
           }
         }
       }
@@ -26949,6 +33239,7 @@
       detected.set('grok_drawer', {
         key: 'grok_drawer',
         label: getRightSidebarFallbackLabel('grok_drawer'),
+        drawerEl: baseUiDrawers.grokEl || null,
         present: true,
       });
     }
@@ -26959,6 +33250,7 @@
       detected.set('chat_drawer', {
         key: 'chat_drawer',
         label: getRightSidebarFallbackLabel('chat_drawer'),
+        drawerEl: baseUiDrawers.chatEl || null,
         present: true,
       });
     }
@@ -26974,6 +33266,8 @@
       items.push({
         key,
         label: (live && live.label) || getRightSidebarFallbackLabel(key),
+        el: (live && live.el) || null,
+        drawerEl: (live && live.drawerEl) || null,
         present: Boolean(live),
       });
     }
@@ -27017,7 +33311,10 @@
       tileKeyAttr: 'data-xenh-right-key',
       restoreAttr: 'data-xenh-restore-right',
       emptySummary: t('select_hide_right'),
-      items: collectRightSidebarManageItems(),
+      items: collectRightSidebarManageItems().map((item) => ({
+        ...item,
+        iconNode: getRightSidebarItemUiIcon(item.key, item.el, item.drawerEl, '18px'),
+      })),
       hiddenMap: state.config.hiddenRightSidebarItems || {},
       ariaHideKey: 'aria_hide_right',
       onRestoreAll: () => {
@@ -27168,10 +33465,17 @@
     rsBtn.className = 'xenh-action-btn is-danger';
     rsBtn.textContent = t('gen_reset_btn');
     rsBtn.addEventListener('click', () => {
-      state.config = createDefaultConfig();
-      saveConfig(state.config);
-      onConfigChanged('all');
-      showToast(t('gen_reset_done'));
+      openConfirmDialog({
+        title: t('gen_reset_confirm_t'),
+        message: t('gen_reset_confirm_m'),
+        confirmText: t('gen_reset_btn'),
+        onConfirm: () => {
+          state.config = createDefaultConfig();
+          saveConfig(state.config);
+          onConfigChanged('all');
+          showToast(t('gen_reset_done'));
+        },
+      });
     });
     resetRow.appendChild(rsInfo);
     resetRow.appendChild(rsBtn);
@@ -27215,8 +33519,591 @@
     container.appendChild(card);
   }
 
+  function renderDownloadNamingSubPanel(card) {
+    if (!state.config.enableMediaDownloadBtn) return;
+
+    const createMiniFolderSvg = (sizePx) => createSvgIcon(ICONS.miniFolder, sizePx);
+    const createMiniFileSvg = (sizePx) => createSvgIcon(ICONS.miniFile, sizePx);
+
+    const attachTextUndoStack = (inputEl, onApply) => {
+      const stack = [{ val: inputEl.value, pos: inputEl.value.length, at: 0, startedAt: 0, dir: 0, kind: 'init' }];
+      let cursor = 0;
+      let composing = false;
+
+      const push = (val, pos, kind = 'discrete') => {
+        const cur = stack[cursor];
+        if (cur && cur.val === val) return;
+        const now = Date.now();
+        const delta = cur ? val.length - cur.val.length : 0;
+        const dir = delta > 0 ? 1 : delta < 0 ? -1 : 0;
+        // Coalesce continuous same-direction character typing within 350ms (capped at 1.5s per burst)
+        if (
+          kind === 'typing' &&
+          cur &&
+          cur.kind === 'typing' &&
+          dir !== 0 &&
+          cur.dir === dir &&
+          now - cur.at < 350 &&
+          now - (cur.startedAt || cur.at) < 1500 &&
+          Math.abs(delta) === 1
+        ) {
+          cur.val = val;
+          cur.pos = pos;
+          cur.at = now;
+          return;
+        }
+        stack.splice(cursor + 1);
+        stack.push({ val, pos, at: now, startedAt: now, dir, kind });
+        if (stack.length > 80) stack.shift();
+        cursor = stack.length - 1;
+      };
+
+      inputEl.addEventListener('compositionstart', () => {
+        composing = true;
+      });
+      inputEl.addEventListener('compositionend', () => {
+        composing = false;
+        push(
+          inputEl.value,
+          typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length,
+          'discrete'
+        );
+        onApply(inputEl.value, { immediate: true });
+      });
+      inputEl.addEventListener('keydown', (e) => {
+        if (composing || e.isComposing || e.keyCode === 229) return;
+        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+        const key = String(e.key || '').toLowerCase();
+        if (key === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (cursor > 0) {
+            cursor--;
+            const entry = stack[cursor];
+            inputEl.value = entry.val;
+            try {
+              inputEl.setSelectionRange(entry.pos, entry.pos);
+            } catch (_) {}
+            onApply(entry.val, { immediate: true });
+          }
+        } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (cursor < stack.length - 1) {
+            cursor++;
+            const entry = stack[cursor];
+            inputEl.value = entry.val;
+            try {
+              inputEl.setSelectionRange(entry.pos, entry.pos);
+            } catch (_) {}
+            onApply(entry.val, { immediate: true });
+          }
+        }
+      });
+
+      return {
+        push,
+        isComposing: () => composing,
+      };
+    };
+
+    const wrap = document.createElement('div');
+    wrap.className = 'xenh-naming-row';
+
+    // Header
+    const head = document.createElement('div');
+    head.className = 'xenh-naming-head';
+
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'xenh-naming-title-wrap';
+
+    const titleEl = document.createElement('span');
+    titleEl.className = 'xenh-naming-title';
+    titleEl.textContent = t('dl_naming_t');
+
+    const subEl = document.createElement('span');
+    subEl.className = 'xenh-naming-sub';
+    subEl.textContent = t('dl_naming_d');
+
+    titleWrap.appendChild(titleEl);
+    titleWrap.appendChild(subEl);
+
+    const controls = document.createElement('div');
+    controls.className = 'xenh-naming-controls';
+
+    const presetSelect = document.createElement('select');
+    presetSelect.className = 'xenh-select-pill';
+    presetSelect.setAttribute('aria-label', t('dl_naming_t'));
+    for (const p of DOWNLOAD_FILENAME_PRESETS) {
+      const opt = document.createElement('option');
+      opt.value = p.tpl;
+      opt.textContent = t(p.labelKey);
+      presetSelect.appendChild(opt);
+    }
+    const customOpt = document.createElement('option');
+    customOpt.value = '__custom__';
+    customOpt.textContent = t('dl_naming_preset_custom');
+    customOpt.hidden = true;
+    presetSelect.appendChild(customOpt);
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'xenh-action-btn';
+    resetBtn.textContent = t('dl_naming_reset');
+
+    controls.appendChild(presetSelect);
+    controls.appendChild(resetBtn);
+    head.appendChild(titleWrap);
+    head.appendChild(controls);
+    wrap.appendChild(head);
+
+    // Unified 2-Row Grouped Path Input Box (Folder + Filename; empty folder = root save)
+    const pathGroup = document.createElement('div');
+    pathGroup.className = 'xenh-path-group';
+
+    const folderInputRow = document.createElement('div');
+    folderInputRow.className = 'xenh-path-row';
+
+    const folderFieldTag = document.createElement('span');
+    folderFieldTag.className = 'xenh-path-field-tag';
+    folderFieldTag.appendChild(createMiniFolderSvg(12));
+    const folderFieldText = document.createElement('span');
+    folderFieldText.textContent = t('dl_naming_folder_field');
+    folderFieldTag.appendChild(folderFieldText);
+
+    const folderInput = document.createElement('input');
+    folderInput.type = 'text';
+    folderInput.className = 'xenh-naming-input';
+    folderInput.setAttribute('data-xenh-live-input', '1');
+    folderInput.setAttribute('spellcheck', 'false');
+    folderInput.setAttribute('autocomplete', 'off');
+    folderInput.setAttribute('maxlength', '120');
+    folderInput.setAttribute('aria-label', t('dl_naming_folder_field'));
+    folderInput.value = state.config.mediaArchiveFolder || '';
+
+    const clearFolderBtn = document.createElement('button');
+    clearFolderBtn.type = 'button';
+    clearFolderBtn.className = 'xenh-folder-clear';
+    clearFolderBtn.textContent = '×';
+    clearFolderBtn.title = t('dl_naming_folder_clear');
+    clearFolderBtn.setAttribute('aria-label', t('dl_naming_folder_clear'));
+
+    const slashSuffix = document.createElement('span');
+    slashSuffix.className = 'xenh-naming-ext';
+    slashSuffix.textContent = '/';
+
+    folderInputRow.appendChild(folderFieldTag);
+    folderInputRow.appendChild(folderInput);
+    folderInputRow.appendChild(clearFolderBtn);
+    folderInputRow.appendChild(slashSuffix);
+
+    const fileInputRow = document.createElement('div');
+    fileInputRow.className = 'xenh-path-row is-active-target';
+
+    const fileFieldTag = document.createElement('span');
+    fileFieldTag.className = 'xenh-path-field-tag';
+    fileFieldTag.appendChild(createMiniFileSvg(12));
+    const fileFieldText = document.createElement('span');
+    fileFieldText.textContent = t('dl_naming_file_field');
+    fileFieldTag.appendChild(fileFieldText);
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'xenh-naming-input';
+    input.setAttribute('data-xenh-live-input', '1');
+    input.setAttribute('spellcheck', 'false');
+    input.setAttribute('autocomplete', 'off');
+    input.setAttribute('maxlength', '160');
+    input.setAttribute('aria-label', t('dl_naming_t'));
+    input.placeholder = DEFAULT_CONFIG.mediaFilenameTemplate;
+    input.value = state.config.mediaFilenameTemplate || DEFAULT_CONFIG.mediaFilenameTemplate;
+
+    const extHint = document.createElement('span');
+    extHint.className = 'xenh-naming-ext';
+    extHint.textContent = '.jpg / .mp4';
+
+    fileInputRow.appendChild(fileFieldTag);
+    fileInputRow.appendChild(input);
+    fileInputRow.appendChild(extHint);
+
+    pathGroup.appendChild(folderInputRow);
+    pathGroup.appendChild(fileInputRow);
+    wrap.appendChild(pathGroup);
+
+    let activeTargetInput = 'file'; // 'folder' | 'file'
+    const setActiveTargetInput = (which) => {
+      activeTargetInput = which === 'folder' ? 'folder' : 'file';
+      folderInputRow.classList.toggle('is-active-target', activeTargetInput === 'folder');
+      fileInputRow.classList.toggle('is-active-target', activeTargetInput === 'file');
+    };
+    folderInput.addEventListener('focus', () => setActiveTargetInput('folder'));
+    input.addEventListener('focus', () => setActiveTargetInput('file'));
+
+    const tokenSpecs = [
+      { tok: '{handle}', labelKey: 'dl_naming_tok_handle' },
+      { tok: '{name}', labelKey: 'dl_naming_tok_name' },
+      { tok: '{id}', labelKey: 'dl_naming_tok_id' },
+      { tok: '{index}', labelKey: 'dl_naming_tok_index' },
+      { tok: '{date}', labelKey: 'dl_naming_tok_date' },
+      { tok: '{time}', labelKey: 'dl_naming_tok_time' },
+      { tok: '{type}', labelKey: 'dl_naming_tok_type' },
+      { tok: '{text}', labelKey: 'dl_naming_tok_text' },
+    ];
+    const tokenList = document.createElement('div');
+    tokenList.className = 'xenh-token-list';
+
+    const preview = document.createElement('div');
+    preview.className = 'xenh-naming-preview';
+
+    const makePreviewRow = (labelKey, trailingNoteKey) => {
+      const r = document.createElement('div');
+      r.className = 'xenh-np-row';
+      const k = document.createElement('span');
+      k.className = 'xenh-np-k';
+      k.textContent = t(labelKey);
+      const v = document.createElement('span');
+      v.className = 'xenh-np-v';
+      r.appendChild(k);
+      r.appendChild(v);
+      if (trailingNoteKey) {
+        const note = document.createElement('span');
+        note.className = 'xenh-np-note';
+        note.textContent = t(trailingNoteKey);
+        r.appendChild(note);
+      }
+      preview.appendChild(r);
+      return v;
+    };
+    const pvSingle = makePreviewRow('dl_naming_pv_single');
+    const pvMulti = makePreviewRow('dl_naming_pv_multi', 'dl_naming_pv_multi_note');
+    const pvVideo = makePreviewRow('dl_naming_pv_video');
+    const pvStitch = makePreviewRow('dl_naming_pv_stitch');
+
+    const renderPreviewVal = (el, built) => {
+      el.replaceChildren();
+      if (built.dirPath) {
+        const dirSpan = document.createElement('span');
+        dirSpan.className = 'xenh-np-dir';
+        dirSpan.appendChild(createMiniFolderSvg(11));
+        dirSpan.appendChild(document.createTextNode(`${built.dirPath}/`));
+        el.appendChild(dirSpan);
+      }
+      el.appendChild(document.createTextNode(built.basename));
+      el.title = built.filename;
+    };
+
+    const sampleCtx = {
+      handle: 'youlili0059',
+      name: '游离离',
+      tweetId: '2120898321179185295',
+      createdAt: '2026-12-15T06:30:22.000Z',
+      text: '#Kazuha 之前给生贺活动画的图',
+    };
+
+    const syncPresetAndPreview = () => {
+      const trimmedTpl = input.value.trim();
+      const trimmedFolder = folderInput.value.trim();
+
+      const matchedTpl = DOWNLOAD_FILENAME_PRESETS.find((p) => p.tpl === trimmedTpl);
+      presetSelect.value = matchedTpl ? matchedTpl.tpl : '__custom__';
+      clearFolderBtn.classList.toggle('is-hidden', !folderInput.value);
+
+      resetBtn.disabled = trimmedTpl === DEFAULT_CONFIG.mediaFilenameTemplate && !trimmedFolder;
+      resetBtn.style.opacity = resetBtn.disabled ? '0.45' : '';
+
+      const effectiveTpl = trimmedTpl || DEFAULT_CONFIG.mediaFilenameTemplate;
+      const s = buildMediaFilename(effectiveTpl, sampleCtx, {
+        archiveFolder: trimmedFolder,
+        ext: 'jpg',
+        type: 'photo',
+        indexStr: '',
+      });
+      const m = buildMediaFilename(effectiveTpl, sampleCtx, {
+        archiveFolder: trimmedFolder,
+        ext: 'jpg',
+        type: 'photo',
+        indexStr: '1',
+        forceSuffixIfNoIndex: '1',
+      });
+      const v = buildMediaFilename(effectiveTpl, sampleCtx, {
+        archiveFolder: trimmedFolder,
+        ext: 'mp4',
+        type: 'video',
+        indexStr: '',
+      });
+      const st = buildMediaFilename(effectiveTpl, sampleCtx, {
+        archiveFolder: trimmedFolder,
+        ext: 'png',
+        type: 'stitch',
+        indexStr: 'stitch',
+        forceSuffixIfNoIndex: 'stitch',
+      });
+
+      renderPreviewVal(pvSingle, s);
+      renderPreviewVal(pvMulti, m);
+      renderPreviewVal(pvVideo, v);
+      renderPreviewVal(pvStitch, st);
+    };
+
+    let tplSaveTimer = 0;
+    let folderSaveTimer = 0;
+    const commitTemplate = (val, { immediate = false } = {}) => {
+      const normalized = normalizeMediaFilenameTemplate(val);
+      if (tplSaveTimer) {
+        clearTimeout(tplSaveTimer);
+        tplSaveTimer = 0;
+      }
+      if (immediate) {
+        updateConfigKey('mediaFilenameTemplate', normalized);
+      } else {
+        state.config.mediaFilenameTemplate = normalized;
+        tplSaveTimer = setTimeout(() => {
+          tplSaveTimer = 0;
+          updateConfigKey('mediaFilenameTemplate', normalizeMediaFilenameTemplate(input.value));
+        }, 260);
+      }
+      syncPresetAndPreview();
+    };
+
+    const commitFolder = (val, { immediate = false } = {}) => {
+      const normalized = normalizeMediaArchiveFolder(val);
+      if (folderSaveTimer) {
+        clearTimeout(folderSaveTimer);
+        folderSaveTimer = 0;
+      }
+      if (immediate) {
+        updateConfigKey('mediaArchiveFolder', normalized);
+      } else {
+        state.config.mediaArchiveFolder = normalized;
+        folderSaveTimer = setTimeout(() => {
+          folderSaveTimer = 0;
+          updateConfigKey('mediaArchiveFolder', normalizeMediaArchiveFolder(folderInput.value));
+        }, 260);
+      }
+      syncPresetAndPreview();
+    };
+
+    const fileUndo = attachTextUndoStack(input, (val, opts) => commitTemplate(val, opts));
+    const folderUndo = attachTextUndoStack(folderInput, (val, opts) => commitFolder(val, opts));
+
+    clearFolderBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    clearFolderBtn.addEventListener('click', () => {
+      folderInput.value = '';
+      folderUndo.push('', 0, 'discrete');
+      setActiveTargetInput('folder');
+      commitFolder('', { immediate: true });
+      folderInput.focus();
+    });
+
+    for (const spec of tokenSpecs) {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'xenh-token-pill';
+      pill.appendChild(document.createTextNode(t(spec.labelKey)));
+      const code = document.createElement('span');
+      code.className = 'xenh-token-key';
+      code.textContent = spec.tok;
+      pill.appendChild(code);
+      // Keep focus/caret inside the active input so clicking a pill after clearing never triggers blur default-refill
+      pill.addEventListener('mousedown', (e) => e.preventDefault());
+      pill.addEventListener('click', () => {
+        const isFolder = activeTargetInput === 'folder';
+        const targetEl = isFolder ? folderInput : input;
+        const maxLen = isFolder ? 120 : 160;
+        const sepChar = isFolder ? '/' : '_';
+        const start = typeof targetEl.selectionStart === 'number' ? targetEl.selectionStart : targetEl.value.length;
+        const end = typeof targetEl.selectionEnd === 'number' ? targetEl.selectionEnd : targetEl.value.length;
+        const cur = targetEl.value;
+        const needSep = start > 0 && !/[_\-./\s]$/.test(cur.slice(0, start));
+        const insert = (needSep ? sepChar : '') + spec.tok;
+        const nextVal = sliceCodePoints(cur.slice(0, start) + insert + cur.slice(end), maxLen);
+        const pos = Math.min(nextVal.length, start + insert.length);
+        targetEl.value = nextVal;
+        targetEl.focus();
+        try {
+          targetEl.setSelectionRange(pos, pos);
+        } catch (_) {}
+        if (isFolder) {
+          folderUndo.push(nextVal, pos, 'discrete');
+          commitFolder(nextVal, { immediate: true });
+        } else {
+          fileUndo.push(nextVal, pos, 'discrete');
+          commitTemplate(nextVal, { immediate: true });
+        }
+      });
+      tokenList.appendChild(pill);
+    }
+
+    folderInput.addEventListener('input', (e) => {
+      if (folderUndo.isComposing() || (e && e.isComposing)) {
+        syncPresetAndPreview();
+        return;
+      }
+      const kind = e && e.inputType && !/^insertText$|^deleteContent/.test(e.inputType) ? 'discrete' : 'typing';
+      folderUndo.push(
+        folderInput.value,
+        typeof folderInput.selectionStart === 'number' ? folderInput.selectionStart : folderInput.value.length,
+        kind
+      );
+      commitFolder(folderInput.value);
+    });
+    folderInput.addEventListener('blur', () => {
+      if (folderSaveTimer) commitFolder(folderInput.value, { immediate: true });
+    });
+
+    input.addEventListener('input', (e) => {
+      if (fileUndo.isComposing() || (e && e.isComposing)) {
+        syncPresetAndPreview();
+        return;
+      }
+      const kind = e && e.inputType && !/^insertText$|^deleteContent/.test(e.inputType) ? 'discrete' : 'typing';
+      fileUndo.push(
+        input.value,
+        typeof input.selectionStart === 'number' ? input.selectionStart : input.value.length,
+        kind
+      );
+      commitTemplate(input.value);
+    });
+    input.addEventListener('blur', () => {
+      if (!input.value.trim()) {
+        input.value = DEFAULT_CONFIG.mediaFilenameTemplate;
+        fileUndo.push(input.value, input.value.length, 'discrete');
+        commitTemplate(input.value, { immediate: true });
+      } else if (tplSaveTimer) {
+        commitTemplate(input.value, { immediate: true });
+      }
+    });
+    presetSelect.addEventListener('change', () => {
+      if (presetSelect.value && presetSelect.value !== '__custom__') {
+        input.value = presetSelect.value;
+        fileUndo.push(input.value, input.value.length, 'discrete');
+        commitTemplate(input.value, { immediate: true });
+      }
+    });
+    resetBtn.addEventListener('click', () => {
+      folderInput.value = '';
+      folderUndo.push('', 0, 'discrete');
+      input.value = DEFAULT_CONFIG.mediaFilenameTemplate;
+      fileUndo.push(input.value, input.value.length, 'discrete');
+      commitFolder('', { immediate: true });
+      commitTemplate(input.value, { immediate: true });
+    });
+
+    wrap.appendChild(tokenList);
+    wrap.appendChild(preview);
+
+    syncPresetAndPreview();
+    card.appendChild(wrap);
+  }
+
   let panelRenderTimer = 0;
   let lastPanelRenderAt = 0;
+  let lastPanelToggledKey = '';
+  let lastPanelToggledAt = 0;
+  let panelSidebarResizeHandler = null;
+
+  function syncPanelTabIndicator(sidebarEl, { animate = true } = {}) {
+    if (!sidebarEl || !sidebarEl.isConnected) return;
+    const indicator = sidebarEl.querySelector('.xenh-tab-indicator');
+    const activeBtn = sidebarEl.querySelector('.xenh-tab-btn.is-active');
+    if (!indicator || !activeBtn) {
+      if (indicator) indicator.style.opacity = '0';
+      return;
+    }
+    const toX = activeBtn.offsetLeft;
+    const toY = activeBtn.offsetTop;
+    const toW = activeBtn.offsetWidth;
+    const toH = activeBtn.offsetHeight;
+    if (toW <= 0 || toH <= 0) return;
+
+    const prevRect = indicator._xenhRect;
+    if (!animate || !prevRect || prefersReducedMotion() || typeof indicator.animate !== 'function') {
+      if (indicator._xenhSlideAnim) {
+        try {
+          indicator._xenhSlideAnim.cancel();
+        } catch (_) {}
+        indicator._xenhSlideAnim = null;
+      }
+      indicator.style.width = `${toW}px`;
+      indicator.style.height = `${toH}px`;
+      indicator.style.transform = `translate3d(${toX}px, ${toY}px, 0)`;
+      indicator.style.opacity = '1';
+      indicator._xenhRect = { x: toX, y: toY, w: toW, h: toH };
+      return;
+    }
+
+    let fromX = prevRect.x;
+    let fromY = prevRect.y;
+    let fromW = prevRect.w;
+    let fromH = prevRect.h;
+    if (indicator._xenhSlideAnim) {
+      try {
+        const cs = getComputedStyle(indicator).transform;
+        if (cs && cs !== 'none') {
+          const m2 = cs.match(/^matrix\(([^)]+)\)$/);
+          const m3 = !m2 ? cs.match(/^matrix3d\(([^)]+)\)$/) : null;
+          if (m2) {
+            const p = m2[1].split(',').map(Number);
+            if (p.length === 6 && p.every(Number.isFinite)) {
+              fromX = p[4];
+              fromY = p[5];
+              fromW = Math.max(1, fromW * p[0]);
+              fromH = Math.max(1, fromH * p[3]);
+            }
+          } else if (m3) {
+            const p = m3[1].split(',').map(Number);
+            if (p.length === 16 && p.every(Number.isFinite)) {
+              fromX = p[12];
+              fromY = p[13];
+              fromW = Math.max(1, fromW * p[0]);
+              fromH = Math.max(1, fromH * p[5]);
+            }
+          }
+        }
+      } catch (_) {}
+      try {
+        indicator._xenhSlideAnim.cancel();
+      } catch (_) {}
+      indicator._xenhSlideAnim = null;
+    }
+
+    const dx = Math.abs(toX - fromX);
+    const dy = Math.abs(toY - fromY);
+    const dw = Math.abs(toW - fromW);
+    const dh = Math.abs(toH - fromH);
+    indicator.style.width = `${toW}px`;
+    indicator.style.height = `${toH}px`;
+    indicator.style.transform = `translate3d(${toX}px, ${toY}px, 0)`;
+    indicator.style.opacity = '1';
+    indicator._xenhRect = { x: toX, y: toY, w: toW, h: toH };
+
+    if (dx < 0.5 && dy < 0.5 && dw < 0.5 && dh < 0.5) return;
+
+    const sx = fromW / Math.max(1, toW);
+    const sy = fromH / Math.max(1, toH);
+    const dist = Math.hypot(toX - fromX, toY - fromY);
+    const dur = Math.round(Math.min(340, Math.max(200, 175 + dist * 0.52)));
+    indicator.style.transformOrigin = 'top left';
+    const anim = indicator.animate(
+      [
+        { transform: `translate3d(${fromX}px, ${fromY}px, 0) scale(${sx}, ${sy})` },
+        { transform: `translate3d(${toX}px, ${toY}px, 0) scale(1, 1)` },
+      ],
+      {
+        duration: dur,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      }
+    );
+    indicator._xenhSlideAnim = anim;
+    const done = () => {
+      if (indicator._xenhSlideAnim === anim) {
+        indicator._xenhSlideAnim = null;
+        indicator.style.transformOrigin = '';
+      }
+    };
+    anim.onfinish = done;
+    anim.oncancel = done;
+  }
 
   // True while the user is typing in (or has un-submitted text in) a panel text field.
   function isPanelInputBusy() {
@@ -27225,10 +34112,11 @@
     const ae = document.activeElement;
     if (ae && backdrop.contains(ae)) {
       const tag = ae.tagName;
-      if (tag === 'TEXTAREA' || ae.isContentEditable) return true;
+      if (tag === 'TEXTAREA' || tag === 'SELECT' || ae.isContentEditable) return true;
       if (tag === 'INPUT' && !/^(checkbox|radio|button|submit|reset)$/i.test(ae.type || '')) return true;
     }
     for (const el of backdrop.querySelectorAll('textarea, input[type="text"], input:not([type])')) {
+      if (el.getAttribute('data-xenh-live-input') === '1') continue;
       if (el.value && el.value.trim()) return true;
     }
     return false;
@@ -27290,22 +34178,61 @@
     const sidebarEl = document.getElementById('xenh-panel-sidebar');
     if (!contentEl || !sidebarEl) return;
 
-    sidebarEl.querySelectorAll('.xenh-tab-btn').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.tabId === state.activePanelTab);
-    });
-
     // Preserve scroll position and any un-submitted text across the rebuild.
     const prevScrollTop = contentEl.scrollTop;
     const prevTab = contentEl.getAttribute('data-xenh-tab');
+
+    sidebarEl.querySelectorAll('.xenh-tab-btn').forEach((btn) => {
+      const isAct = btn.dataset.tabId === state.activePanelTab;
+      btn.classList.toggle('is-active', isAct);
+      btn.setAttribute('aria-selected', String(isAct));
+    });
+    const isTabSwitchPreview = Boolean(prevTab && prevTab !== state.activePanelTab);
+    syncPanelTabIndicator(sidebarEl, { animate: isTabSwitchPreview });
+    if (isTabSwitchPreview) {
+      const activeBtn = sidebarEl.querySelector('.xenh-tab-btn.is-active');
+      if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+        try {
+          activeBtn.scrollIntoView({
+            behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+            block: 'nearest',
+            inline: 'nearest',
+          });
+        } catch (_) {}
+      }
+    }
+
     const preservedText = new Map();
     for (const el of contentEl.querySelectorAll('textarea, input[type="text"], input:not([type])')) {
+      if (el.getAttribute('data-xenh-live-input') === '1') continue;
       const key = `${el.tagName}|${el.className}|${el.placeholder || ''}`;
       if (el.value) preservedText.set(key, el.value);
     }
 
     contentEl.replaceChildren();
     const tab = PANEL_TABS.find((tabItem) => tabItem.id === state.activePanelTab) || PANEL_TABS[0];
+    const isTabSwitch = Boolean(prevTab && prevTab !== tab.id);
     contentEl.setAttribute('data-xenh-tab', tab.id);
+    contentEl.classList.remove('is-tab-anim');
+    if (isTabSwitch && !prefersReducedMotion()) {
+      const tabAnimSeq = (contentEl._xenhTabAnimSeq || 0) + 1;
+      contentEl._xenhTabAnimSeq = tabAnimSeq;
+      requestAnimationFrame(() => {
+        if (contentEl.isConnected && contentEl._xenhTabAnimSeq === tabAnimSeq) {
+          contentEl.classList.add('is-tab-anim');
+        }
+      });
+      setTimeout(() => {
+        if (contentEl.isConnected && contentEl._xenhTabAnimSeq === tabAnimSeq) {
+          contentEl.classList.remove('is-tab-anim');
+        }
+      }, 220);
+    }
+    const recentToggleKey = Date.now() - lastPanelToggledAt < 250 ? lastPanelToggledKey : '';
+    if (recentToggleKey) {
+      lastPanelToggledKey = '';
+      lastPanelToggledAt = 0;
+    }
 
     for (const section of tab.sections) {
       const secEl = document.createElement('div');
@@ -27340,6 +34267,17 @@
             const titleLine = document.createElement('div');
             titleLine.className = 'xenh-setting-title-line';
 
+            if (typeof item.iconRenderer === 'function') {
+              const iconNode = item.iconRenderer();
+              if (iconNode) {
+                const iconWrap = document.createElement('span');
+                iconWrap.className = 'xenh-setting-icon';
+                iconWrap.setAttribute('aria-hidden', 'true');
+                iconWrap.appendChild(iconNode);
+                titleLine.appendChild(iconWrap);
+              }
+            }
+
             const titleSpan = document.createElement('span');
             titleSpan.className = 'xenh-setting-title';
             titleSpan.textContent = itemTitleText;
@@ -27360,15 +34298,33 @@
               info.appendChild(d);
             }
 
-            const swBtn = createSwitchButton(state.config[item.key], itemTitleText);
+            const isJustToggled = recentToggleKey === item.key && !prefersReducedMotion();
+            const checkedNow = Boolean(state.config[item.key]);
+            const swBtn = createSwitchButton(isJustToggled ? !checkedNow : checkedNow, itemTitleText);
+            if (isJustToggled) {
+              swBtn.setAttribute('aria-checked', String(checkedNow));
+              requestAnimationFrame(() => {
+                const swEl = swBtn.querySelector('.xenh-switch');
+                if (swEl && swEl.isConnected) swEl.classList.toggle('is-on', checkedNow);
+              });
+            }
             swBtn.addEventListener('click', () => {
               const nextVal = !state.config[item.key];
+              lastPanelToggledKey = item.key;
+              lastPanelToggledAt = Date.now();
               updateConfigKey(item.key, nextVal);
             });
 
             row.appendChild(info);
             row.appendChild(swBtn);
             card.appendChild(row);
+            if (typeof item.subRenderer === 'function' && state.config[item.key]) {
+              row.style.borderBottom = '0';
+              item.subRenderer(card);
+              if (isJustToggled && card.lastElementChild) {
+                card.lastElementChild.classList.add('is-reveal');
+              }
+            }
           }
         }
         secEl.appendChild(card);
@@ -27387,20 +34343,27 @@
     ensureRateLimitCountdownTicker();
   }
 
-  function closeControlPanel() {
+  function closeControlPanel(immediate = false) {
+    const isImmediate = immediate === true;
     if (panelRenderTimer) {
       clearTimeout(panelRenderTimer);
       panelRenderTimer = 0;
     }
+    if (panelSidebarResizeHandler) {
+      window.removeEventListener('resize', panelSidebarResizeHandler);
+      panelSidebarResizeHandler = null;
+    }
     stopRateLimitCountdownTicker();
-    closeConfirmDialog();
+    closeConfirmDialog(isImmediate);
     state.panelOpen = false;
     const backdrop = document.getElementById('xenh-panel-backdrop');
-    if (backdrop && backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    if (backdrop) dismissOverlayWithMotion(backdrop, { immediate: isImmediate, durationMs: 140 });
   }
 
   function openControlPanel(initialTabId) {
-    if (!domFeaturesInitialized && !singletonAborted && document.body) {
+    if (singletonAborted) return;
+    if (typeof hideDownloadCapsule === 'function') hideDownloadCapsule(true);
+    if (!domFeaturesInitialized && document.body) {
       try {
         bootstrapEarly();
       } catch (_) {}
@@ -27416,12 +34379,14 @@
 
     const backdrop = document.createElement('div');
     backdrop.id = 'xenh-panel-backdrop';
+    backdrop.className = 'xenh-backdrop-panel';
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) closeControlPanel();
     });
 
     const modal = document.createElement('div');
     modal.id = 'xenh-panel-modal';
+    modal.className = 'xenh-panel-modal';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-label', t('panel_title'));
@@ -27431,6 +34396,22 @@
     modal.style.setProperty('--xenh-border', theme.border);
     modal.style.setProperty('--xenh-text', theme.text);
     modal.style.setProperty('--xenh-muted', theme.muted);
+    modal.style.setProperty(
+      '--xenh-seg-active',
+      theme.mode === 'light' ? '#ffffff' : theme.mode === 'dim' ? '#2c3846' : '#272b30'
+    );
+    modal.style.setProperty(
+      '--xenh-seg-shadow',
+      theme.mode === 'light' ? '0 1px 3px rgba(15, 20, 25, 0.12)' : '0 1px 2px rgba(0, 0, 0, 0.35)'
+    );
+    modal.style.setProperty(
+      '--xenh-chip-bg',
+      theme.mode === 'light'
+        ? 'rgba(15, 20, 25, 0.05)'
+        : theme.mode === 'dim'
+          ? 'rgba(247, 249, 249, 0.07)'
+          : 'rgba(231, 233, 234, 0.06)'
+    );
 
     // Header
     const header = document.createElement('div');
@@ -27469,17 +34450,25 @@
     const sidebar = document.createElement('div');
     sidebar.className = 'xenh-panel-sidebar';
     sidebar.id = 'xenh-panel-sidebar';
+    sidebar.setAttribute('role', 'tablist');
+
+    const tabIndicator = document.createElement('span');
+    tabIndicator.className = 'xenh-tab-indicator';
+    tabIndicator.setAttribute('aria-hidden', 'true');
+    sidebar.appendChild(tabIndicator);
 
     for (const tab of PANEL_TABS) {
       const tabBtn = document.createElement('button');
       tabBtn.type = 'button';
       tabBtn.className = 'xenh-tab-btn';
+      tabBtn.setAttribute('role', 'tab');
       tabBtn.dataset.tabId = tab.id;
       tabBtn.appendChild(createSvgIcon(tab.icon, '18px'));
       const span = document.createElement('span');
       span.textContent = tab.labelKey ? t(tab.labelKey) : tab.label;
       tabBtn.appendChild(span);
       tabBtn.addEventListener('click', () => {
+        if (state.activePanelTab === tab.id) return;
         state.activePanelTab = tab.id;
         renderPanelContent();
         content.scrollTop = 0;
@@ -27499,7 +34488,17 @@
     backdrop.appendChild(modal);
     document.body.appendChild(backdrop);
 
+    if (panelSidebarResizeHandler) {
+      window.removeEventListener('resize', panelSidebarResizeHandler);
+    }
+    panelSidebarResizeHandler = () => {
+      const sb = document.getElementById('xenh-panel-sidebar');
+      if (sb) syncPanelTabIndicator(sb, { animate: false });
+    };
+    window.addEventListener('resize', panelSidebarResizeHandler, { passive: true });
+
     renderPanelContent();
+    requestAnimationFrame(() => syncPanelTabIndicator(sidebar, { animate: false }));
   }
 
   function findLeftNavChildAnchor(nav, matcher) {
@@ -27532,7 +34531,7 @@
         isElementNode(d) &&
         d.id !== 'xenh-panel-modal' &&
         d.id !== 'xenh-confirm-modal' &&
-        !d.closest('#xenh-panel-backdrop, #xenh-confirm-backdrop')
+        !d.closest('#xenh-panel-backdrop, #xenh-confirm-backdrop, #xenh-stitch-backdrop')
       ) {
         overlayRoots.push(d);
       }
@@ -27558,7 +34557,7 @@
       if (desktopNav && nodeContains(desktopNav, el)) return false;
       if (
         typeof el.closest === 'function' &&
-        el.closest('#xenh-panel-backdrop, #xenh-confirm-backdrop, [data-testid="BottomBar"]')
+        el.closest('#xenh-panel-backdrop, #xenh-confirm-backdrop, #xenh-stitch-backdrop, [data-testid="BottomBar"]')
       ) {
         return false;
       }
@@ -28364,7 +35363,7 @@
     if (tid) return tid === 'tweet';
     if (
       typeof el.closest === 'function' &&
-      el.closest('#xenh-panel-backdrop, #xenh-confirm-backdrop, #xenh-profile-likes-feed, aside, nav')
+      el.closest('#xenh-panel-backdrop, #xenh-confirm-backdrop, #xenh-stitch-backdrop, #xenh-profile-likes-feed, aside, nav')
     ) {
       return false;
     }
@@ -28389,6 +35388,9 @@
     '#xenh-drawer-entry',
     '#xenh-panel-backdrop',
     '#xenh-confirm-backdrop',
+    '#xenh-stitch-backdrop',
+    '[data-xenh-closing="1"]',
+    '#xenh-dl-capsule',
     '#xenh-toast',
     '#xenh-tooltip',
     '#xenh-sidebar-ad-notice',
@@ -28624,7 +35626,10 @@
   function runImmediateUiCleanup(flags, addedArticles) {
     const cfg = state.config;
     if (flags.chrome) {
-      if (leftNavCache && !leftNavCache.el) leftNavCache.at = 0;
+      // Only bypass the 250ms negative cache on viewports that actually host a desktop left sidebar
+      if (leftNavCache && !leftNavCache.el && (window.innerWidth || 0) >= 500) {
+        leftNavCache.at = 0;
+      }
       const leftHidden = cfg.hiddenSidebarItems;
       if (leftHidden && Object.keys(leftHidden).length > 0) {
         try {
@@ -28655,7 +35660,7 @@
       const rightHidden = cfg.hiddenRightSidebarItems;
       if (rightHidden && Object.keys(rightHidden).length > 0) {
         try {
-          applyRightSidebarHiding();
+          applyRightSidebarHiding({ immediate: true });
         } catch (_) {}
       }
       if (cfg.hideWhatsHappeningAds) {
@@ -28863,6 +35868,18 @@
   // ---- Route / layout changes ----------------------------------------------------------------
   let lastHref = location.href;
 
+  function scheduleNavEntryExpandedSync() {
+    const routeNavBtn = document.getElementById('xenh-nav-entry');
+    if (!routeNavBtn) return;
+    syncNavEntryExpandedFast(routeNavBtn, navEntryObservedTarget || routeNavBtn.parentElement);
+    requestAnimationFrame(() => {
+      const b = document.getElementById('xenh-nav-entry');
+      if (b && b.isConnected) {
+        syncNavEntryExpandedFast(b, navEntryObservedTarget || b.parentElement);
+      }
+    });
+  }
+
   function onRouteMaybeChanged() {
     if (location.href === lastHref) return;
     lastHref = location.href;
@@ -28886,16 +35903,7 @@
       applyFollowListFilter();
     }
     // Re-sync sidebar collapsed/expanded state on SPA route switches (e.g. /home <-> /i/chat, /i/grok)
-    const routeNavBtn = document.getElementById('xenh-nav-entry');
-    if (routeNavBtn) {
-      syncNavEntryExpandedFast(routeNavBtn, navEntryObservedTarget || routeNavBtn.parentElement);
-      requestAnimationFrame(() => {
-        const b = document.getElementById('xenh-nav-entry');
-        if (b && b.isConnected) {
-          syncNavEntryExpandedFast(b, navEntryObservedTarget || b.parentElement);
-        }
-      });
-    }
+    scheduleNavEntryExpandedSync();
     schedulePagePass({ full: true });
   }
 
@@ -28986,30 +35994,21 @@
 
   function injectStylesOnce() {
     if (!document.documentElement) return;
+    ensureSyncEarlyHideStyle();
+    const hasEarlyHideMounted = Boolean(earlyHideStyleNode && earlyHideStyleNode.isConnected);
     if (stylesInjected) {
       if (injectedStyleWasConnected && injectedStyleNode && !injectedStyleNode.isConnected) {
         // Style element was previously connected but removed from DOM; re-inject below.
         stylesInjected = false;
       } else {
-        if (!(injectedStyleNode && injectedStyleNode.isConnected)) {
-          ensureSyncEarlyHideStyle();
-        }
         return;
       }
     }
     try {
-      const node = injectStyles();
+      const node = injectStyles(!hasEarlyHideMounted);
       injectedStyleNode = isElementNode(node) ? node : document.getElementById('xenh-styles');
       injectedStyleWasConnected = Boolean(injectedStyleNode && injectedStyleNode.isConnected);
       stylesInjected = true;
-      // When GM_addStyle is async/deferred (e.g. Chromium MV3 insertCSS), it returns null or a
-      // detached element; mirror the pure-CSS hiding block synchronously to guarantee 0ms anti-flash.
-      if (!injectedStyleWasConnected) {
-        ensureSyncEarlyHideStyle();
-      } else if (earlyHideStyleNode && earlyHideStyleNode.parentNode) {
-        earlyHideStyleNode.parentNode.removeChild(earlyHideStyleNode);
-        earlyHideStyleNode = null;
-      }
     } catch (_) {
       ensureSyncEarlyHideStyle();
     }
@@ -29073,19 +36072,26 @@
     // Apply immediate pre-paint UI cleanup on any already-parsed DOM before first scheduled pass
     runImmediateUiCleanup({ chrome: true, main: true, sidebar: true });
 
-    // Only close modal on Escape while it is open (capture + stopPropagation so native X modals stay intact)
+    // Only close modal on Escape while it is open (capture + stopImmediatePropagation so nested overlays & native X modals stay intact)
     window.addEventListener(
       'keydown',
       (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Escape') {
           if (document.getElementById('xenh-confirm-backdrop')) {
             e.preventDefault();
-            e.stopPropagation();
+            e.stopImmediatePropagation();
             closeConfirmDialog();
+          } else if (document.getElementById('xenh-stitch-backdrop')) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            closeStitchWorkbench();
           } else if (state.panelOpen) {
             e.preventDefault();
-            e.stopPropagation();
+            e.stopImmediatePropagation();
             closeControlPanel();
+          } else {
+            hideDownloadCapsule(true, { suppressUntilLeave: true });
           }
         }
       },
@@ -29100,18 +36106,8 @@
       layoutEpoch++;
       actionBarMetricsCache.clear();
       blockBtnStyleCache = null;
-      // Re-sync sidebar collapsed/expanded state on SPA route switches (e.g. /home <-> /i/chat, /i/grok)
-    const routeNavBtn = document.getElementById('xenh-nav-entry');
-    if (routeNavBtn) {
-      syncNavEntryExpandedFast(routeNavBtn, navEntryObservedTarget || routeNavBtn.parentElement);
-      requestAnimationFrame(() => {
-        const b = document.getElementById('xenh-nav-entry');
-        if (b && b.isConnected) {
-          syncNavEntryExpandedFast(b, navEntryObservedTarget || b.parentElement);
-        }
-      });
-    }
-    schedulePagePass({ full: true });
+      scheduleNavEntryExpandedSync();
+      schedulePagePass({ full: true });
     };
     window.addEventListener('load', bumpLayout, { once: true });
     try {
@@ -29121,13 +36117,27 @@
     // SPA route change watcher (no history.pushState monkey-patching for full Firefox/Zen safety)
     installRouteWatchers();
 
-    // Multi-tab config & block history sync
+    // Multi-tab config & block history sync (diff changed keys so sibling tabs never wipe Likes playback on unrelated edits)
     const applyExternalConfig = (rawVal) => {
       try {
         const parsed = typeof rawVal === 'string' ? JSON.parse(rawVal) : rawVal;
         if (!parsed || typeof parsed !== 'object') return;
+        const prevSnap = {};
+        for (const k of Object.keys(DEFAULT_CONFIG)) {
+          const v = state.config[k];
+          prevSnap[k] = v && typeof v === 'object' ? JSON.stringify(v) : v;
+        }
         mergeConfigInto(state.config, parsed);
-        onConfigChanged('all', { remote: true });
+        const changedKeys = [];
+        for (const k of Object.keys(DEFAULT_CONFIG)) {
+          const v = state.config[k];
+          const nextSerialized = v && typeof v === 'object' ? JSON.stringify(v) : v;
+          if (nextSerialized !== prevSnap[k]) changedKeys.push(k);
+        }
+        if (changedKeys.length === 0) return;
+        for (const k of changedKeys) {
+          onConfigChanged(k, { remote: true });
+        }
       } catch (_) {}
     };
 
@@ -29266,17 +36276,8 @@
       if (document.visibilityState === 'visible') checkActiveAccountChanged();
     }, 3500);
 
-    // Re-sync sidebar collapsed/expanded state on SPA route switches (e.g. /home <-> /i/chat, /i/grok)
-    const routeNavBtn = document.getElementById('xenh-nav-entry');
-    if (routeNavBtn) {
-      syncNavEntryExpandedFast(routeNavBtn, navEntryObservedTarget || routeNavBtn.parentElement);
-      requestAnimationFrame(() => {
-        const b = document.getElementById('xenh-nav-entry');
-        if (b && b.isConnected) {
-          syncNavEntryExpandedFast(b, navEntryObservedTarget || b.parentElement);
-        }
-      });
-    }
+    // Sync sidebar expanded/compact state on initial mount
+    scheduleNavEntryExpandedSync();
     schedulePagePass({ full: true });
   }
 

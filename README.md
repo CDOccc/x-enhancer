@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-A practical all-in-one userscript suite for **X (Twitter)** featuring an extensible in-page control panel, original-quality media downloads, ad blocking with multi-account sync, UI decluttering, profile media/likes enhancements, follow-list filtering & bio search, and account-isolated rate-limit auto-retry.
+A practical all-in-one userscript suite for **X (Twitter)** featuring an extensible in-page control panel, original-quality media downloads with **custom naming, subfolder archiving & a built-in Multi-Photo Stitch Workbench**, ad blocking with multi-account sync, UI decluttering, profile media/likes enhancements, follow-list filtering & bio search, and account-isolated rate-limit auto-retry.
 
 Fully compatible with both the **new X web frontend** and the **classic frontend**, with automatic language detection and live switching across **English, 简体中文, 繁體中文, 日本語, 한국어, and Español**.
 
@@ -27,7 +27,8 @@ Modern Chrome and Edge block userscript injection by default. If the script togg
 ### Post Enhancements
 
 - **Copy Post Link**: One-click clean URL copy button on the right side of the action bar.
-- **Download Photos & Videos**: Adds a download button to media posts to save original-resolution photos, GIFs, or highest-quality videos.
+- **Download Photos & Videos (Custom Naming & Subfolders)**: Adds a download button to media posts to save original-resolution photos, GIFs, or highest-quality videos, with customizable filename & archive subfolder templates (presets, clickable `{handle}` / `{name}` / `{id}` / `{index}` / `{date}` / `{time}` / `{type}` / `{text}` tokens, and live 4-scenario preview).
+- **Multi-Photo Stitch Workbench**: Hover a multi-photo download button for a quick dual-action capsule (**Download All | Stitch**), or right-click / long-press to open the full workbench — featuring smart layouts (`1×N`, `N×1`, `2×2`, `1+2`), drag-or-click reordering, reverse & transpose, tile exclude/restore, 0px/4px gap, zoom & full-strip overview minimap, and full-resolution stitched PNG export.
 - **Quick-Block Author**: One-click block button in the top-right corner of posts with instant undo and optional immediate timeline hiding.
 - **High-Quality Media**: Loads high-res images in timelines, original images in lightbox/detail views, and prefers highest video quality.
 - **Auto-Show Sensitive Content** *(off by default)*: Optionally reveals sensitive media warnings and collapsed replies.
@@ -63,17 +64,17 @@ Modern Chrome and Edge block userscript injection by default. If the script togg
 
 ## Screenshots
 
-| Post Enhancements | Control Panel — Posts |
+| Post Enhancements & Multi-Photo Hover Capsule | Control Panel — Custom Download Naming |
 | :---: | :---: |
-| ![Post Enhancements](./screenshots/01-tweet-enhancements.png) | ![Control Panel — Posts](./screenshots/02-panel-tweets.png) |
+| ![Post Enhancements & Hover Capsule](./screenshots/01-tweet-enhancements.png) | ![Control Panel — Custom Download Naming](./screenshots/02-panel-tweets.png) |
 
-| Profile Media Tabs & Likes | Follow List Filter & Bio Search |
+| Multi-Photo Stitch Workbench | Profile Media Tabs & Likes |
 | :---: | :---: |
-| ![Profile Media Tabs & Likes](./screenshots/03-profile-media-likes.png) | ![Follow List Filter & Bio Search](./screenshots/04-follow-filter-search.png) |
+| ![Multi-Photo Stitch Workbench](./screenshots/06-stitch-workbench.png) | ![Profile Media Tabs & Likes](./screenshots/03-profile-media-likes.png) |
 
-| Ad Blocker & Multi-Account Sync |
-| :---: |
-| ![Ad Blocker & Multi-Account Sync](./screenshots/05-panel-ads-sync.png) |
+| Follow List Filter & Bio Search | Ad Blocker & Multi-Account Sync |
+| :---: | :---: |
+| ![Follow List Filter & Bio Search](./screenshots/04-follow-filter-search.png) | ![Ad Blocker & Multi-Account Sync](./screenshots/05-panel-ads-sync.png) |
 
 ## Repository Structure
 

@@ -1,6 +1,6 @@
-## X (Twitter) Enhancer — Descargar Medios, Bloqueador de Anuncios, UI Limpia y Filtros
+## X (Twitter) Enhancer — Medios HD y Unión de Fotos, Nombres Personalizados, Antianuncios y UI Limpia
 
-Una suite práctica todo en uno para X (Twitter) con panel de control extensible (abre **Mejoras** en la barra lateral izquierda o desde el menú de tu gestor de scripts). Totalmente compatible tanto con el **nuevo frontend web de X** como con el **frontend clásico**, con detección automática y cambio en vivo entre **Español, 简体中文, 繁體中文, English, 日本語 y 한국어**.
+Una suite práctica todo en uno para X (Twitter) con panel de control extensible (abre **Mejoras** en la barra lateral izquierda o desde el menú de tu gestor de scripts). Incluye descarga de fotos y videos en calidad original con **plantillas de nombre, subcarpetas y taller de unión de varias fotos**, bloqueo de anuncios con sincronización multicuenta, limpieza de interfaz, mejoras de perfil y búsqueda en listas de seguimiento. Totalmente compatible tanto con el **nuevo frontend web de X** como con el **frontend clásico**, con detección automática y cambio en vivo entre **Español, 简体中文, 繁體中文, English, 日本語 y 한국어**.
 
 > **Código abierto**: [GitHub — CDOccc/x-enhancer](https://github.com/CDOccc/x-enhancer) | **Comentarios y errores**: [Issues](https://github.com/CDOccc/x-enhancer/issues)
 
@@ -9,7 +9,8 @@ Una suite práctica todo en uno para X (Twitter) con panel de control extensible
 #### Mejoras de publicaciones
 
 - **Copiar enlace**: Botón en la derecha de la barra de acciones para copiar la URL limpia en un clic.
-- **Descargar imágenes y videos**: Guarda fotos en calidad original, GIFs o videos en la máxima calidad disponible.
+- **Descargar imágenes y videos (nombres personalizados y subcarpetas)**: Guarda fotos en calidad original, GIFs o videos en máxima calidad, con plantillas personalizables de nombre y subcarpetas (preajustes, etiquetas `{handle}` / `{name}` / `{id}` / `{index}` / `{date}` / `{time}` / `{type}` / `{text}` y vista previa en vivo de foto, varias fotos, video y unión).
+- **Taller de unión de varias fotos**: Al pasar el cursor sobre el botón de descarga de publicaciones con varias fotos aparece una cápsula rápida (**Descargar todo | Unir fotos**), o abre el taller con clic derecho o pulsación larga — con diseños inteligentes (`1×N` / `N×1` / `2×2` / `1+2`), reordenado por arrastre o clic, invertir/transponer, excluir y restaurar, margen 0px/4px, zoom con minimapa y exportación PNG a resolución original.
 - **Bloqueo rápido de autor**: Botón en la esquina superior derecha para bloquear en un clic con opción de deshacer y ocultado inmediato en el timeline.
 - **Medios en alta calidad**: Carga imágenes grandes en el feed, originales en vista previa/detalle y prioriza la máxima calidad de video.
 - **Mostrar contenido sensible automáticamente** *(desactivado por defecto)*: Revela avisos de contenido sensible y respuestas ocultas si lo activas.
@@ -58,13 +59,17 @@ Las versiones recientes de Chrome y Edge bloquean por defecto la inyección de s
 
 ### Capturas de pantalla
 
-**Mejoras de publicaciones y aviso discreto**
+**Mejoras de publicaciones y cápsula flotante multifoto**
 
-![Mejoras de publicaciones](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/01-tweet-enhancements.png)
+![Mejoras de publicaciones y cápsula flotante](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/01-tweet-enhancements.png)
 
-**Panel de control — Publicaciones**
+**Panel de control — Nombres personalizados y subcarpetas**
 
-![Panel de control — Publicaciones](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
+![Panel de control — Nombres personalizados](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
+
+**Taller de unión de varias fotos (Diseños · Reordenar · PNG original)**
+
+![Taller de unión de varias fotos](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/06-stitch-workbench.png)
 
 **Pestañas de medios y Me gusta restaurado**
 

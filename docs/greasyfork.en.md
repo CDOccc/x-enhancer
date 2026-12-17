@@ -1,6 +1,6 @@
-## X (Twitter) Enhancer — Media Downloader, Ad Blocker, Clean UI & Follow Filter
+## X (Twitter) Enhancer — HD Media & Photo Stitcher, Custom Naming, Ad Blocker & Clean UI
 
-A practical all-in-one enhancement suite for X (Twitter) featuring an extensible control panel (click **Enhancer** in the left sidebar or open via your userscript manager menu). Fully compatible with both the **new X web frontend** and the **classic frontend**, with automatic detection and live switching across **English, 简体中文, 繁體中文, 日本語, 한국어, and Español**.
+A practical all-in-one enhancement suite for X (Twitter) featuring an extensible control panel (click **Enhancer** in the left sidebar or open via your userscript manager menu), original-quality media downloads with **custom naming, subfolder archiving & a built-in Multi-Photo Stitch Workbench**, ad blocking with multi-account sync, UI decluttering, profile enhancements, and follow-list search. Fully compatible with both the **new X web frontend** and the **classic frontend**, with automatic detection and live switching across **English, 简体中文, 繁體中文, 日本語, 한국어, and Español**.
 
 > **Open Source**: [GitHub — CDOccc/x-enhancer](https://github.com/CDOccc/x-enhancer) | **Feedback & Issues**: [Issues](https://github.com/CDOccc/x-enhancer/issues)
 
@@ -9,7 +9,8 @@ A practical all-in-one enhancement suite for X (Twitter) featuring an extensible
 #### Post Enhancements
 
 - **Copy Post Link**: One-click clean URL copy button on the right side of the action bar.
-- **Download Photos & Videos**: Adds a download button to media posts to save original-resolution photos, GIFs, or highest-quality videos.
+- **Download Photos & Videos (Custom Naming & Subfolders)**: Adds a download button to media posts to save original-resolution photos, GIFs, or highest-quality videos, with customizable filename & archive subfolder templates (presets, `{handle}` / `{name}` / `{id}` / `{index}` / `{date}` / `{time}` / `{type}` / `{text}` tokens, and live 4-scenario preview).
+- **Multi-Photo Stitch Workbench**: Hover a multi-photo download button for a quick dual-action capsule (**Download All | Stitch**), or right-click / long-press to open the full workbench — featuring smart layouts (`1×N` / `N×1` / `2×2` / `1+2`), drag-or-click reordering, reverse & transpose, tile exclude/restore, 0px/4px gap, zoom & overview minimap, and full-resolution lossless PNG export.
 - **Quick-Block Author**: One-click block button in the top-right corner of posts with instant undo and optional immediate timeline hiding.
 - **High-Quality Media**: Loads high-res images in timelines, original images in lightbox/detail views, and prefers highest video quality.
 - **Auto-Show Sensitive Content** *(off by default)*: Optionally reveals sensitive media warnings and collapsed replies.
@@ -58,13 +59,17 @@ Modern Chrome and Edge block userscript injection by default. If the script togg
 
 ### Screenshots
 
-**Post Enhancements & Quiet Sidebar Notice**
+**Post Enhancements & Multi-Photo Hover Capsule**
 
-![Post Enhancements](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/01-tweet-enhancements.png)
+![Post Enhancements & Hover Capsule](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/01-tweet-enhancements.png)
 
-**Control Panel — Posts**
+**Control Panel — Custom Download Naming & Subfolder Archiving**
 
-![Control Panel — Posts](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
+![Control Panel — Custom Download Naming](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
+
+**Multi-Photo Stitch Workbench (Smart Layouts · Reorder · Full-Res PNG)**
+
+![Multi-Photo Stitch Workbench](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/06-stitch-workbench.png)
 
 **Profile Media Tabs & Restored Likes**
 

@@ -1,84 +1,102 @@
-## X (Twitter) Enhancer — Medios HD y Unión de Fotos, Nombres Personalizados, Antianuncios y UI Limpia
+## X (Twitter) Suite de Mejoras
 
-Una suite práctica para X (Twitter) con panel de control integrado (abre **Mejoras** en la barra lateral izquierda o desde tu gestor de scripts): descarga de medios en calidad original (nombres personalizados, carpetas y unión de varias fotos), bloqueo de anuncios con sincronización multicuenta, limpieza de interfaz, mejoras de perfil y búsqueda en listas. Compatible con la **interfaz nueva y clásica de X** en **6 idiomas**.
+Una suite práctica para **X (Twitter)** con panel de control integrado — descarga de medios en calidad original, nombres personalizados y unión de varias fotos, bloqueo de anuncios con sincronización multicuenta, interfaz limpia, mejoras de perfil y búsqueda en listas.
 
-> **Código abierto**: [GitHub — CDOccc/x-enhancer](https://github.com/CDOccc/x-enhancer) | **Comentarios y errores**: [Issues](https://github.com/CDOccc/x-enhancer/issues)
+> Compatible con la **interfaz nueva y clásica de X** · Cambio automático en **6 idiomas**
+>
+> **Código abierto**: [GitHub](https://github.com/CDOccc/x-enhancer) ｜ **Soporte**: [Issues](https://github.com/CDOccc/x-enhancer/issues)
+
+---
 
 ### Funciones principales
 
-#### Mejoras de publicaciones
+#### Publicaciones
 
-- **Copiar enlace**: Botón en la derecha de la barra de acciones para copiar la URL limpia en un clic.
-- **Descargar imágenes y videos**: Guarda fotos en calidad original, GIFs o videos en máxima calidad en un clic, con plantillas personalizables de carpeta y nombre (preajustes, etiquetas y vista previa en vivo).
-- **Taller de unión de varias fotos**: Pasa el cursor sobre el botón de descarga multifoto para **Descargar todo | Unir fotos** (o ábrelo con clic derecho / pulsación larga). Incluye diseños `1×N`, `N×1`, `2×2` y `1+2`, reordenado, exclusión de fotos, ajuste de margen y exportación PNG original.
-- **Bloqueo rápido de autor**: Botón en la esquina superior derecha para bloquear en un clic con opción de deshacer y ocultado inmediato en el timeline.
-- **Medios en alta calidad**: Carga imágenes grandes en el feed, originales en vista previa/detalle y prioriza la máxima calidad de video.
-- **Mostrar contenido sensible automáticamente** *(desactivado por defecto)*: Revela avisos de contenido sensible y respuestas ocultas si lo activas.
+- **Descargar imágenes y videos**
+  Guarda fotos en calidad original, GIFs o videos en máxima calidad en un clic, con carpetas personalizadas, plantillas de nombre, preajustes y vista previa en vivo.
+
+- **Taller de unión de varias fotos**
+  Pasa el cursor sobre el botón de descarga multifoto para **Descargar todo | Unir fotos** (o ábrelo con clic derecho / pulsación larga). Incluye diseños `1×N`, `N×1`, `2×2` y `1+2`, reordenado, exclusión de fotos, margen ajustable y exportación PNG original.
+
+- **Copiar enlace y bloqueo rápido**
+  Copia URLs limpias en un clic y bloquea autores desde la esquina superior derecha con opción de deshacer y ocultado inmediato.
+
+- **Alta calidad y contenido sensible**
+  Prioriza imágenes en alta resolución y máxima calidad de video; opcionalmente revela avisos de contenido sensible y respuestas ocultas *(desactivado por defecto)*.
 
 #### Interfaz limpia
 
-- Oculta botones nativos de publicaciones (Explicar con Grok, Responder, Repostear, Me gusta, Vistas, Guardar, Compartir).
-- Oculta elementos de la barra lateral izquierda, módulos de la barra derecha y los paneles flotantes de Grok y Chat.
-- Oculta banners promocionales de verificación en perfiles y tendencias promocionadas en *Qué está pasando*; también permite ocultar el acceso *Mejoras* de la barra lateral.
+- Oculta botones nativos de publicaciones (Grok, Responder, Repostear, Me gusta, Vistas, Guardar, Compartir).
 
-#### Perfil
+- Oculta elementos de la barra izquierda, módulos de la barra derecha, paneles flotantes de Grok / Chat y el acceso *Mejoras*.
 
-- **Expandir subpestañas de medios**: Muestra Videos, Fotos y En directo como pestañas principales del perfil y oculta automáticamente las vacías.
-- **Restaurar pestaña Me gusta** *(desactivado por defecto)*: Recupera **Me gusta** junto a **Reposts** en tu propio perfil con reproducción automática de videos y pausa automática al salir de pantalla.
+- Oculta banners de verificación en perfiles y tendencias promocionadas.
 
-#### Listas de seguidos y seguidores
+#### Perfil y listas de seguimiento
 
-- **Desbloquear listas completas**: Elimina el corte artificial de paginación en listas de seguimiento.
-- **Filtro y búsqueda en la cabecera**: Integrado directamente en la barra de título de las listas con cápsula **Solo no seguidos** (también en tu pestaña Seguidores), insignia unificada de conteo/coincidencias, búsqueda instantánea resaltada en **nombres, @usuarios y biografías**, y carga automática completa.
+- **Expandir subpestañas de medios**
+  Muestra Videos, Fotos y En directo como pestañas principales y oculta automáticamente las vacías.
 
-#### Bloqueo de anuncios y sincronización multicuenta *(desactivado por defecto, opcional)*
+- **Restaurar pestaña Me gusta** *(desactivado por defecto)*
+  Recupera **Me gusta** junto a **Reposts** en tu propio perfil, con reproducción automática de videos que se pausan al salir de pantalla.
 
-- Bloquea en cola cuentas promocionadas que no sigues (nunca afecta a cuentas seguidas), con aviso discreto en el pie derecho y botón Deshacer.
-- Comparte la lista de bloqueo entre cuentas del mismo navegador, verifica seguidos antes de sincronizar y admite importar/exportar en JSON.
+- **Desbloquear y buscar en listas**
+  Elimina límites de paginación e integra **Solo no seguidos**, contadores y búsqueda resaltada por **nombre, @usuario y biografía** en la cabecera.
 
-#### Reintento automático tras límite de frecuencia
+#### Bloqueo de anuncios y más
 
-- Encola acciones limitadas (seguir/dejar de seguir, bloquear/desbloquear) por cuenta y las reintenta despacio tras la pausa; reanuda automáticamente la carga de listas tras límites de frecuencia.
+- **Bloqueo automático y sincronización multicuenta** *(desactivado por defecto)*
+  Bloquea en cola cuentas promocionadas no seguidas con aviso discreto y botón Deshacer; comparte listas entre cuentas omitiendo siempre a quienes sigues.
 
-#### General
+- **Reintento automático e idiomas**
+  Encola acciones limitadas por cuenta y reintenta tras la pausa; incluye selector de 6 idiomas, importar/exportar configuración y restablecimiento.
 
-- Selector de idioma en vivo, importar/exportar configuración y restablecimiento con un clic.
+---
 
 ### Cómo empezar
-1. Instala el script y visita `https://x.com/` o `https://twitter.com/`.
+
+1. Instala el script y abre `https://x.com/` o `https://twitter.com/`.
+
 2. Haz clic en **Mejoras** en la barra lateral izquierda (o en el menú del gestor de scripts) para activar las funciones que prefieras.
 
-### Preguntas frecuentes: ¿El script aparece en gris o no funciona en Chrome / Edge?
+---
 
-Las versiones recientes de Chrome y Edge bloquean por defecto la inyección de scripts de usuario. Si en Tampermonkey el interruptor está en verde pero el nombre del script aparece en gris y no se ejecuta:
+### Preguntas frecuentes: ¿Aparece en gris o no funciona en Chrome / Edge?
+
+Chrome y Edge bloquean por defecto los scripts de usuario. Si en Tampermonkey el interruptor está en verde pero el nombre aparece en gris:
 
 1. Abre `edge://extensions/` (Edge) o `chrome://extensions/` (Chrome).
+
 2. Activa el **Modo de desarrollador**.
-3. Entra en **Tampermonkey → Detalles**, activa **Permitir scripts de usuario** y comprueba que el **Acceso a sitios** esté en **En todos los sitios** (si usas navegación privada, marca también permitir en Incógnito / InPrivate).
-4. Reinicia por completo el navegador (o desactiva y vuelve a activar la extensión Tampermonkey) y recarga X con `Ctrl + F5`.
+
+3. Entra en **Tampermonkey → Detalles**, activa **Permitir scripts de usuario** y pon **Acceso a sitios** en **En todos los sitios**.
+
+4. Reinicia por completo el navegador (o desactiva y vuelve a activar Tampermonkey) y recarga X con `Ctrl + F5`.
+
+---
 
 ### Capturas de pantalla
 
-**Mejoras de publicaciones y cápsula flotante multifoto**
+#### Mejoras de publicaciones y cápsula flotante
 
 ![Mejoras de publicaciones y cápsula flotante](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/01-tweet-enhancements.png)
 
-**Panel de control — Nombres personalizados y subcarpetas**
+#### Nombres personalizados y carpetas
 
-![Panel de control — Nombres personalizados](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
+![Nombres personalizados y carpetas](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/02-panel-tweets.png)
 
-**Taller de unión de varias fotos (Diseños · Reordenar · PNG original)**
+#### Taller de unión de varias fotos
 
 ![Taller de unión de varias fotos](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/06-stitch-workbench.png)
 
-**Pestañas de medios y Me gusta restaurado**
+#### Pestañas de medios y Me gusta restaurado
 
 ![Mejoras de perfil](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/03-profile-media-likes.png)
 
-**Filtro en cabecera y búsqueda de biografías**
+#### Filtro y búsqueda en listas de seguimiento
 
 ![Filtro y búsqueda en listas](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/04-follow-filter-search.png)
 
-**Bloqueo de anuncios y sincronización multicuenta**
+#### Bloqueo de anuncios y sincronización multicuenta
 
 ![Bloqueo de anuncios y sincronización](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/05-panel-ads-sync.png)

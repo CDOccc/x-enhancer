@@ -1,72 +1,74 @@
 # X (Twitter) Enhancer Suite
 
-English | [简体中文](./README.zh-CN.md)
+English · [简体中文](./README.zh-CN.md)
 
-A practical all-in-one userscript for **X (Twitter)** with an in-page control panel: original-quality media downloads (custom naming, folder archiving & multi-photo stitching), ad blocking with multi-account sync, UI decluttering, profile enhancements, and follow-list search.
+A practical all-in-one userscript for **X (Twitter)** with an in-page control panel — original-quality media downloads, custom naming & multi-photo stitching, ad blocking with multi-account sync, UI decluttering, profile enhancements, and follow-list search.
 
-Works on both the **new and classic X web interfaces**, with automatic language detection across **English, 简体中文, 繁體中文, 日本語, 한국어, and Español**.
+> Compatible with both **new and classic X web interfaces** · Auto-detects **6 languages** (`EN` / `简中` / `繁中` / `日本語` / `한국어` / `ES`)
+>
+> **[Install from Greasy Fork](https://greasyfork.org/scripts/610674-x-twitter-enhancer-suite)**
 
-## Installation
-
-1. Install a userscript manager extension such as [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/).
-2. Install from Greasy Fork (recommended, with automatic updates):
-   - **[Install from Greasy Fork](https://greasyfork.org/scripts/610674-x-twitter-enhancer-suite)**
-3. Open `https://x.com/` and click **Enhancer** in the left navigation bar (or open it from your userscript manager menu) to customize any option.
-
-## Troubleshooting: Script Grayed Out or Not Running in Chrome / Edge
-
-Modern Chrome and Edge block userscript injection by default. If the script toggle is green in Tampermonkey but its name stays grayed out and does not run:
-
-1. Open `edge://extensions/` (Edge) or `chrome://extensions/` (Chrome).
-2. Turn on **Developer mode**.
-3. Open **Tampermonkey → Details**, turn on **Allow user scripts**, and ensure **Site access** is set to **On all sites** (also enable **Allow in Incognito / InPrivate** if using a private window).
-4. Fully restart your browser (or toggle the Tampermonkey extension off and back on), then hard-refresh (`Ctrl + F5`) the X page.
+---
 
 ## Key Features
 
 ### Post Enhancements
 
-- **Copy Post Link**: One-click clean URL copy button on the right side of the action bar.
-- **Download Photos & Videos**: Save original-resolution photos, GIFs, or highest-quality videos in one click, with customizable folder and filename templates (presets, clickable placeholders, and live preview).
-- **Multi-Photo Stitch Workbench**: Hover a multi-photo download button for **Download All | Stitch** (or right-click / long-press to open directly). Supports `1×N`, `N×1`, `2×2`, and `1+2` layouts, drag/click reordering, excluding tiles, gap toggle, and full-res PNG export.
-- **Quick-Block Author**: One-click block button in the top-right corner of posts with instant undo and optional immediate timeline hiding.
-- **High-Quality Media**: Loads high-res images in timelines, original images in lightbox/detail views, and prefers highest video quality.
-- **Auto-Show Sensitive Content** *(off by default)*: Optionally reveals sensitive media warnings and collapsed replies.
+- **Download Photos & Videos**
+  One-click download for original-resolution photos, GIFs, or highest-quality videos, with custom archive folders, filename templates, presets, and live preview.
+
+- **Multi-Photo Stitch Workbench**
+  Hover a multi-photo download button for **Download All | Stitch** (or right-click / long-press directly). Supports `1×N`, `N×1`, `2×2`, and `1+2` layouts, reordering, tile exclusion, gap toggle, and full-res PNG export.
+
+- **Copy Post Link & Quick-Block Author**
+  One-click clean URL copy on the action bar, plus one-click author blocking with instant undo and optional timeline hiding.
+
+- **High-Quality Media & Sensitive Content**
+  Loads high-res images and highest video quality automatically; optionally auto-reveals sensitive media warnings and collapsed replies *(off by default)*.
+
+---
 
 ### Clean UI
 
-- Selectively hide native post buttons (Grok Explain, Reply, Repost, Like, Views, Bookmark, Share).
-- Hide left navigation items, right sidebar modules, and floating Grok / Chat drawers.
-- Hide profile verification upsell banners and filter promoted entries inside *What's happening*; optionally hide the left sidebar *Enhancer* entry.
+- Hide individual native post buttons (Grok Explain, Reply, Repost, Like, Views, Bookmark, Share).
 
-### Profile Enhancements
+- Hide left sidebar items, right sidebar modules, floating Grok / Chat drawers, and the left sidebar *Enhancer* entry.
 
-- **Flatten Media Sub-Tabs**: Promotes Videos, Photos, and Live into top-level profile tabs and automatically hides empty ones.
-- **Restore Likes Tab** *(off by default)*: Brings back the **Likes** tab next to **Reposts** on your own profile for inline browsing, with video autoplay that pauses automatically off-screen.
+- Hide profile verification banners and promoted entries inside *What's happening*.
 
-### Following & Followers Lists
+---
 
-- **Unlock Full Lists**: Removes pagination cutoffs on Following/Followers pages.
-- **Header-Inline Filter & Search**: Embedded directly in the follow-page header bar with an **Unfollowed only** pill chip (including your own Followers tab), a unified match/count badge, instant highlighted search across **names, @handles, and bios**, and automatic full-list pagination.
+### Profile & Follow Lists
 
-### Ad Blocker & Multi-Account Sync *(off by default, opt-in)*
+- **Flatten Media Sub-Tabs**
+  Promotes Videos, Photos, and Live into top-level profile tabs and automatically hides empty ones.
 
-- Queues unfollowed promoted accounts for automatic blocking (never touches followed accounts), with a subtle footer notice and one-click undo.
-- Shares an ad blocklist across accounts in the same browser, verifies follow relationships to skip followed accounts before syncing, and supports JSON import/export.
+- **Restore Likes Tab** *(off by default)*
+  Brings back the **Likes** tab next to **Reposts** on your own profile, with inline browsing and video autoplay that pauses off-screen.
 
-### Account-Isolated Rate-Limit Auto-Retry
+- **Unlock & Search Follow Lists**
+  Removes list pagination limits and embeds **Unfollowed only**, count badges, and highlighted search across **names, @handles, and bios** directly in the header bar.
 
-- Automatically queues rate-limited follow/unfollow and block/unblock actions per account and retries gently after cooldown; auto-resumes follow-list loading after rate-limit cooldowns.
+---
 
-### General
+### Ad Blocker & More
 
-- Live 6-language switcher, config import/export, and one-click reset.
+- **Auto-Block Ads & Multi-Account Sync** *(off by default)*
+  Queues unfollowed promoted accounts for automatic blocking with a quiet footer notice and undo; syncs shared ad blocklists across accounts while skipping followed users.
+
+- **Rate-Limit Auto-Retry**
+  Queues rate-limited follow and block actions per account and retries gently after cooldown; auto-resumes follow-list loading after cooldowns.
+
+- **Multi-Language & Backup**
+  Live 6-language switcher, config import/export, and one-click reset.
+
+---
 
 ## Screenshots
 
-| Post Enhancements & Multi-Photo Hover Capsule | Control Panel — Custom Download Naming |
+| Post Enhancements & Hover Capsule | Custom Download Naming & Folders |
 | :---: | :---: |
-| ![Post Enhancements & Hover Capsule](./screenshots/01-tweet-enhancements.png) | ![Control Panel — Custom Download Naming](./screenshots/02-panel-tweets.png) |
+| ![Post Enhancements & Hover Capsule](./screenshots/01-tweet-enhancements.png) | ![Custom Download Naming & Folders](./screenshots/02-panel-tweets.png) |
 
 | Multi-Photo Stitch Workbench | Profile Media Tabs & Likes |
 | :---: | :---: |
@@ -76,13 +78,39 @@ Modern Chrome and Edge block userscript injection by default. If the script togg
 | :---: | :---: |
 | ![Follow List Filter & Bio Search](./screenshots/04-follow-filter-search.png) | ![Ad Blocker & Multi-Account Sync](./screenshots/05-panel-ads-sync.png) |
 
-## Repository Structure
+---
 
-- [`x-enhancer.user.js`](./x-enhancer.user.js) — Main userscript source
-- [`docs/`](./docs/) — Localized Greasy Fork descriptions (`en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`)
-- [`screenshots/`](./screenshots/) — Feature showcase screenshots
-- [`LICENSE`](./LICENSE) — MIT License
+## Installation
 
-## License
+1. Install [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/).
 
-[MIT](./LICENSE) © 2026 CDOccc
+2. **[Install from Greasy Fork](https://greasyfork.org/scripts/610674-x-twitter-enhancer-suite)** (recommended, with automatic updates).
+
+3. Open `https://x.com/` and click **Enhancer** in the left sidebar (or your userscript manager menu) to customize any option.
+
+<details>
+<summary><strong>Troubleshooting: Script grayed out or not running in Chrome / Edge?</strong></summary>
+
+Modern Chrome and Edge block userscript injection by default. If the script toggle is green in Tampermonkey but its name stays grayed out:
+
+1. Open `edge://extensions/` (Edge) or `chrome://extensions/` (Chrome).
+
+2. Turn on **Developer mode**.
+
+3. Open **Tampermonkey → Details**, turn on **Allow user scripts**, and set **Site access** to **On all sites** (also enable **Allow in Incognito / InPrivate** if needed).
+
+4. Fully restart your browser (or toggle Tampermonkey off and back on), then hard-refresh (`Ctrl + F5`) X.
+
+</details>
+
+---
+
+## Repository & License
+
+- [`x-enhancer.user.js`](./x-enhancer.user.js) — Main userscript
+
+- [`docs/`](./docs/) — Localized Greasy Fork descriptions (`en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es`)
+
+- [`screenshots/`](./screenshots/) — Showcase screenshots
+
+[MIT License](./LICENSE) © 2026 CDOccc

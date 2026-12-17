@@ -1,6 +1,6 @@
 ## X (Twitter) Enhancer — Medios HD y Unión de Fotos, Nombres Personalizados, Antianuncios y UI Limpia
 
-Una suite práctica todo en uno para X (Twitter) con panel de control extensible (abre **Mejoras** en la barra lateral izquierda o desde el menú de tu gestor de scripts). Incluye descarga de fotos y videos en calidad original con **plantillas de nombre, subcarpetas y taller de unión de varias fotos**, bloqueo de anuncios con sincronización multicuenta, limpieza de interfaz, mejoras de perfil y búsqueda en listas de seguimiento. Totalmente compatible tanto con el **nuevo frontend web de X** como con el **frontend clásico**, con detección automática y cambio en vivo entre **Español, 简体中文, 繁體中文, English, 日本語 y 한국어**.
+Una suite práctica para X (Twitter) con panel de control integrado (abre **Mejoras** en la barra lateral izquierda o desde tu gestor de scripts): descarga de medios en calidad original (nombres personalizados, carpetas y unión de varias fotos), bloqueo de anuncios con sincronización multicuenta, limpieza de interfaz, mejoras de perfil y búsqueda en listas. Compatible con la **interfaz nueva y clásica de X** en **6 idiomas**.
 
 > **Código abierto**: [GitHub — CDOccc/x-enhancer](https://github.com/CDOccc/x-enhancer) | **Comentarios y errores**: [Issues](https://github.com/CDOccc/x-enhancer/issues)
 
@@ -9,8 +9,8 @@ Una suite práctica todo en uno para X (Twitter) con panel de control extensible
 #### Mejoras de publicaciones
 
 - **Copiar enlace**: Botón en la derecha de la barra de acciones para copiar la URL limpia en un clic.
-- **Descargar imágenes y videos (nombres personalizados y subcarpetas)**: Guarda fotos en calidad original, GIFs o videos en máxima calidad, con plantillas personalizables de nombre y subcarpetas (preajustes, etiquetas `{handle}` / `{name}` / `{id}` / `{index}` / `{date}` / `{time}` / `{type}` / `{text}` y vista previa en vivo de foto, varias fotos, video y unión).
-- **Taller de unión de varias fotos**: Al pasar el cursor sobre el botón de descarga de publicaciones con varias fotos aparece una cápsula rápida (**Descargar todo | Unir fotos**), o abre el taller con clic derecho o pulsación larga — con diseños inteligentes (`1×N` / `N×1` / `2×2` / `1+2`), reordenado por arrastre o clic, invertir/transponer, excluir y restaurar, margen 0px/4px, zoom con minimapa y exportación PNG a resolución original.
+- **Descargar imágenes y videos**: Guarda fotos en calidad original, GIFs o videos en máxima calidad en un clic, con plantillas personalizables de carpeta y nombre (preajustes, etiquetas y vista previa en vivo).
+- **Taller de unión de varias fotos**: Pasa el cursor sobre el botón de descarga multifoto para **Descargar todo | Unir fotos** (o ábrelo con clic derecho / pulsación larga). Incluye diseños `1×N`, `N×1`, `2×2` y `1+2`, reordenado, exclusión de fotos, ajuste de margen y exportación PNG original.
 - **Bloqueo rápido de autor**: Botón en la esquina superior derecha para bloquear en un clic con opción de deshacer y ocultado inmediato en el timeline.
 - **Medios en alta calidad**: Carga imágenes grandes en el feed, originales en vista previa/detalle y prioriza la máxima calidad de video.
 - **Mostrar contenido sensible automáticamente** *(desactivado por defecto)*: Revela avisos de contenido sensible y respuestas ocultas si lo activas.
@@ -24,7 +24,7 @@ Una suite práctica todo en uno para X (Twitter) con panel de control extensible
 #### Perfil
 
 - **Expandir subpestañas de medios**: Muestra Videos, Fotos y En directo como pestañas principales del perfil y oculta automáticamente las vacías.
-- **Restaurar pestaña Me gusta** *(desactivado por defecto)*: Recupera **Me gusta** junto a **Reposts** en tu propio perfil con reproducción automática de videos y liberación de memoria al salir de pantalla.
+- **Restaurar pestaña Me gusta** *(desactivado por defecto)*: Recupera **Me gusta** junto a **Reposts** en tu propio perfil con reproducción automática de videos y pausa automática al salir de pantalla.
 
 #### Listas de seguidos y seguidores
 
@@ -38,11 +38,11 @@ Una suite práctica todo en uno para X (Twitter) con panel de control extensible
 
 #### Reintento automático tras límite de frecuencia
 
-- Encola acciones limitadas (seguir/dejar de seguir, bloquear/desbloquear) aisladas por cuenta y las reintenta despacio tras el enfriamiento; reanuda la carga de listas tras errores 429.
+- Encola acciones limitadas (seguir/dejar de seguir, bloquear/desbloquear) por cuenta y las reintenta despacio tras la pausa; reanuda automáticamente la carga de listas tras límites de frecuencia.
 
 #### General
 
-- Selector de idioma en vivo, importar/exportar configuración JSON y restablecimiento con un clic.
+- Selector de idioma en vivo, importar/exportar configuración y restablecimiento con un clic.
 
 ### Cómo empezar
 1. Instala el script y visita `https://x.com/` o `https://twitter.com/`.

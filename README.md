@@ -2,9 +2,9 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-A practical all-in-one userscript suite for **X (Twitter)** featuring an extensible in-page control panel, original-quality media downloads with **custom naming, subfolder archiving & a built-in Multi-Photo Stitch Workbench**, ad blocking with multi-account sync, UI decluttering, profile media/likes enhancements, follow-list filtering & bio search, and account-isolated rate-limit auto-retry.
+A practical all-in-one userscript for **X (Twitter)** with an in-page control panel: original-quality media downloads (custom naming, folder archiving & multi-photo stitching), ad blocking with multi-account sync, UI decluttering, profile enhancements, and follow-list search.
 
-Fully compatible with both the **new X web frontend** and the **classic frontend**, with automatic language detection and live switching across **English, 简体中文, 繁體中文, 日本語, 한국어, and Español**.
+Works on both the **new and classic X web interfaces**, with automatic language detection across **English, 简体中文, 繁體中文, 日本語, 한국어, and Español**.
 
 ## Installation
 
@@ -27,8 +27,8 @@ Modern Chrome and Edge block userscript injection by default. If the script togg
 ### Post Enhancements
 
 - **Copy Post Link**: One-click clean URL copy button on the right side of the action bar.
-- **Download Photos & Videos (Custom Naming & Subfolders)**: Adds a download button to media posts to save original-resolution photos, GIFs, or highest-quality videos, with customizable filename & archive subfolder templates (presets, clickable `{handle}` / `{name}` / `{id}` / `{index}` / `{date}` / `{time}` / `{type}` / `{text}` tokens, and live 4-scenario preview).
-- **Multi-Photo Stitch Workbench**: Hover a multi-photo download button for a quick dual-action capsule (**Download All | Stitch**), or right-click / long-press to open the full workbench — featuring smart layouts (`1×N`, `N×1`, `2×2`, `1+2`), drag-or-click reordering, reverse & transpose, tile exclude/restore, 0px/4px gap, zoom & full-strip overview minimap, and full-resolution stitched PNG export.
+- **Download Photos & Videos**: Save original-resolution photos, GIFs, or highest-quality videos in one click, with customizable folder and filename templates (presets, clickable placeholders, and live preview).
+- **Multi-Photo Stitch Workbench**: Hover a multi-photo download button for **Download All | Stitch** (or right-click / long-press to open directly). Supports `1×N`, `N×1`, `2×2`, and `1+2` layouts, drag/click reordering, excluding tiles, gap toggle, and full-res PNG export.
 - **Quick-Block Author**: One-click block button in the top-right corner of posts with instant undo and optional immediate timeline hiding.
 - **High-Quality Media**: Loads high-res images in timelines, original images in lightbox/detail views, and prefers highest video quality.
 - **Auto-Show Sensitive Content** *(off by default)*: Optionally reveals sensitive media warnings and collapsed replies.
@@ -42,7 +42,7 @@ Modern Chrome and Edge block userscript injection by default. If the script togg
 ### Profile Enhancements
 
 - **Flatten Media Sub-Tabs**: Promotes Videos, Photos, and Live into top-level profile tabs and automatically hides empty ones.
-- **Restore Likes Tab** *(off by default)*: Restores the **Likes** tab next to **Reposts** on your own profile with native-fidelity action bar, inline browsing, video autoplay, and offscreen resource unloading.
+- **Restore Likes Tab** *(off by default)*: Brings back the **Likes** tab next to **Reposts** on your own profile for inline browsing, with video autoplay that pauses automatically off-screen.
 
 ### Following & Followers Lists
 
@@ -56,11 +56,11 @@ Modern Chrome and Edge block userscript injection by default. If the script togg
 
 ### Account-Isolated Rate-Limit Auto-Retry
 
-- Automatically queues rate-limited follow/unfollow and block/unblock actions per account and retries gently after cooldown; auto-resumes follow-list loading after HTTP 429 cooldowns.
+- Automatically queues rate-limited follow/unfollow and block/unblock actions per account and retries gently after cooldown; auto-resumes follow-list loading after rate-limit cooldowns.
 
 ### General
 
-- Live 6-language selector, JSON config import/export, and one-click reset to defaults.
+- Live 6-language switcher, config import/export, and one-click reset.
 
 ## Screenshots
 

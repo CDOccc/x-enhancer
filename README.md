@@ -1,116 +1,116 @@
-# X (Twitter) Enhancer Suite
+# X (Twitter) 实用增强套件
 
-English · [简体中文](./README.zh-CN.md)
+简体中文 · [English](./README.en.md)
 
-A practical all-in-one userscript for **X (Twitter)** with an in-page control panel — original-quality media downloads, custom naming & multi-photo stitching, ad blocking with multi-account sync, UI decluttering, profile enhancements, and follow-list search.
+一款面向 **X (Twitter)** 的实用增强脚本，内置控制面板 —— 原图/视频下载、自定义命名与多图拼图、广告自动拉黑与跨账号同步、界面净化、个人主页增强及关注列表搜索筛选。
 
-> Compatible with both **new and classic X web interfaces** · Auto-detects **6 languages** (`EN` / `简中` / `繁中` / `日本語` / `한국어` / `ES`)
+> 同时兼容 **X 新版与旧版网页界面** · 支持 **6 国语言** 自动切换（简中 / 繁中 / EN / 日本語 / 한국어 / ES）
 >
-> **[Install from Greasy Fork](https://greasyfork.org/scripts/610674-x-twitter-enhancer-suite)**
+> **[前往 Greasy Fork 安装](https://greasyfork.org/zh-CN/scripts/610674-x-twitter-enhancer-suite)**
 
 ---
 
-## Key Features
+## 核心功能
 
-### Post Enhancements
+### 推文增强
 
-- **Download Photos & Videos**
-  One-click download for original-resolution photos, GIFs, or highest-quality videos, with custom archive folders, filename templates, presets, and live preview.
+- **下载图片与视频**
+  一键保存原图、GIF 或最高画质视频，支持自定义保存文件夹、文件名模板、常用预设与实时预览。
 
-- **Multi-Photo Stitch Workbench**
-  Hover a multi-photo download button for **Download All | Stitch** (or right-click / long-press directly). Supports `1×N`, `N×1`, `2×2`, and `1+2` layouts, reordering, tile exclusion, gap toggle, and full-res PNG export.
+- **多图拼图工作台**
+  悬停多图推文下载按钮可选择「下载全部」或「拼图合并」（也支持右键 / 长按直达），支持横排、竖排、四宫格、1+2 布局、排序调整、剔除单图、留缝设置及原图导出。
 
-- **Copy Post Link & Quick-Block Author**
-  One-click clean URL copy on the action bar, plus one-click author blocking with instant undo and optional timeline hiding.
+- **复制链接 & 快捷拉黑**
+  操作栏一键复制干净推文链接；推文右上角一键拉黑作者并支持撤销，可选拉黑后立即隐藏。
 
-- **High-Quality Media & Sensitive Content**
-  Loads high-res images and highest video quality automatically; optionally auto-reveals sensitive media warnings and collapsed replies *(off by default)*.
-
----
-
-### Clean UI
-
-- Hide individual native post buttons (Grok Explain, Reply, Repost, Like, Views, Bookmark, Share).
-
-- Hide left sidebar items, right sidebar modules, floating Grok / Chat drawers, and the left sidebar *Enhancer* entry.
-
-- Hide profile verification banners and promoted entries inside *What's happening*.
+- **高画质媒体 & 敏感内容**
+  自动加载高清大图与最高画质视频；可选自动展开敏感内容遮罩与折叠回复（默认关闭）。
 
 ---
 
-### Profile & Follow Lists
+### 界面净化
 
-- **Flatten Media Sub-Tabs**
-  Promotes Videos, Photos, and Live into top-level profile tabs and automatically hides empty ones.
+- 按需隐藏推文原生按钮（Grok 解释、回复、转帖、喜欢、浏览量、书签、分享）。
 
-- **Restore Likes Tab** *(off by default)*
-  Brings back the **Likes** tab next to **Reposts** on your own profile, with inline browsing and video autoplay that pauses off-screen.
+- 按需隐藏左侧导航项、右侧栏模块、右下角 Grok / 聊天悬浮入口，以及左侧栏「增强设置」入口。
 
-- **Unlock & Search Follow Lists**
-  Removes list pagination limits and embeds **Unfollowed only**, count badges, and highlighted search across **names, @handles, and bios** directly in the header bar.
+- 隐藏个人主页认证推广横幅，过滤趋势「有什么新鲜事」中的推广词条。
 
 ---
 
-### Ad Blocker & More
+### 个人主页与关注列表
 
-- **Auto-Block Ads & Multi-Account Sync** *(off by default)*
-  Queues unfollowed promoted accounts for automatic blocking with a quiet footer notice and undo; syncs shared ad blocklists across accounts while skipping followed users.
+- **展开媒体子标签**
+  将「媒体」中的视频、照片、直播直接展开为一级标签，并自动隐藏空分类。
 
-- **Rate-Limit Auto-Retry**
-  Queues rate-limited follow and block actions per account and retries gently after cooldown; auto-resumes follow-list loading after cooldowns.
+- **恢复「喜欢」标签**（默认关闭）
+  在自己个人主页「转帖」右侧恢复「喜欢」页并原地浏览，视频支持自动播放与滑出暂停。
 
-- **Multi-Language & Backup**
-  Live 6-language switcher, config import/export, and one-click reset.
+- **关注 / 粉丝列表增强**
+  解除翻页截断；在页头内嵌「仅看未关注」、计数徽章，以及按 **名字 / @用户名 / 简介** 的高亮搜索与自动翻页加载。
 
 ---
 
-## Screenshots
+### 广告拉黑与更多特性
 
-| Post Enhancements & Hover Capsule | Custom Download Naming & Folders |
+- **广告自动拉黑 & 跨账号同步**（默认关闭）
+  自动排队拉黑未关注的推广账号，提供右侧静默提示与撤销入口；同浏览器多账号可共享广告库，同步前自动跳过已关注账号。
+
+- **限频自动重试**
+  关注、拉黑或加载列表遇到频率限制时，按账号独立冷却并低速自动重试。
+
+- **多语言与配置备份**
+  支持 6 国语言实时切换、配置导入/导出与一键恢复默认。
+
+---
+
+## 效果预览
+
+| 推文增强与悬浮胶囊 | 自定义下载命名与文件夹 |
 | :---: | :---: |
-| ![Post Enhancements & Hover Capsule](./screenshots/01-tweet-enhancements.png) | ![Custom Download Naming & Folders](./screenshots/02-panel-tweets.png) |
+| ![推文增强与悬浮胶囊](./screenshots/01-tweet-enhancements.png) | ![自定义下载命名与文件夹](./screenshots/02-panel-tweets.png) |
 
-| Multi-Photo Stitch Workbench | Profile Media Tabs & Likes |
+| 多图拼图工作台 | 个人主页媒体展开与「喜欢」 |
 | :---: | :---: |
-| ![Multi-Photo Stitch Workbench](./screenshots/06-stitch-workbench.png) | ![Profile Media Tabs & Likes](./screenshots/03-profile-media-likes.png) |
+| ![多图拼图工作台](./screenshots/06-stitch-workbench.png) | ![个人主页媒体展开与喜欢](./screenshots/03-profile-media-likes.png) |
 
-| Follow List Filter & Bio Search | Ad Blocker & Multi-Account Sync |
+| 关注列表筛选与搜索 | 广告拉黑与跨账号同步 |
 | :---: | :---: |
-| ![Follow List Filter & Bio Search](./screenshots/04-follow-filter-search.png) | ![Ad Blocker & Multi-Account Sync](./screenshots/05-panel-ads-sync.png) |
+| ![关注列表筛选与搜索](./screenshots/04-follow-filter-search.png) | ![广告拉黑与跨账号同步](./screenshots/05-panel-ads-sync.png) |
 
 ---
 
-## Installation
+## 安装与使用
 
-1. Install [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/).
+1. 在浏览器中安装 [Tampermonkey（油猴）](https://www.tampermonkey.net/) 或 [Violentmonkey（暴力猴）](https://violentmonkey.github.io/)。
 
-2. **[Install from Greasy Fork](https://greasyfork.org/scripts/610674-x-twitter-enhancer-suite)** (recommended, with automatic updates).
+2. **[前往 Greasy Fork 安装](https://greasyfork.org/zh-CN/scripts/610674-x-twitter-enhancer-suite)**（推荐，支持自动更新）。
 
-3. Open `https://x.com/` and click **Enhancer** in the left sidebar (or your userscript manager menu) to customize any option.
+3. 打开 `https://x.com/`，点击左侧导航栏的 **「增强设置」**（或脚本管理器菜单）即可按需开关各项功能。
 
 <details>
-<summary><strong>Troubleshooting: Script grayed out or not running in Chrome / Edge?</strong></summary>
+<summary><strong>常见问题：Chrome / Edge 安装后脚本灰字不生效？</strong></summary>
 
-Modern Chrome and Edge block userscript injection by default. If the script toggle is green in Tampermonkey but its name stays grayed out:
+新版 Chrome / Edge 默认拦截扩展注入用户脚本。如果油猴菜单中脚本**开关已绿但名称发灰、未运行**，请按以下步骤开启权限：
 
-1. Open `edge://extensions/` (Edge) or `chrome://extensions/` (Chrome).
+1. 打开 `edge://extensions/`（Edge）或 `chrome://extensions/`（Chrome）。
 
-2. Turn on **Developer mode**.
+2. 打开页面中的 **「开发人员模式」**。
 
-3. Open **Tampermonkey → Details**, turn on **Allow user scripts**, and set **Site access** to **On all sites** (also enable **Allow in Incognito / InPrivate** if needed).
+3. 找到 **Tampermonkey → 详细信息**，开启 **「允许用户脚本」**，并确认 **「网站访问权限」** 为 **「在所有网站上」**（无痕模式需同时勾选对应允许项）。
 
-4. Fully restart your browser (or toggle Tampermonkey off and back on), then hard-refresh (`Ctrl + F5`) X.
+4. 完全重启浏览器（或重新开关 Tampermonkey 扩展），然后按 `Ctrl + F5` 刷新 X 页面即可生效。
 
 </details>
 
 ---
 
-## Repository & License
+## 目录结构与协议
 
-- [`x-enhancer.user.js`](./x-enhancer.user.js) — Main userscript
+- [`x-enhancer.user.js`](./x-enhancer.user.js) — 主脚本源码
 
-- [`docs/`](./docs/) — Localized Greasy Fork descriptions (`en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es`)
+- [`docs/`](./docs/) — 6 国语言 Greasy Fork 简介（`en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es`）
 
-- [`screenshots/`](./screenshots/) — Showcase screenshots
+- [`screenshots/`](./screenshots/) — 功能展示截图
 
-[MIT License](./LICENSE) © 2026 CDOccc
+[MIT 开源协议](./LICENSE) © 2026 CDOccc

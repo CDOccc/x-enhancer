@@ -714,7 +714,7 @@
       const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
       const out = {};
-      const MAX_ACCOUNTS = 30;
+      const MAX_ACCOUNTS = 100;
       const MAX_IDS_PER_MAP = MAX_SHARED_AD_POOL * 2;
       let acctCount = 0;
       for (const [acctUid, rec] of Object.entries(parsed)) {
@@ -966,12 +966,18 @@
     return bucket;
   }
 
+  const GQL_CACHE_TTL_MS = 14 * 24 * 3600_000;
+
   function loadLikesGqlCache() {
     const raw = storageGetRaw(LIKES_GQL_CACHE_KEY);
     if (!raw) return null;
     try {
       const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
       if (parsed && typeof parsed === 'object' && parsed.queryId) {
+        const ts = Number(parsed.ts) || 0;
+        const ver = typeof parsed.scriptVersion === 'string' ? parsed.scriptVersion : '';
+        if (ver && ver !== SCRIPT_VERSION) return null;
+        if (ts > 0 && Date.now() - ts > GQL_CACHE_TTL_MS) return null;
         return {
           opName: String(parsed.opName || 'Likes'),
           queryId: String(parsed.queryId || ''),
@@ -981,7 +987,8 @@
           fieldToggles: typeof parsed.fieldToggles === 'string' ? parsed.fieldToggles : '',
           sampleVars:
             parsed.sampleVars && typeof parsed.sampleVars === 'object' ? parsed.sampleVars : null,
-          ts: Number(parsed.ts) || 0,
+          ts: ts || Date.now(),
+          scriptVersion: SCRIPT_VERSION,
         };
       }
     } catch (_) {}
@@ -989,8 +996,18 @@
   }
 
   function saveLikesGqlCache(info) {
-    if (!info || !info.queryId) return;
-    storageSetRaw(LIKES_GQL_CACHE_KEY, JSON.stringify(info));
+    if (!info || !info.queryId) {
+      storageSetRaw(LIKES_GQL_CACHE_KEY, '');
+      return;
+    }
+    storageSetRaw(
+      LIKES_GQL_CACHE_KEY,
+      JSON.stringify({
+        ...info,
+        ts: Number(info.ts) || Date.now(),
+        scriptVersion: SCRIPT_VERSION,
+      })
+    );
   }
 
   function loadMediaGqlCache() {
@@ -1000,39 +1017,54 @@
     try {
       const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
+      const now = Date.now();
       const allowedOps = ['UserVideoTimeline', 'UserPhotoTimeline', 'UserLiveTimeline'];
       for (const op of allowedOps) {
         const rec = parsed[op];
         if (!rec || typeof rec !== 'object' || !rec.queryId) continue;
+        const ver = typeof rec.scriptVersion === 'string' ? rec.scriptVersion : '';
+        if (ver && ver !== SCRIPT_VERSION) continue;
+        const ts = Number(rec.ts) || 0;
+        if (ts > 0 && now - ts > GQL_CACHE_TTL_MS) continue;
         const qid = String(rec.queryId).trim();
         if (!/^[A-Za-z0-9_-]{8,128}$/.test(qid)) continue;
         out[op] = {
           queryId: qid,
           base: typeof rec.base === 'string' ? rec.base : '',
           isXweb: Boolean(rec.isXweb),
-          ts: Number(rec.ts) || 0,
+          ts: ts || now,
+          scriptVersion: SCRIPT_VERSION,
         };
       }
     } catch (_) {}
     return out;
   }
 
-  function saveMediaGqlCache(metaMap) {
-    if (!metaMap || typeof metaMap !== 'object') return;
-    const payload = {};
+  function saveMediaGqlCache(metaMap, options) {
+    const removeOps = Array.isArray(options && options.removeOps) ? new Set(options.removeOps) : null;
+    const merged = loadMediaGqlCache();
     const allowedOps = ['UserVideoTimeline', 'UserPhotoTimeline', 'UserLiveTimeline'];
-    for (const op of allowedOps) {
-      const rec = metaMap[op];
-      if (!rec || typeof rec !== 'object' || !rec.queryId) continue;
-      payload[op] = {
-        queryId: String(rec.queryId),
-        base: typeof rec.base === 'string' ? rec.base : '',
-        isXweb: Boolean(rec.isXweb),
-        ts: Number(rec.ts) || Date.now(),
-      };
+    if (removeOps) {
+      for (const op of removeOps) delete merged[op];
     }
-    if (Object.keys(payload).length === 0) return;
-    storageSetRaw(MEDIA_GQL_CACHE_KEY, JSON.stringify(payload));
+    if (metaMap && typeof metaMap === 'object') {
+      for (const op of allowedOps) {
+        if (removeOps && removeOps.has(op)) continue;
+        const rec = metaMap[op];
+        if (!rec || typeof rec !== 'object' || !rec.queryId) continue;
+        const prev = merged[op];
+        const recTs = Number(rec.ts) || Date.now();
+        if (prev && prev.ts > recTs && prev.queryId !== rec.queryId) continue;
+        merged[op] = {
+          queryId: String(rec.queryId),
+          base: typeof rec.base === 'string' ? rec.base : '',
+          isXweb: Boolean(rec.isXweb),
+          ts: recTs,
+          scriptVersion: SCRIPT_VERSION,
+        };
+      }
+    }
+    storageSetRaw(MEDIA_GQL_CACHE_KEY, Object.keys(merged).length > 0 ? JSON.stringify(merged) : '');
   }
 
   function loadDownloadedMediaSet() {
@@ -2741,11 +2773,10 @@
       unloadInlineLikesVideosIn(likesList);
       likesList.replaceChildren();
     }
-    // Close transient download capsule & refresh open lightbox download tooltips on language switch
+    // Close transient download capsule & mark open lightbox download buttons to re-hydrate their media-specific tooltip
     if (typeof hideDownloadCapsule === 'function') hideDownloadCapsule(true);
-    document.querySelectorAll('[data-xenh-lightbox-btn="1"].xenh-dl-btn').forEach((b) => {
-      b.setAttribute('aria-label', t('dl_orig_photo'));
-      b.setAttribute('data-xenh-tip', t('dl_orig_photo'));
+    document.querySelectorAll('[data-xenh-lightbox-btn="1"] .xenh-dl-btn').forEach((b) => {
+      b._xenhNeedsHydrateTip = true;
     });
     // Rebuild open Control Panel chrome (header + tab sidebar + active content)
     const panelModal = document.getElementById('xenh-panel-modal');
@@ -2833,7 +2864,13 @@
     try {
       if (document.getElementById('react-root')) return true;
       if (rawWin && rawWin.webpackChunk_twitter_responsive_web) return true;
-      if (document.querySelector('script[src*="/responsive-web/"]')) return true;
+      if (cachedRelayEnv) return false;
+      if (
+        !document.querySelector('script[src*="/x-web/"]') &&
+        document.querySelector('script[src*="/responsive-web/"]')
+      ) {
+        return true;
+      }
     } catch (_) {}
     return false;
   }
@@ -6045,7 +6082,7 @@
     if (!forceReload) {
       const memCd = state.rateLimitStore?.byAccount?.[uid]?.cooldowns?.[category];
       if (!memCd || (memCd.strikes === 0 && !(Number(memCd.until) > Date.now()))) return;
-      if (dispatchedAt > 0 && Number(memCd.updatedAt) > 0 && dispatchedAt < Number(memCd.updatedAt)) {
+      if (dispatchedAt > 0 && Number(memCd.updatedAt) > 0 && dispatchedAt <= Number(memCd.updatedAt)) {
         return;
       }
     }
@@ -6053,7 +6090,7 @@
     const bucket = state.rateLimitStore?.byAccount?.[uid];
     if (!bucket || !bucket.cooldowns || !bucket.cooldowns[category]) return;
     const cd = bucket.cooldowns[category];
-    if (dispatchedAt > 0 && Number(cd.updatedAt) > 0 && dispatchedAt < Number(cd.updatedAt)) {
+    if (dispatchedAt > 0 && Number(cd.updatedAt) > 0 && dispatchedAt <= Number(cd.updatedAt)) {
       return;
     }
     if (cd.strikes !== 0 || cd.until > Date.now()) {
@@ -6316,9 +6353,11 @@
 
   const ownedLeaseRenewAt = new Map(); // lockKey -> ts
   const heldWebLockResolvers = new Map(); // lockKey -> () => void
+  const heldLocalLeases = new Map(); // lockKey -> token (intra-tab mutual exclusion)
   let leasePagehideBound = false;
 
   function releaseAllOwnedAccountLeases() {
+    heldLocalLeases.clear();
     for (const [lockKey, releaseFn] of heldWebLockResolvers.entries()) {
       try {
         releaseFn();
@@ -6354,7 +6393,7 @@
     if (typeof navigator === 'undefined' || !navigator.locks || typeof navigator.locks.request !== 'function') {
       return { supported: false, acquired: true };
     }
-    if (heldWebLockResolvers.has(lockKey)) return { supported: true, acquired: true };
+    if (heldWebLockResolvers.has(lockKey)) return { supported: true, acquired: false };
     return new Promise((resolveOuter) => {
       let settled = false;
       const done = (supported, acquired) => {
@@ -6394,29 +6433,50 @@
 
   async function acquireAccountLease(scope, accountUid, ttlMs = 60_000) {
     const lockKey = `${scope}:${String(accountUid || '').trim()}`;
+    // Strict intra-tab mutual exclusion: reject re-entry synchronously before any await
+    if (heldLocalLeases.has(lockKey)) return false;
+    const token = `${TAB_INSTANCE_ID}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+    heldLocalLeases.set(lockKey, token);
     ensureLeasePagehideCleanup();
-    const webLock = await tryAcquireWebLock(lockKey);
-    if (!webLock.acquired) return false;
 
-    const now = Date.now();
-    const cur = readAccountLeaseMap()[lockKey];
-    if (cur && cur.owner && cur.owner !== TAB_INSTANCE_ID && cur.expiresAt > now) {
-      if (!webLock.supported) return false;
-      // Web Lock is authoritative within this origin (previous owner crashed/closed without cleanup)
+    try {
+      const webLock = await tryAcquireWebLock(lockKey);
+      if (!webLock.acquired) {
+        if (heldLocalLeases.get(lockKey) === token) heldLocalLeases.delete(lockKey);
+        return false;
+      }
+
+      const now = Date.now();
+      const cur = readAccountLeaseMap()[lockKey];
+      if (cur && cur.owner && cur.owner !== TAB_INSTANCE_ID && cur.expiresAt > now) {
+        if (!webLock.supported) {
+          if (heldLocalLeases.get(lockKey) === token) heldLocalLeases.delete(lockKey);
+          return false;
+        }
+        // Web Lock is authoritative within this origin (previous owner crashed/closed without cleanup)
+      }
+      writeAccountLeaseEntry(lockKey, TAB_INSTANCE_ID, now + ttlMs);
+      if (!webLock.supported) {
+        // Short jittered read-back verification fallback when Web Locks API is unavailable
+        await new Promise((r) => setTimeout(r, 60 + Math.floor(Math.random() * 110)));
+        const verify = readAccountLeaseMap()[lockKey];
+        if (!(verify && verify.owner === TAB_INSTANCE_ID)) {
+          if (heldLocalLeases.get(lockKey) === token) heldLocalLeases.delete(lockKey);
+          return false;
+        }
+      }
+      ownedLeaseRenewAt.set(lockKey, Date.now());
+      return true;
+    } catch (_) {
+      releaseWebLock(lockKey);
+      if (heldLocalLeases.get(lockKey) === token) heldLocalLeases.delete(lockKey);
+      return false;
     }
-    writeAccountLeaseEntry(lockKey, TAB_INSTANCE_ID, now + ttlMs);
-    if (!webLock.supported) {
-      // Short jittered read-back verification fallback when Web Locks API is unavailable
-      await new Promise((r) => setTimeout(r, 60 + Math.floor(Math.random() * 110)));
-      const verify = readAccountLeaseMap()[lockKey];
-      if (!(verify && verify.owner === TAB_INSTANCE_ID)) return false;
-    }
-    ownedLeaseRenewAt.set(lockKey, Date.now());
-    return true;
   }
 
   function renewAccountLease(scope, accountUid, ttlMs = 60_000, options) {
     const lockKey = `${scope}:${String(accountUid || '').trim()}`;
+    if (!heldLocalLeases.has(lockKey)) return false;
     const now = Date.now();
     const holdsWebLock = heldWebLockResolvers.has(lockKey);
     const minIntervalMs = Number(options && options.minIntervalMs) || 0;
@@ -6444,6 +6504,14 @@
 
   function releaseAccountLease(scope, accountUid) {
     const lockKey = `${scope}:${String(accountUid || '').trim()}`;
+    if (
+      !heldLocalLeases.has(lockKey) &&
+      !heldWebLockResolvers.has(lockKey) &&
+      !ownedLeaseRenewAt.has(lockKey)
+    ) {
+      return;
+    }
+    heldLocalLeases.delete(lockKey);
     ownedLeaseRenewAt.delete(lockKey);
     releaseWebLock(lockKey);
     const cur = readAccountLeaseMap()[lockKey];
@@ -6771,9 +6839,14 @@
           }
           if (cls.isAuthError) {
             if (liveItem && liveItem.action === nextItem.action) {
+              liveItem.attempts = (Number(liveItem.attempts) || 0) + 1;
               liveItem.updatedAt = Date.now();
               liveItem.retryAt = Date.now() + 2 * 60_000;
               liveItem.lastError = cls.errorMsg || 'HTTP 401';
+              if (liveItem.attempts >= liveItem.maxAttempts) {
+                liveItem.status = 'paused';
+                liveItem.lastError = t('rl_attempts_paused', { n: liveItem.attempts });
+              }
               saveRateLimitStore(state.rateLimitStore);
               requestPanelRender();
             }
@@ -7411,6 +7484,7 @@
     let leaseLost = false;
     let abortedOnErrors = false;
     let consecutiveTransientErrors = 0;
+    let resumeAutoSyncDelayMs = 0;
 
     // Batch persistence: serialising the whole sync map + firing cross-tab listeners for every
     // single entry is O(n²). Flush every 50 changes / 2s and once at the end.
@@ -7431,14 +7505,21 @@
       gotSyncLease = await acquireAccountLease('block_write', myUid, 60_000);
       if (!gotSyncLease) {
         if (options.manual) showToast(t('sync_other_tab'));
+        else if (state.config.syncAdBlocksAcrossAccounts) {
+          resumeAutoSyncDelayMs = 4500 + Math.floor(Math.random() * 1500);
+        }
         return;
       }
 
       // Refresh cross-tab rate-limit store before starting
       state.rateLimitStore = loadRateLimitStore();
-      if (getAccountCooldownUntil(myUid, 'block') > Date.now()) {
+      const preCdWait = getAccountCooldownUntil(myUid, 'block') - Date.now();
+      if (preCdWait > 0) {
         state.syncStatusText = t('sync_rl_paused');
         if (options.manual) showToast(t('sync_rl_paused_toast'));
+        if (state.config.syncAdBlocksAcrossAccounts) {
+          resumeAutoSyncDelayMs = preCdWait + 1500;
+        }
         return;
       }
 
@@ -7532,9 +7613,13 @@
           syncUnknownMissCounts.delete(`${myUid}:${uid}`);
 
           // Pause early on active block cooldown instead of holding syncRunning + lease indefinitely
-          if (getAccountCooldownUntil(myUid, 'block') > Date.now()) {
+          const midCdWait = getAccountCooldownUntil(myUid, 'block') - Date.now();
+          if (midCdWait > 0) {
             state.syncStatusText = t('sync_rl_paused');
             if (options.manual) showToast(t('sync_rl_paused_toast'));
+            if (state.config.syncAdBlocksAcrossAccounts) {
+              resumeAutoSyncDelayMs = midCdWait + 1500;
+            }
             return;
           }
 
@@ -7583,6 +7668,10 @@
           } else if (res.isRateLimit || res.status === 429) {
             state.syncStatusText = t('sync_rl_paused');
             if (options.manual) showToast(t('sync_rl_paused_toast'));
+            if (state.config.syncAdBlocksAcrossAccounts) {
+              const cdWait = Math.max(60_000, getAccountCooldownUntil(myUid, 'block') - Date.now());
+              resumeAutoSyncDelayMs = cdWait + 1500;
+            }
             return;
           } else {
             consecutiveTransientErrors++;
@@ -7647,27 +7736,31 @@
         hideTweetsByUserIdsInDom(newlyBlockedUids);
       }
       if (gotSyncLease) releaseAccountLease('block_write', myUid);
+      const wasCancelled = state.syncCancelRequested;
       state.syncRunning = false;
       state.syncCancelRequested = false;
       requestPanelRender({ immediate: true });
       if (getLoggedInUserId() !== myUid) {
         maybeAutoSyncCurrentAccount();
+      } else if (resumeAutoSyncDelayMs > 0 && !wasCancelled) {
+        maybeAutoSyncCurrentAccount(resumeAutoSyncDelayMs);
       }
     }
   }
 
   let autoSyncTimer = null;
-  function maybeAutoSyncCurrentAccount() {
+  function maybeAutoSyncCurrentAccount(delayMs = 1800) {
     if (!state.config.syncAdBlocksAcrossAccounts || state.syncRunning) return;
     const myUid = getLoggedInUserId();
     if (!myUid) return;
     const stats = getSyncStatsForAccount(myUid);
     if (stats.pending.length === 0) return;
     if (autoSyncTimer) clearTimeout(autoSyncTimer);
+    const wait = Math.max(1000, Math.min(Number(delayMs) || 1800, 15 * 60_000));
     autoSyncTimer = setTimeout(() => {
       autoSyncTimer = null;
       syncSharedAdBlocksToCurrentAccount({ manual: false }).catch(() => {});
-    }, 1800);
+    }, wait);
   }
 
   function checkActiveAccountChanged() {
@@ -7928,6 +8021,7 @@
           }
           heldLeaseUid = curUid;
         } else if (!renewAccountLease('block_write', curUid, 60_000)) {
+          releaseAccountLease('block_write', heldLeaseUid);
           heldLeaseUid = '';
           resumeDelayMs = 3500 + Math.floor(Math.random() * 1500);
           break;
@@ -20125,8 +20219,9 @@
     const timeVal = timeEl ? timeEl.getAttribute('datetime') || '' : '';
     const headerTxt = header ? (header.textContent || '').slice(0, 64) : '';
     const textEl = article.querySelector('[data-testid="tweetText"]');
-    const textSnip = textEl ? (textEl.textContent || '').slice(0, 48) : (article.textContent || '').slice(0, 48);
-    return headerTxt || timeVal || textSnip ? `fb:${headerTxt}|${timeVal}|${textSnip}` : '';
+    const rawTxt = textEl ? textEl.textContent || '' : article.textContent || '';
+    const textSnip = rawTxt.slice(0, 48);
+    return headerTxt || timeVal || textSnip ? `fb:${headerTxt}|${timeVal}|${rawTxt.length}:${textSnip}` : '';
   }
 
   /**
@@ -23623,7 +23718,11 @@
     }, 120);
   }
 
+  let followClickTrackerInstalled = false;
+
   function installFollowClickTracker() {
+    if (followClickTrackerInstalled) return;
+    followClickTrackerInstalled = true;
     document.addEventListener(
       'click',
       (e) => {
@@ -23955,8 +24054,10 @@
     } catch (_) {}
   }
 
-  let lastXWebBundleScanAt = 0;
+  const ALL_XWEB_HEAL_OPS = ['UserVideoTimeline', 'UserPhotoTimeline', 'UserLiveTimeline', 'likesQuery'];
+  const lastXWebBundleScanAtByOp = new Map(); // opName -> ts
   let xwebBundleScanInFlight = null;
+  let xwebBundleScanInFlightOps = null;
 
   function extractQueryIdsFromBundleText(src, targetOps) {
     const found = {};
@@ -23964,24 +24065,27 @@
     for (const opName of targetOps) {
       if (!src.includes(opName)) continue;
       const escaped = opName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(`(?:name|operationName)\\s*:\\s*["']${escaped}["']`, 'g');
+      const re = new RegExp(`["'\`]?(?:name|operationName)["'\`]?\\s*:\\s*["'\`]${escaped}["'\`]`, 'g');
       let m;
       while ((m = re.exec(src)) !== null) {
         const winStart = Math.max(0, m.index - 320);
         const winEnd = Math.min(src.length, m.index + 320);
         const snippet = src.slice(winStart, winEnd);
         const opOffset = m.index - winStart;
-        const idRe = /\b(?:id|queryId)\s*:\s*["']([A-Za-z0-9_-]{16,64})["']/g;
+        const idRe = /(^|[^A-Za-z0-9_$])["'`]?(?:id|queryId)["'`]?\s*:\s*["'`]([A-Za-z0-9_-]{16,64})["'`]/g;
         let idMatch;
         let bestId = '';
         let bestScore = Infinity;
         while ((idMatch = idRe.exec(snippet)) !== null) {
+          const idStart = idMatch.index + idMatch[1].length;
+          const idEnd = idMatch.index + idMatch[0].length;
+          const opEnd = opOffset + m[0].length;
           const between =
-            idMatch.index < opOffset
-              ? snippet.slice(idMatch.index, opOffset)
-              : snippet.slice(opOffset, idMatch.index);
-          // Count unbalanced closing braces so nested objects like `metadata:{}` are allowed,
-          // while crossing out of the enclosing operation object is penalized.
+            idStart < opOffset
+              ? snippet.slice(idEnd, opOffset)
+              : snippet.slice(opEnd, idStart);
+          // Require zero net brace depth without dipping below 0: nested sibling objects like
+          // `metadata:{}` are allowed, while entering/exiting another object is rejected.
           let balance = 0;
           let crossesObj = false;
           for (let ci = 0; ci < between.length; ci++) {
@@ -23995,10 +24099,11 @@
               }
             }
           }
-          const dist = Math.abs(idMatch.index - opOffset) + (crossesObj ? 10_000 : 0);
+          if (balance !== 0) crossesObj = true;
+          const dist = Math.abs(idStart - opOffset) + (crossesObj ? 10_000 : 0);
           if (dist < bestScore) {
             bestScore = dist;
-            bestId = idMatch[1];
+            bestId = idMatch[2];
           }
         }
         if (bestId && bestScore < 10_000) {
@@ -24010,21 +24115,33 @@
     return found;
   }
 
-  function scanXWebScriptsForQueryIds(targetOps, forceRescan = false) {
-    const ops = Array.isArray(targetOps) && targetOps.length > 0
-      ? targetOps
-      : ['UserVideoTimeline', 'UserPhotoTimeline', 'UserLiveTimeline', 'likesQuery'];
-    if (xwebBundleScanInFlight) return xwebBundleScanInFlight;
+  async function scanXWebScriptsForQueryIds(targetOps, forceRescan = false) {
+    const ops =
+      Array.isArray(targetOps) && targetOps.length > 0 ? targetOps : ALL_XWEB_HEAL_OPS;
+    if (xwebBundleScanInFlight) {
+      const covered =
+        xwebBundleScanInFlightOps && ops.every((op) => xwebBundleScanInFlightOps.has(op));
+      const prevResult = await xwebBundleScanInFlight;
+      if (covered || ops.every((op) => prevResult && prevResult[op])) {
+        return prevResult || {};
+      }
+      // In-flight scan targeted a different op set (e.g. media vs likes): scan missing ops now
+      const missingOps = ops.filter((op) => !(prevResult && prevResult[op]));
+      if (missingOps.length === 0) return prevResult || {};
+      const extra = await scanXWebScriptsForQueryIds(missingOps, forceRescan);
+      return { ...(prevResult || {}), ...(extra || {}) };
+    }
     const now = Date.now();
-    if (!forceRescan && now - lastXWebBundleScanAt < 60_000) {
-      return Promise.resolve({});
+    const minInterval = forceRescan ? 15_000 : 60_000;
+    const eligibleOps = ops.filter((op) => now - (lastXWebBundleScanAtByOp.get(op) || 0) >= minInterval);
+    if (eligibleOps.length === 0) {
+      return {};
     }
-    if (forceRescan && now - lastXWebBundleScanAt < 15_000) {
-      return Promise.resolve({});
-    }
-    lastXWebBundleScanAt = now;
+    for (const op of eligibleOps) lastXWebBundleScanAtByOp.set(op, now);
+    const scanOpsSet = new Set(eligibleOps);
+    xwebBundleScanInFlightOps = scanOpsSet;
 
-    xwebBundleScanInFlight = (async () => {
+    const runPromise = (async () => {
       const discovered = {};
       try {
         const urlSet = new Set();
@@ -24055,20 +24172,39 @@
           return 2;
         };
         const urls = Array.from(urlSet).sort((a, b) => scoreUrl(a) - scoreUrl(b)).slice(0, 24);
-        const remaining = new Set(ops);
+        const remaining = new Set(eligibleOps);
+        const opportunistic = new Set(ALL_XWEB_HEAL_OPS);
         const deadline = Date.now() + 4000;
 
         for (let i = 0; i < urls.length && remaining.size > 0 && Date.now() < deadline; i += 4) {
           const batch = urls.slice(i, i + 4);
           const texts = await Promise.all(
             batch.map(async (u) => {
+              const remainMs = Math.min(2500, Math.max(500, deadline - Date.now()));
+              let ctrl = null;
+              let timer = null;
               try {
-                const resp = await fetch(u, { credentials: 'omit', cache: 'force-cache' });
+                if (typeof AbortController === 'function') {
+                  ctrl = new AbortController();
+                  timer = setTimeout(() => {
+                    try {
+                      ctrl.abort();
+                    } catch (_) {}
+                  }, remainMs);
+                }
+                const resp = await fetch(u, {
+                  credentials: 'omit',
+                  cache: 'force-cache',
+                  ...(ctrl ? { signal: ctrl.signal } : {}),
+                });
                 if (resp && resp.ok) return await resp.text();
-              } catch (_) {}
+              } catch (_) {
+              } finally {
+                if (timer) clearTimeout(timer);
+              }
               try {
-                if (typeof gmFetchRaw === 'function') {
-                  const rawTxt = await gmFetchRaw(u, 'text', 2500);
+                if (typeof gmFetchRaw === 'function' && Date.now() < deadline) {
+                  const rawTxt = await gmFetchRaw(u, 'text', Math.min(2500, Math.max(500, deadline - Date.now())));
                   if (typeof rawTxt === 'string' && rawTxt) return rawTxt;
                 }
               } catch (_) {}
@@ -24077,10 +24213,12 @@
           );
           for (const txt of texts) {
             if (!txt || remaining.size === 0) continue;
-            const hit = extractQueryIdsFromBundleText(txt, Array.from(remaining));
+            const hit = extractQueryIdsFromBundleText(txt, Array.from(opportunistic));
             for (const [op, qid] of Object.entries(hit)) {
               discovered[op] = qid;
               remaining.delete(op);
+              opportunistic.delete(op);
+              lastXWebBundleScanAtByOp.set(op, Date.now());
             }
           }
         }
@@ -24127,10 +24265,13 @@
       } catch (_) {}
       return discovered;
     })().finally(() => {
-      xwebBundleScanInFlight = null;
+      if (xwebBundleScanInFlight === runPromise) {
+        xwebBundleScanInFlight = null;
+        xwebBundleScanInFlightOps = null;
+      }
     });
-
-    return xwebBundleScanInFlight;
+    xwebBundleScanInFlight = runPromise;
+    return runPromise;
   }
 
   function readInitialFeatureSwitchBool(flagName) {
@@ -24457,6 +24598,12 @@
           });
         }
       } else {
+        // Evict stale cached queryId for this op if it matches the failed one
+        const staleMeta = state.mediaQueryMeta && state.mediaQueryMeta[spec.opName];
+        if (staleMeta && staleMeta.isXweb && staleMeta.queryId === firstQid) {
+          delete state.mediaQueryMeta[spec.opName];
+          saveMediaGqlCache(state.mediaQueryMeta, { removeOps: [spec.opName] });
+        }
         // Attempt x-web script bundle self-healing before falling back to Classic endpoint
         const healed = await scanXWebScriptsForQueryIds(
           ['UserVideoTimeline', 'UserPhotoTimeline', 'UserLiveTimeline'],
@@ -28157,9 +28304,24 @@
             (state.likesQueryMeta?.Likes?.isXweb && state.likesQueryMeta.Likes.queryId) ||
             (state.likesGqlCache?.isXweb && state.likesGqlCache.queryId) ||
             DEFAULT_XWEB_LIKES_GQL_ID;
+          // Evict dead cached/captured xweb queryId on 404/400 so hardcoded or newly healed ID can take over
+          if (r.status === 404 || r.status === 400) {
+            if (state.likesQueryMeta?.Likes?.isXweb && state.likesQueryMeta.Likes.queryId === prevXwebQid) {
+              delete state.likesQueryMeta.Likes;
+            }
+            if (state.likesGqlCache?.isXweb && state.likesGqlCache.queryId === prevXwebQid) {
+              state.likesGqlCache = null;
+              saveLikesGqlCache(null);
+            }
+          }
           const healed = await scanXWebScriptsForQueryIds(['likesQuery'], true);
           if (gen !== il.generation) return;
-          if (healed && healed.likesQuery && healed.likesQuery !== prevXwebQid) {
+          const nextXwebQid =
+            (healed && healed.likesQuery) ||
+            (state.likesQueryMeta?.Likes?.isXweb && state.likesQueryMeta.Likes.queryId) ||
+            (state.likesGqlCache?.isXweb && state.likesGqlCache.queryId) ||
+            DEFAULT_XWEB_LIKES_GQL_ID;
+          if (nextXwebQid && nextXwebQid !== prevXwebQid) {
             r = await requestXwebLikes();
             if (gen !== il.generation) return;
           }
@@ -33990,8 +34152,12 @@
     const ctas = primary.querySelectorAll(
       'a[href^="/i/premium_sign_up"], a[href^="/i/verified-choose"], a[href^="/i/premium"], [data-slot="xds-callout"]'
     );
+    let ctaTextLen = 0;
+    for (let ci = 0; ci < ctas.length; ci++) {
+      ctaTextLen += (ctas[ci].textContent || '').length;
+    }
     const firstHref = ctas.length > 0 ? ctas[0].getAttribute('href') || ctas[0].getAttribute('data-slot') || '' : '';
-    const scanSig = `${location.pathname}|${ctas.length}|${firstHref}|${primary.querySelectorAll('[data-xenh-profile-upsell="1"]').length}`;
+    const scanSig = `${location.pathname}|${ctas.length}|${firstHref}|${ctaTextLen}|${primary.querySelectorAll('[data-xenh-profile-upsell="1"]').length}`;
     if (profileUpsellScanCache.get(primary) === scanSig) return;
     const matched = new Set();
 
@@ -34036,7 +34202,7 @@
         }
       }
     }
-    const postSig = `${location.pathname}|${ctas.length}|${firstHref}|${primary.querySelectorAll('[data-xenh-profile-upsell="1"]').length}`;
+    const postSig = `${location.pathname}|${ctas.length}|${firstHref}|${ctaTextLen}|${primary.querySelectorAll('[data-xenh-profile-upsell="1"]').length}`;
     profileUpsellScanCache.set(primary, postSig);
   }
 

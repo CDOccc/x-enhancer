@@ -189,6 +189,23 @@
   // =========================================================================
   // 1. Storage & Extensible Configuration
   // =========================================================================
+  function isDebugLoggingEnabled() {
+    try {
+      if (rawWin && rawWin.__XENH_DEBUG__ === true) return true;
+      if (typeof localStorage !== 'undefined' && localStorage.getItem('xenh_debug') === '1') {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function debugLog(scope, ...args) {
+    if (!isDebugLoggingEnabled()) return;
+    try {
+      console.warn(`[X-Enhancer:${scope}]`, ...args);
+    } catch (_) {}
+  }
+
   const CONFIG_KEY = 'xenh_config_v2';
   const HISTORY_KEY = 'xenh_block_history_v1';
   const SHARED_AD_POOL_KEY = 'xenh_shared_ad_blocklist_v1';
@@ -196,6 +213,7 @@
   const RATE_LIMIT_STORE_KEY = 'xenh_rate_limit_store_v1';
   const RATE_LIMIT_LOCK_KEY = 'xenh_rate_limit_lock_v1';
   const LIKES_GQL_CACHE_KEY = 'xenh_likes_gql_cache_v1';
+  const MEDIA_GQL_CACHE_KEY = 'xenh_media_gql_cache_v1';
   const DOWNLOADED_MEDIA_KEY = 'xenh_downloaded_media_v1';
   const SYNC_PING_KEY = 'xenh_sync_ping_v1';
   const SUPPORTED_LOCALES = Object.freeze(['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es']);
@@ -204,6 +222,7 @@
   const MAX_SHARED_AD_POOL = 5000;
   const MAX_RETRY_QUEUE_PER_ACCOUNT = 200;
   const MAX_RETRY_DONE_PER_ACCOUNT = 30;
+  const MAX_AD_QUEUE = 200;
   const TAB_INSTANCE_ID = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
   const LEGACY_KEYS = {
     hideFollowing: 'xenh_hide_following',
@@ -302,18 +321,28 @@
 
   function sanitizeHiddenMap(raw, fallbackLabels) {
     const out = {};
+    const MAX_HIDDEN_KEYS = 100;
+    let count = 0;
     if (Array.isArray(raw)) {
       for (const k of raw) {
-        const key = String(k || '').trim();
-        if (key) out[key] = fallbackLabels[key] || key;
+        if (count >= MAX_HIDDEN_KEYS) break;
+        const key = String(k || '').trim().slice(0, 120);
+        if (key && !(key in out)) {
+          out[key] = fallbackLabels[key] || key;
+          count++;
+        }
       }
       return out;
     }
     if (raw && typeof raw === 'object') {
       for (const [k, v] of Object.entries(raw)) {
-        const key = String(k || '').trim();
+        if (count >= MAX_HIDDEN_KEYS) break;
+        const key = String(k || '').trim().slice(0, 120);
         if (!key || !v) continue;
-        out[key] = typeof v === 'string' && v.trim() ? v.trim() : fallbackLabels[key] || key;
+        const label =
+          typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : fallbackLabels[key] || key;
+        out[key] = label;
+        count++;
       }
     }
     return out;
@@ -426,51 +455,63 @@
   }
 
   function storageGetRaw(key, options) {
-    let gmAvailable = false;
-    try {
-      if (typeof GM_getValue === 'function') {
-        gmAvailable = true;
+    const hasGmGet = typeof GM_getValue === 'function';
+    if (hasGmGet) {
+      try {
         const v = GM_getValue(key, undefined);
         if (v !== undefined) return v;
+      } catch (err) {
+        debugLog('storage', `GM_getValue failed for ${key}:`, err);
+        // Security: never fall back to x.com's untrusted localStorage on GM runtime errors
+        return undefined;
       }
-    } catch (_) {
-      gmAvailable = false;
     }
     // Security: when GM storage is available, never fall back to x.com's shared localStorage
-    // for uninitialized keys (page scripts could seed untrusted config / retry tasks there).
-    if (!gmAvailable || (options && options.allowLegacyLocalStorage === true)) {
+    // for uninitialized keys unless caller explicitly opts into one-time legacy migration.
+    if (!hasGmGet || (options && options.allowLegacyLocalStorage === true)) {
       try {
         const raw = localStorage.getItem(key);
         if (raw !== null) return raw;
-      } catch (_) {}
+      } catch (err) {
+        debugLog('storage', `localStorage.getItem failed for ${key}:`, err);
+      }
     }
     return undefined;
   }
 
-  function storageSetRaw(key, val, options) {
+  function storageSetRaw(key, val) {
     // GM storage is private to the userscript; mirroring into x.com's localStorage would expose
     // config / block history to X's own scripts and double-fire cross-tab listeners. Only fall
-    // back to localStorage when GM storage is unavailable (or a caller explicitly opts in).
-    const mirrorLocalStorage = Boolean(options && options.mirrorLocalStorage === true);
+    // back to localStorage when GM storage API is unavailable.
     const hasGmSet = typeof GM_setValue === 'function';
-    let savedToGm = false;
-    try {
-      if (hasGmSet) {
+    if (hasGmSet) {
+      try {
         GM_setValue(key, val);
-        savedToGm = true;
+      } catch (err) {
+        debugLog('storage', `GM_setValue failed for ${key}:`, err);
+        return false;
       }
-    } catch (_) {}
-    if (!hasGmSet || mirrorLocalStorage) {
-      try {
-        localStorage.setItem(key, typeof val === 'string' ? val : JSON.stringify(val));
-      } catch (_) {}
-    } else if (savedToGm && !HAS_GM_VALUE_LISTENER && key !== RATE_LIMIT_LOCK_KEY && key !== LIKES_GQL_CACHE_KEY) {
-      // Managers with GM_setValue but without GM_addValueChangeListener (e.g. Safari Userscripts /
-      // AdGuard / Greasemonkey): emit an opaque key+timestamp ping in localStorage so sibling tabs
-      // reload from private GM storage without leaking any payload to x.com.
-      try {
-        localStorage.setItem(SYNC_PING_KEY, `${key}:${Date.now()}:${TAB_INSTANCE_ID}`);
-      } catch (_) {}
+      if (
+        !HAS_GM_VALUE_LISTENER &&
+        key !== RATE_LIMIT_LOCK_KEY &&
+        key !== LIKES_GQL_CACHE_KEY &&
+        key !== MEDIA_GQL_CACHE_KEY
+      ) {
+        // Managers with GM_setValue but without GM_addValueChangeListener (e.g. Safari Userscripts /
+        // AdGuard / Greasemonkey): emit an opaque key+timestamp ping in localStorage so sibling tabs
+        // reload from private GM storage without leaking any payload to x.com.
+        try {
+          localStorage.setItem(SYNC_PING_KEY, `${key}:${Date.now()}:${TAB_INSTANCE_ID}`);
+        } catch (_) {}
+      }
+      return true;
+    }
+    try {
+      localStorage.setItem(key, typeof val === 'string' ? val : JSON.stringify(val));
+      return true;
+    } catch (err) {
+      debugLog('storage', `localStorage.setItem failed for ${key}:`, err);
+      return false;
     }
   }
 
@@ -480,11 +521,16 @@
     if (raw !== undefined) {
       try {
         const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-        if (parsed && typeof parsed === 'object') {
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
           mergeConfigInto(merged, parsed);
           return merged;
         }
-      } catch (_) {}
+      } catch (err) {
+        debugLog('config', 'Saved config JSON parse failed; preserving stored key without legacy overwrite:', err);
+      }
+      // Key already exists in storage (corrupted/unexpected type): return defaults safely without
+      // falling through to legacy migration and clobbering the user's saved entry.
+      return merged;
     }
     // Migrate v1.x keys seamlessly if present and persist before legacy localStorage cleanup runs
     let migratedLegacy = false;
@@ -535,8 +581,28 @@
     if (!raw) return [];
     try {
       const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      return Array.isArray(arr) ? arr.slice(0, 100) : [];
-    } catch (_) {
+      if (!Array.isArray(arr)) return [];
+      const out = [];
+      for (let i = 0; i < arr.length && out.length < 100; i++) {
+        const item = arr[i];
+        if (!item || typeof item !== 'object') continue;
+        const uid = String(item.userId || '').trim();
+        if (!/^\d+$/.test(uid)) continue;
+        out.push({
+          userId: uid,
+          screenName: sanitizeScreenName(item.screenName),
+          name: String(item.name || '').slice(0, 100),
+          reason: String(item.reason || 'manual').slice(0, 32),
+          accountUid: /^\d+$/.test(String(item.accountUid || '').trim())
+            ? String(item.accountUid).trim()
+            : '',
+          accountHandle: sanitizeScreenName(item.accountHandle),
+          ts: Number(item.ts) || 0,
+        });
+      }
+      return out;
+    } catch (err) {
+      debugLog('storage', 'loadBlockHistory parse failed:', err);
       return [];
     }
   }
@@ -552,18 +618,25 @@
       try {
         const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          let loadedCount = 0;
           for (const [uid, item] of Object.entries(parsed)) {
+            if (loadedCount >= MAX_SHARED_AD_POOL) break;
             if (!uid || !item || typeof item !== 'object') continue;
-            pool[String(uid)] = {
-              userId: String(item.userId || uid),
+            const normUid = String(item.userId || uid).trim();
+            if (!/^\d+$/.test(normUid)) continue;
+            pool[normUid] = {
+              userId: normUid,
               screenName: sanitizeScreenName(item.screenName),
               name: String(item.name || '').slice(0, 100),
               ts: Number(item.ts) || Date.now(),
               sourceHandle: sanitizeScreenName(item.sourceHandle),
             };
+            loadedCount++;
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        debugLog('storage', 'loadSharedAdPool parse failed:', err);
+      }
     }
     // One-time migration: only seed from blockHistory when SHARED_AD_POOL_KEY has never been
     // initialized in storage yet (raw === undefined), so clearing the pool stays cleared.
@@ -628,7 +701,7 @@
     if (stateInitialized) {
       state.sharedAdBlockPool = target;
     }
-    storageSetRaw(SHARED_AD_POOL_KEY, JSON.stringify(target), { mirrorLocalStorage: false });
+    storageSetRaw(SHARED_AD_POOL_KEY, JSON.stringify(target));
     if (stateInitialized && (entries.length > MAX_SHARED_AD_POOL || entries.length === 0)) {
       pruneAccountSyncMap(target);
     }
@@ -639,11 +712,49 @@
     if (!raw) return {};
     try {
       const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      const out = {};
+      const MAX_ACCOUNTS = 30;
+      const MAX_IDS_PER_MAP = MAX_SHARED_AD_POOL * 2;
+      let acctCount = 0;
+      for (const [acctUid, rec] of Object.entries(parsed)) {
+        if (acctCount >= MAX_ACCOUNTS) break;
+        const cleanAcct = String(acctUid || '').trim();
+        if (!cleanAcct || !rec || typeof rec !== 'object' || Array.isArray(rec)) continue;
+        const syncedIds = {};
+        if (rec.syncedIds && typeof rec.syncedIds === 'object' && !Array.isArray(rec.syncedIds)) {
+          let n = 0;
+          for (const [u, ts] of Object.entries(rec.syncedIds)) {
+            if (n >= MAX_IDS_PER_MAP) break;
+            if (/^\d+$/.test(u) && ts) {
+              syncedIds[u] = Number(ts) || 1;
+              n++;
+            }
+          }
+        }
+        const skippedIds = {};
+        if (rec.skippedIds && typeof rec.skippedIds === 'object' && !Array.isArray(rec.skippedIds)) {
+          let n = 0;
+          for (const [u, reason] of Object.entries(rec.skippedIds)) {
+            if (n >= MAX_IDS_PER_MAP) break;
+            if (/^\d+$/.test(u) && typeof reason === 'string' && reason) {
+              skippedIds[u] = reason.slice(0, 32);
+              n++;
+            }
+          }
+        }
+        out[cleanAcct] = {
+          handle: sanitizeScreenName(rec.handle),
+          syncedIds,
+          skippedIds,
+        };
+        acctCount++;
       }
-    } catch (_) {}
-    return {};
+      return out;
+    } catch (err) {
+      debugLog('storage', 'loadAccountSyncMap parse failed:', err);
+      return {};
+    }
   }
 
   function saveAccountSyncMap(map, options) {
@@ -703,7 +814,7 @@
     if (stateInitialized) {
       state.accountSyncMap = out;
     }
-    storageSetRaw(ACCOUNT_SYNC_MAP_KEY, JSON.stringify(out), { mirrorLocalStorage: false });
+    storageSetRaw(ACCOUNT_SYNC_MAP_KEY, JSON.stringify(out));
   }
 
   function ensureAccountSyncRecord(accountUid) {
@@ -822,7 +933,7 @@
   }
 
   function saveRateLimitStore(store) {
-    storageSetRaw(RATE_LIMIT_STORE_KEY, JSON.stringify(store), { mirrorLocalStorage: false });
+    storageSetRaw(RATE_LIMIT_STORE_KEY, JSON.stringify(store));
   }
 
   function ensureRateLimitAccountBucket(accountUid, handleHint) {
@@ -879,7 +990,49 @@
 
   function saveLikesGqlCache(info) {
     if (!info || !info.queryId) return;
-    storageSetRaw(LIKES_GQL_CACHE_KEY, JSON.stringify(info), { mirrorLocalStorage: false });
+    storageSetRaw(LIKES_GQL_CACHE_KEY, JSON.stringify(info));
+  }
+
+  function loadMediaGqlCache() {
+    const out = {};
+    const raw = storageGetRaw(MEDIA_GQL_CACHE_KEY);
+    if (!raw) return out;
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
+      const allowedOps = ['UserVideoTimeline', 'UserPhotoTimeline', 'UserLiveTimeline'];
+      for (const op of allowedOps) {
+        const rec = parsed[op];
+        if (!rec || typeof rec !== 'object' || !rec.queryId) continue;
+        const qid = String(rec.queryId).trim();
+        if (!/^[A-Za-z0-9_-]{8,128}$/.test(qid)) continue;
+        out[op] = {
+          queryId: qid,
+          base: typeof rec.base === 'string' ? rec.base : '',
+          isXweb: Boolean(rec.isXweb),
+          ts: Number(rec.ts) || 0,
+        };
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  function saveMediaGqlCache(metaMap) {
+    if (!metaMap || typeof metaMap !== 'object') return;
+    const payload = {};
+    const allowedOps = ['UserVideoTimeline', 'UserPhotoTimeline', 'UserLiveTimeline'];
+    for (const op of allowedOps) {
+      const rec = metaMap[op];
+      if (!rec || typeof rec !== 'object' || !rec.queryId) continue;
+      payload[op] = {
+        queryId: String(rec.queryId),
+        base: typeof rec.base === 'string' ? rec.base : '',
+        isXweb: Boolean(rec.isXweb),
+        ts: Number(rec.ts) || Date.now(),
+      };
+    }
+    if (Object.keys(payload).length === 0) return;
+    storageSetRaw(MEDIA_GQL_CACHE_KEY, JSON.stringify(payload));
   }
 
   function loadDownloadedMediaSet() {
@@ -921,7 +1074,7 @@
     if (stateInitialized) {
       state.downloadedMediaSet = new Set(arr);
     }
-    storageSetRaw(DOWNLOADED_MEDIA_KEY, JSON.stringify(arr), { mirrorLocalStorage: false });
+    storageSetRaw(DOWNLOADED_MEDIA_KEY, JSON.stringify(arr));
   }
 
   const initialHistory = loadBlockHistory();
@@ -978,7 +1131,7 @@
       UserPhotoTimeline: '',
       UserLiveTimeline: '',
     },
-    mediaQueryMeta: {},
+    mediaQueryMeta: loadMediaGqlCache(),
     webpackMediaScannedCount: 0,
     capturedTimelineFeatures: '',
     capturedTimelineFieldToggles: '',
@@ -1031,6 +1184,7 @@
         RATE_LIMIT_STORE_KEY,
         RATE_LIMIT_LOCK_KEY,
         LIKES_GQL_CACHE_KEY,
+        MEDIA_GQL_CACHE_KEY,
         DOWNLOADED_MEDIA_KEY,
         ...Object.values(LEGACY_KEYS),
       ];
@@ -1044,13 +1198,31 @@
 
   function updateConfigKey(key, value) {
     if (!(key in DEFAULT_CONFIG)) return;
+    let nextValue = value;
+    if (key === 'language') {
+      nextValue = typeof value === 'string' && SUPPORTED_LOCALES.includes(value) ? value : 'auto';
+    } else if (key === 'hiddenTweetButtons') {
+      nextValue = sanitizeHiddenTweetButtons(value);
+    } else if (key === 'hiddenSidebarItems') {
+      nextValue = sanitizeHiddenSidebarItems(value);
+    } else if (key === 'hiddenRightSidebarItems') {
+      nextValue = sanitizeHiddenRightSidebarItems(value);
+    } else if (key === 'mediaArchiveFolder') {
+      nextValue = normalizeMediaArchiveFolder(value);
+    } else if (key === 'mediaFilenameTemplate') {
+      nextValue = normalizeMediaFilenameTemplate(value);
+    } else if (key === 'stitchGapPx') {
+      nextValue = normalizeStitchGapPx(value, state.config.stitchGapPx);
+    } else if (typeof DEFAULT_CONFIG[key] === 'boolean') {
+      nextValue = Boolean(value);
+    }
     if (key === 'hideGrokExplainBtn') {
       const next = { ...(state.config.hiddenTweetButtons || {}) };
-      if (value) next.grok_explain = TWEET_BUTTON_FALLBACK_LABELS.grok_explain;
+      if (nextValue) next.grok_explain = TWEET_BUTTON_FALLBACK_LABELS.grok_explain;
       else delete next.grok_explain;
       state.config.hiddenTweetButtons = next;
     }
-    state.config[key] = value;
+    state.config[key] = nextValue;
     saveConfig(state.config);
     onConfigChanged(key, {});
   }
@@ -1174,46 +1346,65 @@
       changedKey === 'mediaArchiveFolder' ||
       changedKey === 'mediaFilenameTemplate' ||
       changedKey === 'stitchGapPx';
+    const runStep = (name, fn) => {
+      try {
+        fn();
+      } catch (err) {
+        debugLog('config', `onConfigChanged(${changedKey}) step ${name} failed:`, err);
+      }
+    };
     if (!isDownloadPrefOnly) {
-      syncRootConfigClasses();
+      runStep('syncRootConfigClasses', syncRootConfigClasses);
     }
     if ((changedKey === 'enableCopyBtn' || changedKey === 'all') && !state.config.enableCopyBtn) {
-      document.querySelectorAll('[data-xenh-copy-wrap="1"]').forEach((el) => el.remove());
+      runStep('removeCopyBtns', () => {
+        document.querySelectorAll('[data-xenh-copy-wrap="1"]').forEach((el) => el.remove());
+      });
     }
     if (
       (changedKey === 'enableMediaDownloadBtn' || changedKey === 'all') &&
       !state.config.enableMediaDownloadBtn
     ) {
-      document.querySelectorAll('[data-xenh-dl-wrap="1"]').forEach((el) => el.remove());
-      if (typeof hideDownloadCapsule === 'function') hideDownloadCapsule(true);
-      if (typeof closeStitchWorkbench === 'function') closeStitchWorkbench();
+      runStep('removeDlBtns', () => {
+        document.querySelectorAll('[data-xenh-dl-wrap="1"]').forEach((el) => el.remove());
+        if (typeof hideDownloadCapsule === 'function') hideDownloadCapsule(true);
+        if (typeof closeStitchWorkbench === 'function') closeStitchWorkbench();
+      });
     }
     if ((changedKey === 'enableQuickBlockBtn' || changedKey === 'all') && !state.config.enableQuickBlockBtn) {
-      document.querySelectorAll('[data-xenh-block-wrap="1"]').forEach((el) => el.remove());
+      runStep('removeBlockBtns', () => {
+        document.querySelectorAll('[data-xenh-block-wrap="1"]').forEach((el) => el.remove());
+      });
     }
     if (changedKey === 'hideNavControlPanelEntry' || changedKey === 'all') {
-      ensureControlPanelEntry();
+      runStep('ensureControlPanelEntry', ensureControlPanelEntry);
     }
     if ((changedKey === 'enableFollowFilterBar' || changedKey === 'all') && !state.config.enableFollowFilterBar) {
-      removeFollowFilterUI();
-      state.followSearchQuery = '';
-      state.followSearchStopRequested = true;
-      clearFollowSearchOverlay();
+      runStep('removeFollowFilter', () => {
+        removeFollowFilterUI();
+        state.followSearchQuery = '';
+        state.followSearchStopRequested = true;
+        clearFollowSearchOverlay();
+      });
     }
     if ((changedKey === 'hideBlockedTweetsInDom' || changedKey === 'all') && !state.config.hideBlockedTweetsInDom) {
-      document.querySelectorAll('.xenh-blocked-tweet-cell').forEach((el) => {
-        el.classList.remove('xenh-blocked-tweet-cell');
+      runStep('unhideBlockedCells', () => {
+        document.querySelectorAll('.xenh-blocked-tweet-cell').forEach((el) => {
+          el.classList.remove('xenh-blocked-tweet-cell');
+        });
       });
     }
     if (changedKey === 'hideFollowing' || changedKey === 'all') {
-      state.newlyFollowedIds.clear();
-      cancelFollowScrollRestore();
+      runStep('resetFollowHiding', () => {
+        state.newlyFollowedIds.clear();
+        cancelFollowScrollRestore();
+      });
     }
     if ((changedKey === 'showAutoBlockToast' || changedKey === 'all') && !state.config.showAutoBlockToast) {
-      clearSidebarAdNotice();
+      runStep('clearSidebarAdNotice', clearSidebarAdNotice);
     }
     if (changedKey === 'hiddenSidebarItems' || changedKey === 'all') {
-      applySidebarItemHiding();
+      runStep('applySidebarItemHiding', applySidebarItemHiding);
     }
     if (
       changedKey === 'hiddenRightSidebarItems' ||
@@ -1221,13 +1412,13 @@
       changedKey === 'hideProfileVerifyUpsell' ||
       changedKey === 'all'
     ) {
-      applyRightSidebarHiding();
-      applyWhatsHappeningAdHiding();
-      applyProfileVerifyUpsellHiding();
+      runStep('applyRightSidebarHiding', applyRightSidebarHiding);
+      runStep('applyWhatsHappeningAdHiding', applyWhatsHappeningAdHiding);
+      runStep('applyProfileVerifyUpsellHiding', applyProfileVerifyUpsellHiding);
     }
     if (changedKey === 'expandProfileMediaTabs' || changedKey === 'all') {
       if (!state.config.expandProfileMediaTabs) {
-        restoreAllProfileMediaTabs();
+        runStep('restoreAllProfileMediaTabs', restoreAllProfileMediaTabs);
       }
     }
     if (
@@ -1237,42 +1428,49 @@
       changedKey === 'forceMaxMediaQuality' ||
       changedKey === 'all'
     ) {
-      const likesFeed = document.getElementById('xenh-profile-likes-feed');
-      const likesList = likesFeed && likesFeed.querySelector('.xenh-plikes-list');
-      if (likesList) {
-        unloadInlineLikesVideosIn(likesList);
-        likesList.replaceChildren();
-      }
+      runStep('resetLikesFeedList', () => {
+        const likesFeed = document.getElementById('xenh-profile-likes-feed');
+        const likesList = likesFeed && likesFeed.querySelector('.xenh-plikes-list');
+        if (likesList) {
+          unloadInlineLikesVideosIn(likesList);
+          likesList.replaceChildren();
+        }
+      });
     }
     if (changedKey === 'profileLikesAutoplayVideos' || changedKey === 'all') {
-      if (!state.config.profileLikesAutoplayVideos) {
-        pauseAllInlineLikesVideos({ keepManual: false });
-      } else if (state.config.restoreProfileLikesTab) {
-        scheduleInlineLikesPlaybackUpdate({ immediate: true });
-      }
+      runStep('likesAutoplay', () => {
+        if (!state.config.profileLikesAutoplayVideos) {
+          pauseAllInlineLikesVideos({ keepManual: false });
+        } else if (state.config.restoreProfileLikesTab) {
+          scheduleInlineLikesPlaybackUpdate({ immediate: true });
+        }
+      });
     }
     if (changedKey === 'restoreProfileLikesTab' || changedKey === 'all') {
-      if (!state.config.restoreProfileLikesTab) {
-        restoreAllProfileLikesTab();
-      } else if (typeof ensureVideoVolumeSyncInstalled === 'function') {
-        ensureVideoVolumeSyncInstalled();
-      }
+      runStep('profileLikesTab', () => {
+        if (!state.config.restoreProfileLikesTab) {
+          restoreAllProfileLikesTab();
+        } else if (typeof ensureVideoVolumeSyncInstalled === 'function') {
+          ensureVideoVolumeSyncInstalled();
+        }
+      });
     }
     if (
       (changedKey === 'autoShowSensitiveContent' || changedKey === 'all') &&
       state.config.autoShowSensitiveContent
     ) {
-      clickedSensitiveButtons = new WeakSet();
-      negativeSensitiveBtnCache = new WeakMap();
+      runStep('resetSensitiveContentCaches', resetSensitiveContentCaches);
     }
     if (
       (changedKey === 'syncAdBlocksAcrossAccounts' || changedKey === 'all') &&
       state.config.syncAdBlocksAcrossAccounts
     ) {
-      maybeAutoSyncCurrentAccount();
+      runStep('maybeAutoSyncCurrentAccount', maybeAutoSyncCurrentAccount);
     }
     if (changedKey === 'language' || changedKey === 'all') {
-      if (typeof onUiLanguageChanged === 'function') onUiLanguageChanged();
+      runStep('onUiLanguageChanged', () => {
+        if (typeof onUiLanguageChanged === 'function') onUiLanguageChanged();
+      });
     }
     if (
       changedKey === 'enableRateLimitAutoRetry' ||
@@ -1280,7 +1478,7 @@
       changedKey === 'retryBlockOnRateLimit' ||
       changedKey === 'all'
     ) {
-      scheduleRateLimitTick();
+      runStep('scheduleRateLimitTick', scheduleRateLimitTick);
     }
     if (
       (changedKey === 'hideFollowing' ||
@@ -1291,15 +1489,15 @@
       document.readyState !== 'loading' &&
       parseFollowRoute()
     ) {
-      applyFollowListFilter();
+      runStep('applyFollowListFilter', applyFollowListFilter);
     }
     if (!isDownloadPrefOnly) {
-      scheduleScan({ full: true });
+      runStep('scheduleScan', () => scheduleScan({ full: true }));
     }
     if (options && options.remote) {
-      requestPanelRender();
+      runStep('requestPanelRender', requestPanelRender);
     } else if (!isDownloadPrefOnly) {
-      requestPanelRender({ immediate: true });
+      runStep('requestPanelRenderImmediate', () => requestPanelRender({ immediate: true }));
     }
   }
 
@@ -2543,6 +2741,12 @@
       unloadInlineLikesVideosIn(likesList);
       likesList.replaceChildren();
     }
+    // Close transient download capsule & refresh open lightbox download tooltips on language switch
+    if (typeof hideDownloadCapsule === 'function') hideDownloadCapsule(true);
+    document.querySelectorAll('[data-xenh-lightbox-btn="1"].xenh-dl-btn').forEach((b) => {
+      b.setAttribute('aria-label', t('dl_orig_photo'));
+      b.setAttribute('data-xenh-tip', t('dl_orig_photo'));
+    });
     // Rebuild open Control Panel chrome (header + tab sidebar + active content)
     const panelModal = document.getElementById('xenh-panel-modal');
     if (panelModal) {
@@ -2579,7 +2783,7 @@
   // 2. Network Interceptor (Full Follow List Fix + Live Bearer Capture)
   // =========================================================================
   const FOLLOW_LIST_GQL_RE =
-    /\/(?:i\/api\/)?graphql\/[^/]+\/(Following|Followers|BlueVerifiedFollowers|FollowersYouKnow|followingQuery|followersQuery|verifiedFollowersQuery|blueVerifiedFollowersQuery|followersYouFollowQuery|followersYouKnowQuery)\b/;
+    /\/(?:i\/api\/)?graphql\/[^/]+\/(Following|Followers|BlueVerifiedFollowers|FollowersYouKnow|CreatorSubscriptions|Subscriptions|followingQuery|followersQuery|verifiedFollowersQuery|blueVerifiedFollowersQuery|followersYouFollowQuery|followersYouKnowQuery|creatorSubscriptionsQuery|subscriptionsQuery)\b/;
   const FOLLOW_OP_CANONICAL_MAP = Object.freeze({
     Following: 'Following',
     followingQuery: 'Following',
@@ -2591,6 +2795,10 @@
     FollowersYouKnow: 'FollowersYouKnow',
     followersYouFollowQuery: 'FollowersYouKnow',
     followersYouKnowQuery: 'FollowersYouKnow',
+    CreatorSubscriptions: 'CreatorSubscriptions',
+    creatorSubscriptionsQuery: 'CreatorSubscriptions',
+    Subscriptions: 'CreatorSubscriptions',
+    subscriptionsQuery: 'CreatorSubscriptions',
   });
   function normalizeFollowOpName(op) {
     return FOLLOW_OP_CANONICAL_MAP[op] || String(op || '');
@@ -2621,12 +2829,19 @@
   let cachedRelayEnv = null;
   let relayEnvCheckedAt = 0;
 
+  function isClassicXFrontend() {
+    try {
+      if (document.getElementById('react-root')) return true;
+      if (rawWin && rawWin.webpackChunk_twitter_responsive_web) return true;
+      if (document.querySelector('script[src*="/responsive-web/"]')) return true;
+    } catch (_) {}
+    return false;
+  }
+
   function isNewXWebFrontend() {
     try {
       // Classic X (responsive-web) also sets <html data-theme="dark">; explicitly exclude Classic first.
-      if (document.getElementById('react-root')) return false;
-      if (rawWin && rawWin.webpackChunk_twitter_responsive_web) return false;
-      if (document.querySelector('script[src*="/responsive-web/"]')) return false;
+      if (isClassicXFrontend()) return false;
       if (document.querySelector('script[src*="/x-web/"]')) return true;
       if (cachedRelayEnv) return true;
       if (stateInitialized && state.capturedGqlBase && /:\/\/api\.x\.com\/graphql/i.test(state.capturedGqlBase)) {
@@ -2721,8 +2936,20 @@
     return out;
   }
 
+  function isTrustedXApiUrl(urlStr) {
+    if (!urlStr || typeof urlStr !== 'string') return false;
+    try {
+      const u = new URL(urlStr, location.origin);
+      if (u.origin === location.origin) return true;
+      return u.protocol === 'https:' && /(?:^|\.)(?:x|twitter)\.com$/i.test(u.hostname);
+    } catch (_) {
+      return false;
+    }
+  }
+
   function getGqlBaseFromUrl(url) {
     try {
+      if (!isTrustedXApiUrl(url)) return '';
       const u = new URL(url, location.origin);
       const gqlSplitIdx = u.pathname.indexOf('/graphql/');
       if (gqlSplitIdx >= 0) {
@@ -2734,6 +2961,7 @@
 
   function observeAnyGqlOpen(url, sendBody) {
     if (!url || typeof url !== 'string' || !stateInitialized) return;
+    if (!isTrustedXApiUrl(url)) return;
     const base = getGqlBaseFromUrl(url);
     if (base) state.capturedGqlBase = base;
     const vars = parseGqlUrlVars(url, sendBody);
@@ -2879,6 +3107,9 @@
     if (!stateInitialized) return;
     const acctUid = getLoggedInUserId() || 'anon';
     if (profileMediaCacheHydratedForUid === acctUid) return;
+    if (profileMediaCacheHydratedForUid !== null && profileMediaCacheHydratedForUid !== acctUid) {
+      state.profileMediaCache.clear();
+    }
     profileMediaCacheHydratedForUid = acctUid;
     try {
       const raw = sessionStorage.getItem(PROFILE_MEDIA_SESSION_CACHE_KEY);
@@ -3044,13 +3275,20 @@
     if (opName in MEDIA_OP_TO_KIND && queryId) {
       state.mediaQueryIds[opName] = queryId;
       if (!state.mediaQueryMeta) state.mediaQueryMeta = {};
+      const prevMeta = state.mediaQueryMeta[opName];
       state.mediaQueryMeta[opName] = {
-        ...(state.mediaQueryMeta[opName] || {}),
+        ...(prevMeta || {}),
         queryId,
         base,
         isXweb: isXwebBase,
         ts: Date.now(),
       };
+      if (
+        stateInitialized &&
+        (!prevMeta || prevMeta.queryId !== queryId || Boolean(prevMeta.isXweb) !== isXwebBase)
+      ) {
+        saveMediaGqlCache(state.mediaQueryMeta);
+      }
     }
     const likesKeyMap = {
       Likes: 'Likes',
@@ -4044,11 +4282,13 @@
     const hasV11 = !hasGql && urlStr.includes('/1.1/');
     const hasM3u8 = !hasGql && !hasV11 && urlStr.includes('.m3u8');
     if (hasGql) {
+      if (!isTrustedXApiUrl(urlStr)) return '';
       if (FOLLOW_LIST_GQL_RE.test(urlStr)) return 'follow_list';
       if (PROFILE_OBSERVE_GQL_RE.test(urlStr)) return 'profile_gql';
       return 'other_gql';
     }
     if (hasV11) {
+      if (!isTrustedXApiUrl(urlStr)) return '';
       if (NATIVE_FOLLOW_WRITE_RE.test(urlStr)) return 'follow_write';
       if (NATIVE_BLOCK_WRITE_RE.test(urlStr)) return 'block_write';
       return '';
@@ -4181,7 +4421,7 @@
         : '';
 
     if (status >= 200 && status < 300) {
-      resetAccountCooldownStrikes(accountUid, category);
+      resetAccountCooldownStrikes(accountUid, category, { dispatchedAt: meta.dispatchedAt || 0 });
       if (category === 'follow' || category === 'block') {
         state.followingCacheByUid.delete(accountUid);
         if (targetUserId) {
@@ -4333,9 +4573,10 @@
                 meta.kind === 'block_write' ||
                 meta.kind === 'follow_list')
             ) {
-              // Snapshot the active account UID at request-dispatch time for strict isolation
+              // Snapshot the active account UID and dispatch timestamp for strict isolation
               meta.accountUid = getLoggedInUserId();
               meta.accountHandle = getLoggedInHandle();
+              meta.dispatchedAt = Date.now();
               meta.sendBody = serializeRequestBodySafe(body);
               if (meta.kind === 'follow_list' && meta.sendBody) {
                 observeAnyGqlOpen(meta.url, meta.sendBody);
@@ -4438,7 +4679,7 @@
             if (typeof name === 'string' && typeof value === 'string') {
               const key = this && this.wrappedJSObject ? this.wrappedJSObject : this;
               const meta = key ? xhrMetaMap.get(key) : null;
-              if (meta) {
+              if (meta && meta.kind !== 'm3u8') {
                 captureAuthHeaderEntry(name, value, meta.reqHeaders);
               }
             }
@@ -4566,7 +4807,9 @@
           const isGqlKind =
             kind === 'follow_list' || kind === 'profile_gql' || kind === 'other_gql';
           try {
-            extractHeadersFromFetchArgs(input, init, reqHeaders);
+            if (kind !== 'm3u8') {
+              extractHeadersFromFetchArgs(input, init, reqHeaders);
+            }
             if (init && init.body !== undefined) {
               sendBody = serializeRequestBodySafe(init.body);
             }
@@ -4606,6 +4849,7 @@
             routeHandle: openRouteHandle,
             reqHeaders,
             sendBody,
+            dispatchedAt: Date.now(),
             accountUid:
               kind === 'follow_write' || kind === 'block_write' || kind === 'follow_list'
                 ? getLoggedInUserId()
@@ -4870,8 +5114,7 @@
     if (cachedRelayEnv && typeof cachedRelayEnv.getStore === 'function') {
       return cachedRelayEnv;
     }
-    if (rawWin && rawWin.webpackChunk_twitter_responsive_web) return null;
-    if (document.getElementById('react-root')) return null;
+    if (isClassicXFrontend()) return null;
     const now = Date.now();
     if (now - relayEnvCheckedAt < 3000) return null;
     relayEnvCheckedAt = now;
@@ -5606,16 +5849,21 @@
     };
   }
 
+  function hasGraphqlErrors(data) {
+    return Boolean(data && typeof data === 'object' && Array.isArray(data.errors) && data.errors.length > 0);
+  }
+
   function classifyRateLimitResponse(status, getHeaderFn, rawText, category, prevStrikes = 0) {
     const now = Date.now();
     const errInfo = parseTwitterErrorPayload(rawText);
     const joinedMsg = `${errInfo.messages.join(' ')} ${typeof rawText === 'string' ? rawText.slice(0, 300) : ''}`;
 
     const hasHardLockCode = errInfo.codes.some((c) => HARD_LOCK_ERROR_CODES.has(c));
-    if (status === 401 || hasHardLockCode) {
+    if (hasHardLockCode) {
       return {
         isRateLimit: false,
         isHardLock: true,
+        isAuthError: false,
         isDailyLimit: false,
         isPermanentTargetError: false,
         retryAt: 0,
@@ -5628,11 +5876,29 @@
       };
     }
 
-    const hasPermTargetCode = errInfo.codes.some((c) => PERMANENT_TARGET_ERROR_CODES.has(c));
-    if (status === 404 || hasPermTargetCode) {
+    if (status === 401) {
       return {
         isRateLimit: false,
         isHardLock: false,
+        isAuthError: true,
+        isDailyLimit: false,
+        isPermanentTargetError: false,
+        retryAt: 0,
+        source: 'auth',
+        errorCode: errInfo.firstCode || 401,
+        errorMsg: errInfo.firstMessage || t('rl_err_account'),
+      };
+    }
+
+    const hasPermTargetCode = errInfo.codes.some((c) => PERMANENT_TARGET_ERROR_CODES.has(c));
+    const hasPermTargetText =
+      status === 404 &&
+      /user not found|no user matches|cannot find specified user|page does not exist.*user/i.test(joinedMsg);
+    if (hasPermTargetCode || hasPermTargetText) {
+      return {
+        isRateLimit: false,
+        isHardLock: false,
+        isAuthError: false,
         isDailyLimit: false,
         isPermanentTargetError: true,
         retryAt: 0,
@@ -5775,14 +6041,21 @@
     const uid = String(accountUid || '').trim();
     if (!uid) return;
     const forceReload = Boolean(options && options.forceReload);
+    const dispatchedAt = Number(options && options.dispatchedAt) || 0;
     if (!forceReload) {
       const memCd = state.rateLimitStore?.byAccount?.[uid]?.cooldowns?.[category];
       if (!memCd || (memCd.strikes === 0 && !(Number(memCd.until) > Date.now()))) return;
+      if (dispatchedAt > 0 && Number(memCd.updatedAt) > 0 && dispatchedAt < Number(memCd.updatedAt)) {
+        return;
+      }
     }
     state.rateLimitStore = loadRateLimitStore();
     const bucket = state.rateLimitStore?.byAccount?.[uid];
     if (!bucket || !bucket.cooldowns || !bucket.cooldowns[category]) return;
     const cd = bucket.cooldowns[category];
+    if (dispatchedAt > 0 && Number(cd.updatedAt) > 0 && dispatchedAt < Number(cd.updatedAt)) {
+      return;
+    }
     if (cd.strikes !== 0 || cd.until > Date.now()) {
       cd.strikes = 0;
       cd.until = 0;
@@ -5891,13 +6164,19 @@
       if (resolved.name) item.name = resolved.name;
       if (opts.accountHandle) item.accountHandle = String(opts.accountHandle).replace(/^@/, '');
       item.reason = String(opts.reason || item.reason || 'native');
+      item.removeFromPool =
+        action === 'destroy' ? Boolean(opts.removeFromPool || item.removeFromPool) : false;
       item.updatedAt = now;
       item.retryAt = Math.max(item.retryAt || 0, retryAt);
       item.lastError = String(opts.lastError || item.lastError || t('rl_err_triggered')).slice(0, 160);
       item.status = opts.isDailyLimit ? 'paused' : 'pending';
     } else {
       if (bucket.queue.length >= MAX_RETRY_QUEUE_PER_ACCOUNT) {
-        bucket.queue.shift();
+        const bgIdx = bucket.queue.findIndex(
+          (q) => q && (q.reason === 'auto_ad' || q.reason === 'sync_ad')
+        );
+        if (bgIdx >= 0) bucket.queue.splice(bgIdx, 1);
+        else bucket.queue.shift();
       }
       item = {
         id,
@@ -5909,6 +6188,7 @@
         accountUid,
         accountHandle: String(opts.accountHandle || bucket.handle || '').replace(/^@/, ''),
         reason: String(opts.reason || 'native'),
+        removeFromPool: action === 'destroy' ? Boolean(opts.removeFromPool) : false,
         createdAt: now,
         updatedAt: now,
         retryAt,
@@ -6031,9 +6311,7 @@
     } else {
       delete byKey[lockKey];
     }
-    storageSetRaw(RATE_LIMIT_LOCK_KEY, JSON.stringify({ byKey }), {
-      mirrorLocalStorage: false,
-    });
+    storageSetRaw(RATE_LIMIT_LOCK_KEY, JSON.stringify({ byKey }));
   }
 
   const ownedLeaseRenewAt = new Map(); // lockKey -> ts
@@ -6059,9 +6337,7 @@
       }
       ownedLeaseRenewAt.clear();
       if (changed) {
-        storageSetRaw(RATE_LIMIT_LOCK_KEY, JSON.stringify({ byKey }), {
-          mirrorLocalStorage: false,
-        });
+        storageSetRaw(RATE_LIMIT_LOCK_KEY, JSON.stringify({ byKey }));
       }
     } catch (_) {}
   }
@@ -6142,16 +6418,24 @@
   function renewAccountLease(scope, accountUid, ttlMs = 60_000, options) {
     const lockKey = `${scope}:${String(accountUid || '').trim()}`;
     const now = Date.now();
+    const holdsWebLock = heldWebLockResolvers.has(lockKey);
     const minIntervalMs = Number(options && options.minIntervalMs) || 0;
-    if (minIntervalMs > 0) {
+    if (minIntervalMs > 0 && holdsWebLock) {
       const lastRenew = ownedLeaseRenewAt.get(lockKey) || 0;
       if (lastRenew > 0 && now - lastRenew < minIntervalMs) {
         return true;
       }
     }
     const cur = readAccountLeaseMap()[lockKey];
-    if (cur && cur.owner && cur.owner !== TAB_INSTANCE_ID && cur.expiresAt > now) {
-      return false;
+    if (holdsWebLock) {
+      if (cur && cur.owner && cur.owner !== TAB_INSTANCE_ID && cur.expiresAt > now) {
+        return false;
+      }
+    } else {
+      // Without an authoritative Web Lock, never revive an expired or stolen lease
+      if (!cur || cur.owner !== TAB_INSTANCE_ID || !(cur.expiresAt > now)) {
+        return false;
+      }
     }
     writeAccountLeaseEntry(lockKey, TAB_INSTANCE_ID, now + ttlMs);
     ownedLeaseRenewAt.set(lockKey, now);
@@ -6225,6 +6509,7 @@
         item.action === 'destroy'
           ? `${location.origin}/i/api/1.1/friendships/destroy.json`
           : `${location.origin}/i/api/1.1/friendships/create.json`;
+      const dispatchedAt = Date.now();
       const r = await xApi(endpoint, {
         method: 'POST',
         contentType: 'application/x-www-form-urlencoded',
@@ -6236,7 +6521,7 @@
         if (r.data && r.data.screen_name && !item.screenName) {
           item.screenName = sanitizeScreenName(r.data.screen_name);
         }
-        resetAccountCooldownStrikes(expectedAccountUid, 'follow');
+        resetAccountCooldownStrikes(expectedAccountUid, 'follow', { dispatchedAt });
         applyPostFollowSuccessState(item.targetUserId, item.action, r.data);
         return { outcome: 'ok', data: r.data };
       }
@@ -6255,6 +6540,7 @@
         item.action === 'destroy'
           ? `${location.origin}/i/api/1.1/blocks/destroy.json`
           : `${location.origin}/i/api/1.1/blocks/create.json`;
+      const dispatchedAt = Date.now();
       const r = await xApi(endpoint, {
         method: 'POST',
         contentType: 'application/x-www-form-urlencoded',
@@ -6264,7 +6550,7 @@
       });
       if (r.accountMismatch) return { outcome: 'aborted_account_mismatch' };
       if (r.ok) {
-        resetAccountCooldownStrikes(expectedAccountUid, 'block');
+        resetAccountCooldownStrikes(expectedAccountUid, 'block', { dispatchedAt });
         state.followingCacheByUid.delete(expectedAccountUid);
         const infoWithOwner = {
           userId: item.targetUserId,
@@ -6327,7 +6613,7 @@
     const delay = Math.min(Math.max(earliest - Date.now(), 400) + jitter, 60_000);
     rateLimitTickTimer = setTimeout(() => {
       rateLimitTickTimer = null;
-      drainRateLimitQueueForCurrentAccount();
+      drainRateLimitQueueForCurrentAccount().catch(() => {});
     }, delay);
   }
 
@@ -6365,26 +6651,26 @@
     }
 
     state.rateLimitDraining = true;
-    requestPanelRender();
-    const gotLease = await acquireAccountLease('retry', myUid, 60_000);
-    if (!gotLease) {
-      state.rateLimitDraining = false;
-      requestPanelRender();
-      if (forceItemId || forceAll) {
-        showToast(t('rl_other_tab_toast'));
-      }
-      if (rateLimitTickTimer) clearTimeout(rateLimitTickTimer);
-      rateLimitTickTimer = setTimeout(() => {
-        rateLimitTickTimer = null;
-        scheduleRateLimitTick({ reload: true });
-      }, 6000 + Math.floor(Math.random() * 1500));
-      return;
-    }
-
+    let gotLease = false;
+    let deferredBlockWrite = false;
     const generation = state.rateLimitRunGeneration;
     const triedIds = new Set();
 
     try {
+      requestPanelRender();
+      gotLease = await acquireAccountLease('retry', myUid, 60_000);
+      if (!gotLease) {
+        if (forceItemId || forceAll) {
+          showToast(t('rl_other_tab_toast'));
+        }
+        if (rateLimitTickTimer) clearTimeout(rateLimitTickTimer);
+        rateLimitTickTimer = setTimeout(() => {
+          rateLimitTickTimer = null;
+          scheduleRateLimitTick({ reload: true });
+        }, 6000 + Math.floor(Math.random() * 1500));
+        return;
+      }
+
       while (generation === state.rateLimitRunGeneration) {
         if (getLoggedInUserId() !== myUid) break;
         if (!forceItemId && !forceAll && !state.config.enableRateLimitAutoRetry) break;
@@ -6411,8 +6697,26 @@
         }
 
         if (!renewAccountLease('retry', myUid, 60_000)) break;
-        const res = await executeQueuedRetryItem(nextItem, myUid);
-        if (!renewAccountLease('retry', myUid, 60_000)) break;
+
+        // Coordinate block writes with sync & auto-block across tabs via shared 'block_write' lease
+        let gotBlockWriteLease = false;
+        if (nextItem.category === 'block') {
+          gotBlockWriteLease = await acquireAccountLease('block_write', myUid, 30_000);
+          if (!gotBlockWriteLease) {
+            deferredBlockWrite = true;
+            if (forceItemId) {
+              showToast(t('rl_other_tab_toast'));
+              break;
+            }
+            continue;
+          }
+        }
+        let res;
+        try {
+          res = await executeQueuedRetryItem(nextItem, myUid);
+        } finally {
+          if (gotBlockWriteLease) releaseAccountLease('block_write', myUid);
+        }
 
         if (
           res.outcome === 'aborted_account_mismatch' ||
@@ -6422,7 +6726,8 @@
           break;
         }
 
-        // Re-fetch bucket in case storage updated during await
+        // Always persist the completed request outcome BEFORE checking lease renewal,
+        // so an already-executed API write is never discarded and re-sent.
         state.rateLimitStore = loadRateLimitStore();
         const liveBucket = ensureRateLimitAccountBucket(myUid, getLoggedInHandle());
         let liveItem = liveBucket && liveBucket.queue.find((q) => q.id === nextItem.id);
@@ -6462,6 +6767,16 @@
           if (cls.isHardLock) {
             pauseAllPendingForAccount(myUid, cls.errorMsg);
             showToast(t('rl_hard_lock_toast'));
+            break;
+          }
+          if (cls.isAuthError) {
+            if (liveItem && liveItem.action === nextItem.action) {
+              liveItem.updatedAt = Date.now();
+              liveItem.retryAt = Date.now() + 2 * 60_000;
+              liveItem.lastError = cls.errorMsg || 'HTTP 401';
+              saveRateLimitStore(state.rateLimitStore);
+              requestPanelRender();
+            }
             break;
           }
           if (cls.isPermanentTargetError) {
@@ -6519,6 +6834,7 @@
         }
 
         if (forceItemId) break;
+        if (!renewAccountLease('retry', myUid, 60_000)) break;
 
         // Gentle pacing between queued write retries so we don't immediately re-trigger velocity limits
         const spacing = RATE_LIMIT_RETRY_SPACING_MS[nextItem.category] || { base: 2000, jitter: 800 };
@@ -6526,10 +6842,18 @@
         await new Promise((r) => setTimeout(r, pauseMs));
       }
     } finally {
-      releaseAccountLease('retry', myUid);
+      if (gotLease) releaseAccountLease('retry', myUid);
       state.rateLimitDraining = false;
       requestPanelRender();
-      scheduleRateLimitTick();
+      if (deferredBlockWrite) {
+        if (rateLimitTickTimer) clearTimeout(rateLimitTickTimer);
+        rateLimitTickTimer = setTimeout(() => {
+          rateLimitTickTimer = null;
+          scheduleRateLimitTick({ reload: true });
+        }, 4000 + Math.floor(Math.random() * 1500));
+      } else if (gotLease) {
+        scheduleRateLimitTick();
+      }
     }
   }
 
@@ -6685,6 +7009,7 @@
       action === 'destroy'
         ? `${location.origin}/i/api/1.1/blocks/destroy.json`
         : `${location.origin}/i/api/1.1/blocks/create.json`;
+    const dispatchedAt = Date.now();
     const r = await xApi(endpoint, {
       method: 'POST',
       contentType: 'application/x-www-form-urlencoded',
@@ -6710,6 +7035,14 @@
           ok: false,
           status: r.status || 401,
           isHardLock: true,
+          error: cls.errorMsg || r.error,
+        };
+      }
+      if (cls.isAuthError) {
+        return {
+          ok: false,
+          status: r.status || 401,
+          isAuthError: true,
           error: cls.errorMsg || r.error,
         };
       }
@@ -6741,7 +7074,7 @@
       return { ok: false, status: r.status, error: cls.errorMsg || r.error };
     }
     if (ownerUid) {
-      resetAccountCooldownStrikes(ownerUid, 'block');
+      resetAccountCooldownStrikes(ownerUid, 'block', { dispatchedAt });
       cancelQueuedRetryItem(ownerUid, 'block', userId);
     }
     return { ok: true, status: r.status };
@@ -7068,21 +7401,7 @@
 
     state.syncRunning = true;
     state.syncCancelRequested = false;
-    const gotSyncLease = await acquireAccountLease('sync', myUid, 60_000);
-    if (!gotSyncLease) {
-      state.syncRunning = false;
-      if (options.manual) showToast(t('sync_other_tab'));
-      return;
-    }
-
-    state.syncProgress = { done: 0, total: stats.pending.length, currentHandle: '' };
-    state.syncStatusText = t('sync_preparing', { n: stats.pending.length });
-    requestPanelRender();
-
-    const initRec = ensureAccountSyncRecord(myUid);
-    const myHandle = getLoggedInHandle() || initRec.handle || '';
-    if (myHandle) initRec.handle = myHandle;
-
+    let gotSyncLease = false;
     let newlyBlocked = 0;
     let alreadyBlockedCount = 0;
     let skippedFollowing = 0;
@@ -7090,6 +7409,8 @@
     const newlyBlockedEntries = [];
     const newlyBlockedUids = new Set();
     let leaseLost = false;
+    let abortedOnErrors = false;
+    let consecutiveTransientErrors = 0;
 
     // Batch persistence: serialising the whole sync map + firing cross-tab listeners for every
     // single entry is O(n²). Flush every 50 changes / 2s and once at the end.
@@ -7107,10 +7428,32 @@
     };
 
     try {
+      gotSyncLease = await acquireAccountLease('block_write', myUid, 60_000);
+      if (!gotSyncLease) {
+        if (options.manual) showToast(t('sync_other_tab'));
+        return;
+      }
+
+      // Refresh cross-tab rate-limit store before starting
+      state.rateLimitStore = loadRateLimitStore();
+      if (getAccountCooldownUntil(myUid, 'block') > Date.now()) {
+        state.syncStatusText = t('sync_rl_paused');
+        if (options.manual) showToast(t('sync_rl_paused_toast'));
+        return;
+      }
+
+      state.syncProgress = { done: 0, total: stats.pending.length, currentHandle: '' };
+      state.syncStatusText = t('sync_preparing', { n: stats.pending.length });
+      requestPanelRender();
+
+      const initRec = ensureAccountSyncRecord(myUid);
+      const myHandle = getLoggedInHandle() || initRec.handle || '';
+      if (myHandle) initRec.handle = myHandle;
+
       // Process in chunks of 100 for batch relationship checks
       outerSync: for (let offset = 0; offset < stats.pending.length; offset += 100) {
         if (state.syncCancelRequested || getLoggedInUserId() !== myUid) break;
-        if (!renewAccountLease('sync', myUid, 60_000)) {
+        if (!renewAccountLease('block_write', myUid, 60_000)) {
           leaseLost = true;
           break;
         }
@@ -7142,7 +7485,12 @@
           const rel = relMap ? relMap.get(uid) : 'safe';
           // Always re-acquire current account record in case a cross-tab merge or manual unblock happened mid-sync
           const curRec = ensureAccountSyncRecord(myUid);
-          if (curRec.syncedIds[uid] || curRec.skippedIds[uid] || state.unblockedInSession.has(uid)) {
+          if (
+            curRec.syncedIds[uid] ||
+            curRec.skippedIds[uid] ||
+            state.unblockedInSession.has(uid) ||
+            isBlockCreateQueuedInRateLimitStore(myUid, uid)
+          ) {
             state.syncProgress.done++;
             continue;
           }
@@ -7183,24 +7531,11 @@
           }
           syncUnknownMissCounts.delete(`${myUid}:${uid}`);
 
-          let waitMs = getAccountCooldownUntil(myUid, 'block') - Date.now();
-          while (waitMs > 0) {
-            state.syncStatusText = t('sync_rl_wait', { sec: Math.ceil(waitMs / 1000) });
-            requestPanelRender({ tab: 'ads' });
-            if (!renewAccountLease('sync', myUid, 60_000)) {
-              leaseLost = true;
-              break outerSync;
-            }
-            await new Promise((r) => setTimeout(r, Math.min(waitMs, 30_000)));
-            if (state.syncCancelRequested || getLoggedInUserId() !== myUid) break outerSync;
-            waitMs = getAccountCooldownUntil(myUid, 'block') - Date.now();
-          }
-
-          // Re-check after cooldown wait in case the user manually unblocked or another tab synced this UID
-          const postWaitRec = ensureAccountSyncRecord(myUid);
-          if (postWaitRec.syncedIds[uid] || postWaitRec.skippedIds[uid] || state.unblockedInSession.has(uid)) {
-            state.syncProgress.done++;
-            continue;
+          // Pause early on active block cooldown instead of holding syncRunning + lease indefinitely
+          if (getAccountCooldownUntil(myUid, 'block') > Date.now()) {
+            state.syncStatusText = t('sync_rl_paused');
+            if (options.manual) showToast(t('sync_rl_paused_toast'));
+            return;
           }
 
           state.syncProgress.currentHandle = entry.screenName ? `@${entry.screenName}` : uid;
@@ -7211,7 +7546,7 @@
           });
           requestPanelRender({ tab: 'ads' });
 
-          if (!renewAccountLease('sync', myUid, 60_000, { minIntervalMs: 15_000 })) {
+          if (!renewAccountLease('block_write', myUid, 60_000, { minIntervalMs: 15_000 })) {
             leaseLost = true;
             break outerSync;
           }
@@ -7221,6 +7556,7 @@
             { batchSync: true }
           );
           if (res.ok) {
+            consecutiveTransientErrors = 0;
             newlyBlocked++;
             newlyBlockedUids.add(uid);
             newlyBlockedEntries.push({
@@ -7234,11 +7570,12 @@
             });
             historyDirty = true;
             markDirty();
-          } else if (res.isHardLock) {
+          } else if (res.isHardLock || res.isAuthError || res.status === 401) {
             state.syncStatusText = t('sync_hard_lock');
             if (options.manual) showToast(t('sync_hard_lock_toast'));
             return;
-          } else if (res.status === 404 || res.isPermanentTargetError) {
+          } else if (res.isPermanentTargetError) {
+            consecutiveTransientErrors = 0;
             ensureAccountSyncRecord(myUid).skippedIds[uid] = 'not_found';
             markDirty();
           } else if (res.accountMismatch) {
@@ -7247,6 +7584,14 @@
             state.syncStatusText = t('sync_rl_paused');
             if (options.manual) showToast(t('sync_rl_paused_toast'));
             return;
+          } else {
+            consecutiveTransientErrors++;
+            if (consecutiveTransientErrors >= 5) {
+              abortedOnErrors = true;
+              state.syncStatusText = t('sync_rel_failed', { status: res.status || 0 });
+              if (options.manual) showToast(t('sync_rel_failed_toast'));
+              break outerSync;
+            }
           }
           state.syncProgress.done++;
           if (state.syncProgress.done < state.syncProgress.total && !state.syncCancelRequested) {
@@ -7256,7 +7601,9 @@
       }
 
       const switchedMidSync = getLoggedInUserId() !== myUid;
-      if (switchedMidSync || leaseLost) {
+      if (abortedOnErrors) {
+        // Keep the circuit-breaker error status set above
+      } else if (switchedMidSync || leaseLost) {
         state.syncStatusText = '';
       } else if (state.syncCancelRequested) {
         state.syncStatusText = t('sync_stopped', { n: newlyBlocked });
@@ -7299,7 +7646,7 @@
       if (newlyBlockedUids.size > 0 && getLoggedInUserId() === myUid) {
         hideTweetsByUserIdsInDom(newlyBlockedUids);
       }
-      releaseAccountLease('sync', myUid);
+      if (gotSyncLease) releaseAccountLease('block_write', myUid);
       state.syncRunning = false;
       state.syncCancelRequested = false;
       requestPanelRender({ immediate: true });
@@ -7319,13 +7666,26 @@
     if (autoSyncTimer) clearTimeout(autoSyncTimer);
     autoSyncTimer = setTimeout(() => {
       autoSyncTimer = null;
-      syncSharedAdBlocksToCurrentAccount({ manual: false });
+      syncSharedAdBlocksToCurrentAccount({ manual: false }).catch(() => {});
     }, 1800);
   }
 
   function checkActiveAccountChanged() {
     const myUid = getLoggedInUserId();
-    if (!myUid) return;
+    if (!myUid) {
+      if (state.currentAccountUid) {
+        state.currentAccountUid = '';
+        state.adQueue.length = 0;
+        state.adQueuedIds.clear();
+        state.adQueueGeneration++;
+        state.rateLimitRunGeneration++;
+        state.profileMediaCache.clear();
+        clearPersistedProfileMediaCache();
+        state.profileUserByHandle.clear();
+        state.profileUserById.clear();
+      }
+      return;
+    }
     if (myUid !== state.currentAccountUid) {
       const switchedAccount = Boolean(state.currentAccountUid);
       state.currentAccountUid = myUid;
@@ -7502,16 +7862,21 @@
       }
     }
 
+    if (state.adQueue.length >= MAX_AD_QUEUE) {
+      const evicted = state.adQueue.shift();
+      if (evicted && evicted.userId) state.adQueuedIds.delete(evicted.userId);
+    }
     state.adQueue.push({
       userId: uid,
       screenName: info.screenName || '',
       name: info.name || '',
       accountUid: myUid,
     });
-    drainAutoBlockQueue();
+    drainAutoBlockQueue().catch(() => {});
   }
 
   const AD_FAIL_BACKOFF_MS = [5 * 60_000, 30 * 60_000, 2 * 3600_000];
+  let adQueueRetryTimer = null;
 
   function noteAutoBlockFailure(uid) {
     const prev = state.adFailedUntil.get(uid);
@@ -7523,10 +7888,23 @@
     }
   }
 
+  function scheduleAdQueueResume(delayMs) {
+    if (adQueueRetryTimer) clearTimeout(adQueueRetryTimer);
+    adQueueRetryTimer = setTimeout(() => {
+      adQueueRetryTimer = null;
+      if (state.adQueue.length > 0 && state.config.autoBlockUnfollowedAds) {
+        drainAutoBlockQueue().catch(() => {});
+      }
+    }, Math.max(1000, Number(delayMs) || 3500));
+  }
+
   async function drainAutoBlockQueue() {
     if (state.adQueueRunning) return;
     state.adQueueRunning = true;
     const generation = state.adQueueGeneration;
+    let heldLeaseUid = '';
+    let resumeDelayMs = 0;
+    let consecutiveTransientErrors = 0;
     try {
       while (state.adQueue.length > 0) {
         if (generation !== state.adQueueGeneration) break;
@@ -7535,32 +7913,72 @@
           state.adQueuedIds.clear();
           break;
         }
-        const curUidForWait = getLoggedInUserId();
-        const waitMs = curUidForWait ? getAccountCooldownUntil(curUidForWait, 'block') - Date.now() : 0;
-        if (waitMs > 0) {
-          await new Promise((r) => setTimeout(r, Math.min(waitMs, 60_000)));
-          continue; // re-check generation / config / remaining wait after sleeping
+        const curUid = getLoggedInUserId();
+        if (!curUid) break;
+
+        if (heldLeaseUid !== curUid) {
+          if (heldLeaseUid) {
+            releaseAccountLease('block_write', heldLeaseUid);
+            heldLeaseUid = '';
+          }
+          const gotLease = await acquireAccountLease('block_write', curUid, 60_000);
+          if (!gotLease) {
+            resumeDelayMs = 3500 + Math.floor(Math.random() * 1500);
+            break;
+          }
+          heldLeaseUid = curUid;
+        } else if (!renewAccountLease('block_write', curUid, 60_000)) {
+          heldLeaseUid = '';
+          resumeDelayMs = 3500 + Math.floor(Math.random() * 1500);
+          break;
         }
+
+        // Refresh cross-tab cooldown & sync map before dispatching so multi-tab duplicates are avoided
+        state.rateLimitStore = loadRateLimitStore();
+        const waitMs = getAccountCooldownUntil(curUid, 'block') - Date.now();
+        if (waitMs > 0) {
+          resumeDelayMs = Math.min(waitMs + 1000, 60_000);
+          break;
+        }
+
         const job = state.adQueue.shift();
         if (!job) continue;
         state.adQueuedIds.delete(job.userId);
-        if (state.blockedUserIds.has(job.userId) || state.unblockedInSession.has(job.userId)) {
+        const latestSyncMap = loadAccountSyncMap();
+        const latestRec = latestSyncMap && latestSyncMap[curUid];
+        if (
+          state.blockedUserIds.has(job.userId) ||
+          state.unblockedInSession.has(job.userId) ||
+          isBlockCreateQueuedInRateLimitStore(curUid, job.userId) ||
+          (latestRec &&
+            ((latestRec.syncedIds && latestRec.syncedIds[job.userId]) ||
+              (latestRec.skippedIds && latestRec.skippedIds[job.userId])))
+        ) {
           continue;
         }
-        const currentUid = getLoggedInUserId();
-        if (!currentUid || (job.accountUid && job.accountUid !== currentUid)) continue;
+        if (job.accountUid && job.accountUid !== curUid) continue;
+
         const res = await executeBlockUser(job, 'auto_ad');
-        if (res && res.isHardLock) {
+        if (res && (res.isHardLock || res.isAuthError || res.status === 401)) {
           state.adQueue.length = 0;
           state.adQueuedIds.clear();
           break;
         }
         if (res && !res.ok && (res.isRateLimit || res.status === 429)) {
+          consecutiveTransientErrors = 0;
           const backoffUntil = Math.max(Date.now() + 60_000, Number(res.retryAt) || 0);
           state.adFailedUntil.set(job.userId, { until: backoffUntil, count: 0 });
+          resumeDelayMs = Math.min(Math.max(backoffUntil - Date.now(), 5000), 60_000);
+          break;
         } else if (res && !res.ok) {
           noteAutoBlockFailure(job.userId);
+          consecutiveTransientErrors++;
+          if (consecutiveTransientErrors >= 5) {
+            resumeDelayMs = 60_000;
+            break;
+          }
         } else if (res && res.ok) {
+          consecutiveTransientErrors = 0;
           state.adFailedUntil.delete(job.userId);
         }
         if (state.adQueue.length > 0) {
@@ -7568,11 +7986,14 @@
         }
       }
     } finally {
+      if (heldLeaseUid) releaseAccountLease('block_write', heldLeaseUid);
       state.adQueueRunning = false;
     }
-    // An account switch may have happened mid-drain while new jobs were queued for the new
-    // account; make sure they still get processed.
-    if (state.adQueue.length > 0 && generation !== state.adQueueGeneration) drainAutoBlockQueue();
+    if (resumeDelayMs > 0 && state.adQueue.length > 0 && generation === state.adQueueGeneration) {
+      scheduleAdQueueResume(resumeDelayMs);
+    } else if (state.adQueue.length > 0 && generation !== state.adQueueGeneration) {
+      drainAutoBlockQueue().catch(() => {});
+    }
   }
 
   // =========================================================================
@@ -7595,14 +8016,37 @@
   }
 
   function serializeIconSpecKey(iconSpec) {
-    if (typeof iconSpec === 'string') return iconSpec;
+    if (typeof iconSpec === 'string') return JSON.stringify(iconSpec);
     if (Array.isArray(iconSpec)) {
-      return iconSpec
-        .map((p) => (typeof p === 'string' ? p : `${p.d || ''}:${p.fillRule || ''}:${p.fill || ''}:${p.stroke || ''}`))
-        .join('|');
+      return `[${iconSpec
+        .map((p) =>
+          typeof p === 'string'
+            ? JSON.stringify(p)
+            : JSON.stringify([
+                p.d || '',
+                p.fillRule || '',
+                p.clipRule || '',
+                p.fill ?? '',
+                p.stroke ?? '',
+                p.strokeWidth ?? '',
+                p.strokeLinecap || '',
+                p.strokeLinejoin || '',
+              ])
+        )
+        .join(',')}]`;
     }
     if (iconSpec && typeof iconSpec === 'object') {
-      return `${iconSpec.viewBox || ''}:${iconSpec.fill || ''}:${iconSpec.stroke || ''}:${iconSpec.strokeWidth || ''}:${serializeIconSpecKey(iconSpec.paths || iconSpec.d || '')}`;
+      return JSON.stringify([
+        iconSpec.viewBox || '',
+        iconSpec.fill ?? '',
+        iconSpec.stroke ?? '',
+        iconSpec.strokeWidth ?? '',
+        iconSpec.strokeLinecap || '',
+        iconSpec.strokeLinejoin || '',
+        iconSpec.fillRule || '',
+        iconSpec.clipRule || '',
+        serializeIconSpecKey(iconSpec.paths !== undefined ? iconSpec.paths : iconSpec.d || ''),
+      ]);
     }
     return '';
   }
@@ -7946,17 +8390,45 @@
     return false;
   }
 
+  const SAFE_SVG_TAGS = new Set([
+    'svg',
+    'g',
+    'path',
+    'circle',
+    'ellipse',
+    'rect',
+    'line',
+    'polyline',
+    'polygon',
+    'defs',
+    'lineargradient',
+    'radialgradient',
+    'stop',
+    'clippath',
+    'mask',
+    'symbol',
+    'use',
+  ]);
+
   function sanitizeClonedSvgTree(root, keepIds) {
-    const forbidden = root.querySelectorAll('script, title, desc, foreignObject');
-    for (const bad of forbidden) bad.remove();
-    const all = root.querySelectorAll('*');
+    const all = Array.from(root.querySelectorAll('*'));
     for (const node of all) {
+      if (!node.isConnected && !root.contains(node)) continue;
+      const tag = String(node.tagName || '').toLowerCase();
+      if (!SAFE_SVG_TAGS.has(tag)) {
+        node.remove();
+        continue;
+      }
       if (!keepIds) node.removeAttribute('id');
       node.removeAttribute('class');
       node.removeAttribute('style');
       for (const attr of Array.from(node.attributes)) {
-        if (attr.name.startsWith('data-') || attr.name.startsWith('on')) {
+        const aname = attr.name.toLowerCase();
+        if (aname.startsWith('data-') || aname.startsWith('on')) {
           node.removeAttribute(attr.name);
+        } else if (aname === 'href' || aname === 'xlink:href') {
+          const v = String(attr.value || '').trim();
+          if (!v.startsWith('#')) node.removeAttribute(attr.name);
         }
       }
       const f = node.getAttribute('fill');
@@ -8547,6 +9019,8 @@
       /* Pure-CSS :has() fallbacks for SVG-matched tweet buttons (Classic + Base-UI sprite icons) */
       html.xenh-hide-grok-explain ${ART} span:has(> button svg[data-icon="icon-logo-grok"]),
       html.xenh-hide-grok-explain ${ART} button:has(svg[data-icon="icon-logo-grok"]),
+      html.xenh-hide-btn-reply ${ART} [role="group"] button:has(use[href="#icon-reply"]),
+      html.xenh-hide-btn-reply [role="dialog"] [role="group"] button:has(use[href="#icon-reply"]),
       html.xenh-hide-btn-share ${ART} [role="group"] button:has(path[d^="M12 2.59l5.7 5.7"]),
       html.xenh-hide-btn-share ${ART} [role="group"] button:has(use[href="#icon-share-ios"]),
       html.xenh-hide-btn-share [role="dialog"] [role="group"] button:has(path[d^="M12 2.59l5.7 5.7"]),
@@ -8555,8 +9029,11 @@
       html.xenh-hide-btn-views ${ART} [role="group"] a:has(path[d^="M8.75 21V3"]),
       html.xenh-hide-btn-views ${ART} [role="group"] a:has(use[href="#icon-bar-chart"]),
       html.xenh-hide-btn-views ${ART} [role="group"] button:has(path[d^="M8.75 21V3"]),
+      html.xenh-hide-btn-bookmark ${ART} [role="group"] button:has(use[href="#icon-bookmark"]),
+      html.xenh-hide-btn-bookmark [role="dialog"] [role="group"] button:has(use[href="#icon-bookmark"]),
       html.xenh-hide-btn-bookmark ${ART} [role="group"] div:has(> [data-engagement-action="bookmark"]),
-      html.xenh-hide-btn-bookmark.xenh-hide-btn-share ${ART} [role="group"] > div:has([data-engagement-action="bookmark"]):has([data-engagement-action="share"]) {
+      html.xenh-hide-btn-bookmark ${ART} [role="group"] div:has(> button:has(use[href="#icon-bookmark"])),
+      html.xenh-hide-btn-bookmark.xenh-hide-btn-share ${ART} [role="group"] > div:has([data-engagement-action="bookmark"], [data-xenh-tbtn="bookmark"], use[href="#icon-bookmark"]):has([data-engagement-action="share"], [data-xenh-tbtn="share"], use[href="#icon-share-ios"]) {
         display: none !important;
       }
 
@@ -8576,6 +9053,8 @@
       ${navHide('xenh-hide-nav-notifications', 'a[href="/notifications"]')},
       ${navHide('xenh-hide-nav-connect_follow', 'a[href="/i/connect_people"]')},
       ${navHide('xenh-hide-nav-connect_follow', 'a[href^="/i/connect_people/"]')},
+      ${navHide('xenh-hide-nav-connect_follow', 'a[href="/i/collections/follow"]')},
+      ${navHide('xenh-hide-nav-connect_follow', 'a[href^="/i/collections/follow/"]')},
       ${navHide('xenh-hide-nav-messages', '[data-testid="AppTabBar_DirectMessage_Link"]')},
       ${navHide('xenh-hide-nav-messages', 'a[href="/messages"]')},
       ${navHide('xenh-hide-nav-messages', 'a[href="/i/chat"]')},
@@ -13084,10 +13563,9 @@
     }
     backdropEl.dataset.xenhClosing = '1';
     backdropEl.removeAttribute('id');
-    const innerModal = backdropEl.firstElementChild;
-    if (innerModal && innerModal.id && innerModal.id.startsWith('xenh-')) {
-      innerModal.removeAttribute('id');
-    }
+    backdropEl.querySelectorAll('[id]').forEach((el) => {
+      if (el.id && el.id.startsWith('xenh-')) el.removeAttribute('id');
+    });
     if (isImmediate || prefersReducedMotion()) {
       if (backdropEl.parentNode) backdropEl.parentNode.removeChild(backdropEl);
       return;
@@ -13498,10 +13976,6 @@
       if (typeof GM_setClipboard === 'function') {
         // Use standard MIME 'text/plain' so both Tampermonkey and Violentmonkey (Firefox) work
         GM_setClipboard(text, 'text/plain');
-        return true;
-      }
-      if (typeof GM !== 'undefined' && GM && typeof GM.setClipboard === 'function') {
-        await GM.setClipboard(text, 'text/plain');
         return true;
       }
     } catch (_) {}
@@ -14229,20 +14703,30 @@
     }
   }
 
-  const tweetMetaFiberCache = new WeakMap(); // article -> { fiberRef, ts, meta }
+  const tweetMetaFiberCache = new WeakMap(); // article -> { fiberRef, domStamp, ts, meta }
 
   /**
    * Cheap tweet metadata from the article's React fiber (id / author / relationship / promoted).
    * Supports both Classic X (React Native Web) and New X (Vite + React 19 + Relay + Base UI).
    * `media` is a lazy getter, so callers that only need the author never pay for media parsing.
    */
-  function getTweetMeta(article) {
+  function getTweetMeta(article, options) {
     if (!article) return null;
+    const forceFresh = Boolean(options && options.fresh);
     const curFiber = getReactFiber(article);
     const now = Date.now();
-    if (curFiber) {
+    const curStamp =
+      !forceFresh && curFiber && typeof readQuickArticleDomStamp === 'function'
+        ? readQuickArticleDomStamp(article)
+        : '';
+    if (!forceFresh && curFiber) {
       const cached = tweetMetaFiberCache.get(article);
-      if (cached && cached.fiberRef === curFiber && now - cached.ts < 1500) {
+      if (
+        cached &&
+        cached.fiberRef === curFiber &&
+        cached.domStamp === curStamp &&
+        now - cached.ts < 1500
+      ) {
         return cached.meta;
       }
     }
@@ -14311,7 +14795,9 @@
       } catch (_) {}
     }
     if (curFiber && resolved) {
-      tweetMetaFiberCache.set(article, { fiberRef: curFiber, ts: now, meta: resolved });
+      const stampToStore =
+        curStamp || (typeof readQuickArticleDomStamp === 'function' ? readQuickArticleDomStamp(article) : '');
+      tweetMetaFiberCache.set(article, { fiberRef: curFiber, domStamp: stampToStore, ts: now, meta: resolved });
     }
     return resolved;
   }
@@ -14394,12 +14880,7 @@
 
   function gmFetchRaw(url, responseType, timeoutMs = 60_000) {
     return new Promise((resolve, reject) => {
-      const gmXhr =
-        typeof GM_xmlhttpRequest === 'function'
-          ? GM_xmlhttpRequest
-          : typeof GM !== 'undefined' && GM && typeof GM.xmlHttpRequest === 'function'
-            ? GM.xmlHttpRequest
-            : null;
+      const gmXhr = typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest : null;
       if (!gmXhr) {
         reject(new Error('GM_xmlhttpRequest unavailable'));
         return;
@@ -14886,10 +15367,7 @@
       }
     }
     // 2. GM_xmlhttpRequest blob -> native <a download> (CORS-free on Chrome/Edge/Firefox/Zen)
-    if (
-      typeof GM_xmlhttpRequest === 'function' ||
-      (typeof GM !== 'undefined' && GM && typeof GM.xmlHttpRequest === 'function')
-    ) {
+    if (typeof GM_xmlhttpRequest === 'function') {
       try {
         const blob = await gmFetchBlob(url, isVideo ? 5 * 60_000 : 60_000);
         await triggerBlobDownload(blob, flatFilename);
@@ -15862,10 +16340,7 @@
       }
     }
     // 2. GM_xmlhttpRequest CORS-free fallback
-    if (
-      typeof GM_xmlhttpRequest === 'function' ||
-      (typeof GM !== 'undefined' && GM && typeof GM.xmlHttpRequest === 'function')
-    ) {
+    if (typeof GM_xmlhttpRequest === 'function') {
       return await gmFetchBlob(url, 45_000);
     }
     throw new Error('Failed to fetch photo blob');
@@ -16015,11 +16490,13 @@
         }
       })();
       stitchOrigInflightMap.set(url, pending);
-      pending.finally(() => {
-        if (stitchOrigInflightMap.get(url) === pending) {
-          stitchOrigInflightMap.delete(url);
-        }
-      });
+      pending
+        .finally(() => {
+          if (stitchOrigInflightMap.get(url) === pending) {
+            stitchOrigInflightMap.delete(url);
+          }
+        })
+        .catch(() => {});
     }
     const rec = await pending;
     return { origIdx, item, ...rec };
@@ -18586,13 +19063,18 @@
 
   function tagActionButtonsInGroup(group) {
     if (!group) return;
-    // Fast path: tagged wrapper count AND native control count both unchanged.
-    const nativeCtrlCount = group.querySelectorAll(
+    // Fast path: tagged wrapper count AND native control fingerprint unchanged.
+    const nativeCtrls = group.querySelectorAll(
       'button:not(.xenh-copy-btn):not(.xenh-dl-btn), a[href]'
-    ).length;
+    );
+    let ctrlFp = '';
+    for (let i = 0; i < nativeCtrls.length; i++) {
+      const el = nativeCtrls[i];
+      ctrlFp += `${el.getAttribute('data-testid') || el.getAttribute('data-engagement-action') || el.tagName},`;
+    }
     const prevSig = group.getAttribute('data-xenh-tagged-sig') || '';
     const curTagged = group.querySelectorAll('[data-xenh-tbtn]').length;
-    if (prevSig === `${curTagged}:${nativeCtrlCount}` && curTagged > 0) return;
+    if (prevSig === `${curTagged}:${nativeCtrls.length}:${ctrlFp}` && curTagged > 0) return;
 
     const markBtn = (el, key) => {
       if (!el) return;
@@ -18609,7 +19091,7 @@
     markBtn(findBookmarkButtonInGroup(group), 'bookmark');
     markBtn(findShareButtonInGroup(group), 'share');
     const nextTagged = group.querySelectorAll('[data-xenh-tbtn]').length;
-    group.setAttribute('data-xenh-tagged-sig', `${nextTagged}:${nativeCtrlCount}`);
+    group.setAttribute('data-xenh-tagged-sig', `${nextTagged}:${nativeCtrls.length}:${ctrlFp}`);
   }
 
   // Metrics only depend on the kind of action bar (timeline / focal-detail / lightbox), theme and
@@ -19210,8 +19692,8 @@
       e.preventDefault();
       e.stopPropagation();
       hideHoverTooltip();
-      // Never fall back to initial closure `info` — React recycles <article> across tweets
-      const latest = getTweetMeta(article);
+      // Always bypass fiber cache on click — React recycles <article> across tweets in-place
+      const latest = getTweetMeta(article, { fresh: true });
       if (!latest || !latest.userId) return;
       btn.classList.add('xenh-busy');
       try {
@@ -19685,6 +20167,9 @@
             if (cfg.forceMaxMediaQuality) {
               upgradeMediaQualityIn(article, memo.imgTarget);
             }
+            if (ctx.sensitiveActive && (memo.hadMedia || hasTweetMediaInDom(article))) {
+              scanSensitiveButtonsInScope(article);
+            }
             return;
           }
         }
@@ -19745,9 +20230,13 @@
       }
     }
 
-    // Auto-block promoted ads ONLY if user explicitly enabled setting AND is not following the author
+    // Auto-block promoted ads ONLY if user explicitly enabled setting AND is not following the author.
+    // Re-read fresh fiber metadata to guarantee virtualized DOM recycling never blocks a normal author.
     if (cfg.autoBlockUnfollowedAds && info.isPromoted && info.following === false) {
-      enqueueAutoBlockAd(info, article);
+      const freshAdInfo = getTweetMeta(article, { fresh: true });
+      if (freshAdInfo && freshAdInfo.isPromoted && freshAdInfo.following === false) {
+        enqueueAutoBlockAd(freshAdInfo, article);
+      }
     }
 
     const isSelf =
@@ -19819,9 +20308,23 @@
   // =========================================================================
   // 5.5. Auto Show Sensitive Content (Semantic, Low-Overhead, Xray-Safe)
   // =========================================================================
-  let clickedSensitiveButtons = new WeakSet();
-  const sensitiveNegGridCache = new WeakMap();
-  const sensitiveNegCellCache = new WeakMap();
+  const CLICKED_SENSITIVE_COOLDOWN_MS = 4000;
+  let clickedSensitiveButtons = new WeakMap(); // btn -> { ts, label }
+  let sensitiveNegGridCache = new WeakMap(); // li -> { sig, ts }
+  let sensitiveNegCellCache = new WeakMap(); // cell -> { sig, ts }
+
+  function resetSensitiveContentCaches() {
+    clickedSensitiveButtons = new WeakMap();
+    sensitiveNegGridCache = new WeakMap();
+    sensitiveNegCellCache = new WeakMap();
+    negativeSensitiveBtnCache = new WeakMap();
+  }
+
+  function isSensitiveButtonRecentlyClicked(btn, label) {
+    const rec = clickedSensitiveButtons.get(btn);
+    if (!rec) return false;
+    return rec.label === label && Date.now() - rec.ts < CLICKED_SENSITIVE_COOLDOWN_MS;
+  }
   const SENSITIVE_EXCLUDE_PREFIXES = ['/settings', '/notifications', '/compose', '/messages', '/i/'];
   const SENSITIVE_INCLUDE_PREFIXES = ['/i/bookmarks', '/i/communities', '/i/timeline', '/i/lists'];
   const SENSITIVE_EXCLUDE_CONTEXT_RE =
@@ -19890,8 +20393,10 @@
   }
 
   function safeClickSensitiveButton(btn) {
-    if (!isElementNode(btn) || clickedSensitiveButtons.has(btn)) return false;
-    clickedSensitiveButtons.add(btn);
+    if (!isElementNode(btn)) return false;
+    const label = normalizeBtnText(btn) || (btn.getAttribute('aria-label') || '').trim();
+    if (isSensitiveButtonRecentlyClicked(btn, label)) return false;
+    clickedSensitiveButtons.set(btn, { ts: Date.now(), label });
     try {
       btn.click();
       return true;
@@ -20018,7 +20523,7 @@
       if (!label) continue;
 
       if (SENSITIVE_SHOW_BTN_RE.test(label)) {
-        if (clickedSensitiveButtons.has(btn)) continue;
+        if (isSensitiveButtonRecentlyClicked(btn, label)) continue;
         const neg = negativeSensitiveBtnCache.get(btn);
         if (neg && neg.key === label && now - neg.ts < NEGATIVE_SENSITIVE_TTL_MS) continue;
         if (hasSensitiveOverlayContext(btn, scopeRoot)) {
@@ -20120,14 +20625,17 @@
 
     // 4. Profile -> Media / Search media blurred grid tiles (Classic: li[role="listitem"]; New X: div[role="listitem"])
     if (primary && (MEDIA_ROUTE_RE.test(location.pathname) || location.pathname.startsWith('/search'))) {
+      const gridNow = Date.now();
       const gridItems = primary.querySelectorAll('[role="listitem"]');
       for (const li of gridItems) {
         if (li.querySelector(`${ARTICLE_SEL}, [data-testid="UserCell"]`)) continue;
-        const liSig = `${li.childElementCount}|${(li.textContent || '').length}`;
-        if (sensitiveNegGridCache.get(li) === liSig) continue;
+        const rawTxt = li.textContent || '';
+        const liSig = `${li.childElementCount}|${rawTxt.length}|${rawTxt.slice(0, 24)}|${li.querySelectorAll('button, [role="button"]').length}`;
+        const negGrid = sensitiveNegGridCache.get(li);
+        if (negGrid && negGrid.sig === liSig && gridNow - negGrid.ts < NEGATIVE_SENSITIVE_TTL_MS) continue;
         const liText = normalizeBtnText(li);
         if (SENSITIVE_EXCLUDE_CONTEXT_RE.test(liText)) {
-          sensitiveNegGridCache.set(li, liSig);
+          sensitiveNegGridCache.set(li, { sig: liSig, ts: gridNow });
           continue;
         }
         const btns = li.querySelectorAll('button, [role="button"]');
@@ -20144,28 +20652,31 @@
             if (safeClickSensitiveButton(btn)) clickedAny = true;
           }
         }
-        if (!clickedAny) sensitiveNegGridCache.set(li, liSig);
+        if (!clickedAny) sensitiveNegGridCache.set(li, { sig: liSig, ts: gridNow });
       }
     }
 
     // 5. Collapsed sensitive tweet interstitials & sensitive/offensive/spam replies in virtualized cells
     if (primary) {
+      const cellNow = Date.now();
       const isDetailPage = STATUS_PATH_RE.test(location.pathname);
       const cells = primary.querySelectorAll('[data-testid="cellInnerDiv"], ul > li[data-index]');
       for (const cell of cells) {
         // Skip normal tweet & user cells BEFORE touching cell.textContent (avoids full subtree text concat on scroll)
         if (cell.querySelector(`${ARTICLE_SEL}, [data-testid="UserCell"]`)) continue;
-        const cellSig = `${isDetailPage ? 1 : 0}|${cell.childElementCount}|${(cell.textContent || '').length}`;
-        if (sensitiveNegCellCache.get(cell) === cellSig) continue;
+        const rawTxt = cell.textContent || '';
+        const cellSig = `${isDetailPage ? 1 : 0}|${cell.childElementCount}|${rawTxt.length}|${rawTxt.slice(0, 24)}|${cell.querySelectorAll('button, [role="button"]').length}`;
+        const negCell = sensitiveNegCellCache.get(cell);
+        if (negCell && negCell.sig === cellSig && cellNow - negCell.ts < NEGATIVE_SENSITIVE_TTL_MS) continue;
         const cellText = normalizeBtnText(cell);
         if (!cellText || SENSITIVE_EXCLUDE_CONTEXT_RE.test(cellText)) {
-          sensitiveNegCellCache.set(cell, cellSig);
+          sensitiveNegCellCache.set(cell, { sig: cellSig, ts: cellNow });
           continue;
         }
         const isSensitiveCell = SENSITIVE_WARNING_TEXT_RE.test(cellText);
         const isSensitiveReplyCell = isDetailPage && SENSITIVE_REPLY_TEXT_RE.test(cellText);
         if (!isSensitiveCell && !isSensitiveReplyCell) {
-          sensitiveNegCellCache.set(cell, cellSig);
+          sensitiveNegCellCache.set(cell, { sig: cellSig, ts: cellNow });
           continue;
         }
         const btns = cell.querySelectorAll('button, [role="button"]');
@@ -20183,7 +20694,7 @@
             }
           }
         }
-        if (!clickedAny) sensitiveNegCellCache.set(cell, cellSig);
+        if (!clickedAny) sensitiveNegCellCache.set(cell, { sig: cellSig, ts: cellNow });
       }
     }
   }
@@ -20192,7 +20703,7 @@
   // 6. Follow / Followers List Filter (Zero-Gap Virtual List Collapse)
   // =========================================================================
   const FOLLOW_ROUTE_RE =
-    /^\/([^/]+)\/(following|followers|verified_followers|followers_you_follow)\/?$/i;
+    /^\/([^/]+)\/(following|followers|verified_followers|followers_you_follow|creator_subscriptions|subscriptions)\/?$/i;
 
   function parseFollowRoute() {
     const m = location.pathname.match(FOLLOW_ROUTE_RE);
@@ -20202,6 +20713,8 @@
       followers: 'Followers',
       verified_followers: 'BlueVerifiedFollowers',
       followers_you_follow: 'FollowersYouKnow',
+      creator_subscriptions: 'CreatorSubscriptions',
+      subscriptions: 'CreatorSubscriptions',
     };
     const sub = m[2].toLowerCase();
     return {
@@ -20970,6 +21483,7 @@
       action === 'destroy'
         ? `${location.origin}/i/api/1.1/friendships/destroy.json`
         : `${location.origin}/i/api/1.1/friendships/create.json`;
+    const dispatchedAt = Date.now();
     const r = await xApi(endpoint, {
       method: 'POST',
       contentType: 'application/x-www-form-urlencoded',
@@ -21030,7 +21544,7 @@
       return { ok: false, status: r.status, error: cls.errorMsg || r.error };
     }
     if (ownerUid) {
-      resetAccountCooldownStrikes(ownerUid, 'follow');
+      resetAccountCooldownStrikes(ownerUid, 'follow', { dispatchedAt });
       cancelQueuedRetryItem(ownerUid, 'follow', userId);
     }
     return { ok: true, status: r.status, data: r.data };
@@ -21326,13 +21840,26 @@
     maxPagesBudget
   ) {
     const primary = getPrimaryColumn();
-    const nativeSection = findNativeFollowListContainer(primary);
+    let nativeSection = findNativeFollowListContainer(primary);
     if (!primary || !nativeSection) {
       state.followSearchError = t('follow_err_no_container');
       return 0;
     }
 
+    const getLiveNativeSection = () => {
+      if (nativeSection && nativeSection.isConnected) return nativeSection;
+      const fresh = findNativeFollowListContainer(getPrimaryColumn());
+      if (fresh) {
+        nativeSection = fresh;
+        nativeSection.removeAttribute('data-xenh-search-hidden');
+        nativeSection.setAttribute('data-xenh-native-pump', '1');
+      }
+      return nativeSection && nativeSection.isConnected ? nativeSection : null;
+    };
+
     const savedScrollY = getWindowScrollY();
+    let lastPumpScrollY = savedScrollY;
+    let didScrollWindow = false;
     state.followSearchPumpKey = routeIndexKey;
     state.followSearchError = '';
     if (document.documentElement) {
@@ -21385,7 +21912,8 @@
         const prevXhrSeq = xhrRec ? xhrRec.seq : 0;
 
         // If X rendered an inline Retry button after a transient failure, click it first
-        const retryBtn = findNativeFollowRetryButton(nativeSection);
+        const liveSecForRetry = getLiveNativeSection();
+        const retryBtn = findNativeFollowRetryButton(liveSecForRetry);
         if (retryBtn) {
           try {
             retryBtn.click();
@@ -21404,11 +21932,15 @@
           const bounceY = Math.max(0, targetBottom - Math.min(420, Math.max(180, Math.round(viewH * 0.45))));
           if (bounceY !== curY) {
             scrollWindowInstant(bounceY);
+            lastPumpScrollY = getWindowScrollY();
+            didScrollWindow = true;
             dispatchPumpScrollEvent();
             await new Promise((r) => setTimeout(r, 90));
           }
         }
         scrollWindowInstant(targetBottom);
+        lastPumpScrollY = getWindowScrollY();
+        didScrollWindow = true;
         dispatchPumpScrollEvent();
 
         const startWait = Date.now();
@@ -21449,8 +21981,10 @@
             }
           }
 
+          const liveSecForProgress = getLiveNativeSection();
           const inFlight = Boolean(
-            (curXhr && curXhr.inFlight > 0) || nativeSection.querySelector('[role="progressbar"]')
+            (curXhr && curXhr.inFlight > 0) ||
+              (liveSecForProgress && liveSecForProgress.querySelector('[role="progressbar"]'))
           );
           const elapsed = Date.now() - startWait;
           const limitMs = inFlight ? 15_000 : 8_000;
@@ -21510,14 +22044,21 @@
         el.removeAttribute('data-xenh-native-pump');
       });
       const resEl = document.getElementById('xenh-follow-search-results');
+      const pinnedResultsScrollTop = resEl ? Math.max(0, Math.round(resEl.scrollTop || 0)) : 0;
       if (resEl) syncFollowSearchPumpLayout(getPrimaryColumn(), resEl);
 
       const liveRoute = parseFollowRoute();
       if (liveRoute && liveRoute.key === route.key) {
-        if ((state.followSearchQuery || '').trim() && nativeSection.isConnected) {
-          nativeSection.setAttribute('data-xenh-search-hidden', '1');
+        const searchStillActive = Boolean((state.followSearchQuery || '').trim());
+        const liveSecAtEnd = getLiveNativeSection();
+        if (searchStillActive && liveSecAtEnd) {
+          liveSecAtEnd.setAttribute('data-xenh-search-hidden', '1');
         }
-        scrollWindowInstant(savedScrollY);
+        if (searchStillActive && didScrollWindow) {
+          scrollWindowInstant(savedScrollY + pinnedResultsScrollTop);
+        } else if (didScrollWindow && Math.abs(getWindowScrollY() - lastPumpScrollY) < 80) {
+          scrollWindowInstant(savedScrollY);
+        }
       }
     }
 
@@ -21704,8 +22245,6 @@
           break;
         }
 
-        resetAccountCooldownStrikes(ownerUid, 'follow_list');
-
         const data = r.data;
         const indexed = indexFollowTimelineResponse(
           data,
@@ -21717,10 +22256,13 @@
           false
         );
         if (!indexed) {
-          if (data && Array.isArray(data.errors) && data.errors.length > 0) {
+          if (hasGraphqlErrors(data)) {
             needNativePump = true;
           }
           break;
+        }
+        if (!hasGraphqlErrors(data)) {
+          resetAccountCooldownStrikes(ownerUid, 'follow_list');
         }
         fetchedPages++;
         state.followSearchError = '';
@@ -23246,19 +23788,19 @@
     videos: {
       opName: 'UserVideoTimeline',
       defaultQueryId: 'd62cEnrsDhZnEpr3bBApqg',
-      xwebQueryId: 'KTNK3Geqo1tPTyoESPgGrg',
+      xwebQueryId: 'nBhmuj9aWeJpTDdP8WE68Q',
       filterParam: 'video',
     },
     photos: {
       opName: 'UserPhotoTimeline',
       defaultQueryId: 'fKwA8egO_qKRcbpdWx5ywA',
-      xwebQueryId: '2YqvvuCx19cfJeSPwWT-4A',
+      xwebQueryId: 'Xvd-ZRIZHnuUBJ_zo2pF8w',
       filterParam: 'photo',
     },
     live: {
       opName: 'UserLiveTimeline',
       defaultQueryId: 'HYiLvzCZDY3WoTNBFv5elA',
-      xwebQueryId: 'nthkDNVCJ9NG_capfhA03A',
+      xwebQueryId: 'Dg1B6hNzhDUj6QKlpox1lQ',
       filterParam: 'live',
     },
   });
@@ -23411,6 +23953,184 @@
       }
       state.webpackMediaScannedCount = Math.max(state.webpackMediaScannedCount || 0, scannedThrough);
     } catch (_) {}
+  }
+
+  let lastXWebBundleScanAt = 0;
+  let xwebBundleScanInFlight = null;
+
+  function extractQueryIdsFromBundleText(src, targetOps) {
+    const found = {};
+    if (!src || typeof src !== 'string') return found;
+    for (const opName of targetOps) {
+      if (!src.includes(opName)) continue;
+      const escaped = opName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`(?:name|operationName)\\s*:\\s*["']${escaped}["']`, 'g');
+      let m;
+      while ((m = re.exec(src)) !== null) {
+        const winStart = Math.max(0, m.index - 320);
+        const winEnd = Math.min(src.length, m.index + 320);
+        const snippet = src.slice(winStart, winEnd);
+        const opOffset = m.index - winStart;
+        const idRe = /\b(?:id|queryId)\s*:\s*["']([A-Za-z0-9_-]{16,64})["']/g;
+        let idMatch;
+        let bestId = '';
+        let bestScore = Infinity;
+        while ((idMatch = idRe.exec(snippet)) !== null) {
+          const between =
+            idMatch.index < opOffset
+              ? snippet.slice(idMatch.index, opOffset)
+              : snippet.slice(opOffset, idMatch.index);
+          // Count unbalanced closing braces so nested objects like `metadata:{}` are allowed,
+          // while crossing out of the enclosing operation object is penalized.
+          let balance = 0;
+          let crossesObj = false;
+          for (let ci = 0; ci < between.length; ci++) {
+            const ch = between[ci];
+            if (ch === '{') balance++;
+            else if (ch === '}') {
+              balance--;
+              if (balance < 0) {
+                crossesObj = true;
+                break;
+              }
+            }
+          }
+          const dist = Math.abs(idMatch.index - opOffset) + (crossesObj ? 10_000 : 0);
+          if (dist < bestScore) {
+            bestScore = dist;
+            bestId = idMatch[1];
+          }
+        }
+        if (bestId && bestScore < 10_000) {
+          found[opName] = bestId;
+          break;
+        }
+      }
+    }
+    return found;
+  }
+
+  function scanXWebScriptsForQueryIds(targetOps, forceRescan = false) {
+    const ops = Array.isArray(targetOps) && targetOps.length > 0
+      ? targetOps
+      : ['UserVideoTimeline', 'UserPhotoTimeline', 'UserLiveTimeline', 'likesQuery'];
+    if (xwebBundleScanInFlight) return xwebBundleScanInFlight;
+    const now = Date.now();
+    if (!forceRescan && now - lastXWebBundleScanAt < 60_000) {
+      return Promise.resolve({});
+    }
+    if (forceRescan && now - lastXWebBundleScanAt < 15_000) {
+      return Promise.resolve({});
+    }
+    lastXWebBundleScanAt = now;
+
+    xwebBundleScanInFlight = (async () => {
+      const discovered = {};
+      try {
+        const urlSet = new Set();
+        document.querySelectorAll('script[src]').forEach((s) => {
+          const src = s.getAttribute('src') || s.src || '';
+          if (/\/x-web\/.*\.js(?:\?|$)/i.test(src)) {
+            try {
+              urlSet.add(new URL(src, location.origin).href);
+            } catch (_) {}
+          }
+        });
+        try {
+          if (typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function') {
+            const entries = performance.getEntriesByType('resource') || [];
+            for (let i = 0; i < entries.length; i++) {
+              const name = entries[i] && entries[i].name;
+              if (name && /\/x-web\/.*\.js(?:\?|$)/i.test(name)) {
+                urlSet.add(name);
+              }
+            }
+          }
+        } catch (_) {}
+
+        const scoreUrl = (u) => {
+          const l = u.toLowerCase();
+          if (/profile|media|likes|history|timeline/.test(l)) return 0;
+          if (/main|app|index|entry/.test(l)) return 1;
+          return 2;
+        };
+        const urls = Array.from(urlSet).sort((a, b) => scoreUrl(a) - scoreUrl(b)).slice(0, 24);
+        const remaining = new Set(ops);
+        const deadline = Date.now() + 4000;
+
+        for (let i = 0; i < urls.length && remaining.size > 0 && Date.now() < deadline; i += 4) {
+          const batch = urls.slice(i, i + 4);
+          const texts = await Promise.all(
+            batch.map(async (u) => {
+              try {
+                const resp = await fetch(u, { credentials: 'omit', cache: 'force-cache' });
+                if (resp && resp.ok) return await resp.text();
+              } catch (_) {}
+              try {
+                if (typeof gmFetchRaw === 'function') {
+                  const rawTxt = await gmFetchRaw(u, 'text', 2500);
+                  if (typeof rawTxt === 'string' && rawTxt) return rawTxt;
+                }
+              } catch (_) {}
+              return '';
+            })
+          );
+          for (const txt of texts) {
+            if (!txt || remaining.size === 0) continue;
+            const hit = extractQueryIdsFromBundleText(txt, Array.from(remaining));
+            for (const [op, qid] of Object.entries(hit)) {
+              discovered[op] = qid;
+              remaining.delete(op);
+            }
+          }
+        }
+
+        let mediaChanged = false;
+        for (const [op, qid] of Object.entries(discovered)) {
+          if (op in MEDIA_OP_TO_KIND) {
+            state.mediaQueryIds[op] = qid;
+            if (!state.mediaQueryMeta) state.mediaQueryMeta = {};
+            state.mediaQueryMeta[op] = {
+              ...(state.mediaQueryMeta[op] || {}),
+              queryId: qid,
+              base: 'https://api.x.com/graphql',
+              isXweb: true,
+              ts: Date.now(),
+            };
+            mediaChanged = true;
+          } else if (op === 'likesQuery') {
+            if (!state.likesQueryMeta) state.likesQueryMeta = {};
+            state.likesQueryMeta.Likes = {
+              ...(state.likesQueryMeta.Likes || {}),
+              opName: 'likesQuery',
+              queryId: qid,
+              base: 'https://api.x.com/graphql',
+              isXweb: true,
+              ts: Date.now(),
+            };
+            const prev = state.likesGqlCache;
+            const next = {
+              opName: 'likesQuery',
+              queryId: qid,
+              base: 'https://api.x.com/graphql',
+              isXweb: true,
+              features: (prev && prev.features) || '',
+              fieldToggles: (prev && prev.fieldToggles) || '',
+              sampleVars: (prev && prev.sampleVars) || null,
+              ts: Date.now(),
+            };
+            state.likesGqlCache = next;
+            saveLikesGqlCache(next);
+          }
+        }
+        if (mediaChanged) saveMediaGqlCache(state.mediaQueryMeta);
+      } catch (_) {}
+      return discovered;
+    })().finally(() => {
+      xwebBundleScanInFlight = null;
+    });
+
+    return xwebBundleScanInFlight;
   }
 
   function readInitialFeatureSwitchBool(flagName) {
@@ -23736,13 +24456,28 @@
             expectedAccountUid: myUid,
           });
         }
-      } else if (userRec.userId) {
-        // Fallback to Classic same-origin endpoint if xweb queryId rotated
-        r = await xApi(buildProbeUrl(resolveMediaQueryId(false), false), {
-          contentType: 'application/json',
-          timeoutMs: 4000,
-          expectedAccountUid: myUid,
-        });
+      } else {
+        // Attempt x-web script bundle self-healing before falling back to Classic endpoint
+        const healed = await scanXWebScriptsForQueryIds(
+          ['UserVideoTimeline', 'UserPhotoTimeline', 'UserLiveTimeline'],
+          true
+        );
+        const healedQid = (healed && healed[spec.opName]) || resolveMediaQueryId(true);
+        if (healedQid && healedQid !== firstQid) {
+          r = await xApi(buildProbeUrl(healedQid, true, extraProbePvVars), {
+            contentType: 'application/json',
+            timeoutMs: 4000,
+            expectedAccountUid: myUid,
+          });
+        }
+        if (!r.ok && (r.status === 404 || r.status === 400) && userRec.userId) {
+          // Fallback to Classic same-origin endpoint if xweb queryId still fails
+          r = await xApi(buildProbeUrl(resolveMediaQueryId(false), false), {
+            contentType: 'application/json',
+            timeoutMs: 4000,
+            expectedAccountUid: myUid,
+          });
+        }
       }
     }
     if (r.status === 429) {
@@ -24598,6 +25333,9 @@
     const slot = inactiveSlot.cloneNode(true);
     slot._xenhOwn = true;
     slot.removeAttribute('id');
+    slot.removeAttribute('aria-controls');
+    slot.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+    slot.querySelectorAll('[aria-controls]').forEach((el) => el.removeAttribute('aria-controls'));
     slot.removeAttribute('data-xenh-media-orig');
     slot.setAttribute('data-xenh-media-tab', kind);
     slot.setAttribute('data-xenh-media-handle', handle);
@@ -24658,6 +25396,8 @@
           }
           if (activeTpl.indicatorTemplate) {
             const clonedBar = activeTpl.indicatorTemplate.cloneNode(true);
+            clonedBar.removeAttribute('id');
+            clonedBar.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
             if (indicator && indicator.parentElement) {
               indicator.parentElement.replaceChild(clonedBar, indicator);
             } else if (container) {
@@ -25007,7 +25747,27 @@
     }
 
     const found = findProfileTablistAndMediaSlot(primary, route.handle);
-    if (!found) return;
+    if (!found) {
+      const staleTabs = primary.querySelectorAll('[data-xenh-media-tab]');
+      if (staleTabs.length > 0) {
+        let removedAny = false;
+        staleTabs.forEach((el) => {
+          if (el.getAttribute('data-xenh-media-handle') !== route.handle) {
+            const tl = el.closest('[role="tablist"]');
+            el.remove();
+            removedAny = true;
+            if (tl && tl.dataset) {
+              delete tl.dataset.xenhMediaSig;
+              delete tl.dataset.xenhMediaFastSig;
+            }
+          }
+        });
+        if (removedAny && !document.querySelector('[data-xenh-media-tab]')) {
+          profileMediaTabsMayExist = false;
+        }
+      }
+      return;
+    }
     const { tablist, origMediaLink, origMediaSlot } = found;
 
     // If React reused the same tablist across profile navigations, clear stale handle's injected tabs immediately
@@ -25077,7 +25837,6 @@
       labels.photos,
       labels.live,
       theme.mode,
-      theme.accent,
       readQuickNativeActiveTabSig(tablist),
     ].join('|');
     if (
@@ -25110,7 +25869,6 @@
       labels.photos,
       labels.live,
       theme.mode,
-      theme.accent,
       templateSig,
     ].join('|');
 
@@ -25217,7 +25975,7 @@
   const PROFILE_LIKES_HISTORY_URL = '/i/history/likes';
   const PROFILE_LIKES_QUERY_PARAM = 'xenh_tab';
   const PROFILE_LIKES_QUERY_VALUE = 'likes';
-  const DEFAULT_XWEB_LIKES_GQL_ID = '7sult8ldoqmg6jZxIyoJLA';
+  const DEFAULT_XWEB_LIKES_GQL_ID = 'hN8LUg1j3KJbbt5PcDk73A';
   const DEFAULT_LIKES_GQL_IDS = Object.freeze({
     Likes: 'ZjyvI1V9gajq5eclHCObzA',
     likesQuery: DEFAULT_XWEB_LIKES_GQL_ID,
@@ -25235,6 +25993,7 @@
   const NATIVE_VOLUME_KEY_XWEB = 'x-video:volume';
   const videoVolumeSync = {
     installed: false,
+    controller: null,
     volume: null, // null until resolved from X storage or live native player
     pendingNativePush: false, // true after user adjusted volume in inline Likes
     lastSource: '', // 'native' | 'likes' | 'storage'
@@ -25595,9 +26354,22 @@
     return false;
   }
 
+  function uninstallVideoVolumeSync() {
+    if (!videoVolumeSync.installed) return;
+    try {
+      if (videoVolumeSync.controller) videoVolumeSync.controller.abort();
+    } catch (_) {}
+    videoVolumeSync.controller = null;
+    videoVolumeSync.installed = false;
+  }
+
   function ensureVideoVolumeSyncInstalled() {
     if (videoVolumeSync.installed) return;
     videoVolumeSync.installed = true;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    videoVolumeSync.controller = ctrl;
+    const captureOpts = ctrl ? { capture: true, signal: ctrl.signal } : true;
+    const bubbleOpts = ctrl ? { signal: ctrl.signal } : false;
 
     const initial = readNativeStoredVideoVolume();
     if (initial !== null && videoVolumeSync.volume === null) {
@@ -25649,15 +26421,19 @@
       }
     };
 
-    document.addEventListener('pointerdown', (e) => markNativeInteraction(e.target, false), true);
+    document.addEventListener(
+      'pointerdown',
+      (e) => markNativeInteraction(e.target, false),
+      captureOpts
+    );
     document.addEventListener(
       'pointermove',
       (e) => {
         if (e.buttons > 0) markNativeInteraction(e.target, true);
       },
-      true
+      captureOpts
     );
-    document.addEventListener('input', (e) => markNativeInteraction(e.target, false), true);
+    document.addEventListener('input', (e) => markNativeInteraction(e.target, false), captureOpts);
     document.addEventListener(
       'keydown',
       (e) => {
@@ -25672,7 +26448,7 @@
           markNativeInteraction(e.target, false);
         }
       },
-      true
+      captureOpts
     );
 
     const onNativeVideoReady = (e) => {
@@ -25689,8 +26465,8 @@
         videoVolumeSync.nativeSyncedVersion.set(video, videoVolumeSync.likesVersion);
       }
     };
-    document.addEventListener('loadedmetadata', onNativeVideoReady, true);
-    document.addEventListener('play', onNativeVideoReady, true);
+    document.addEventListener('loadedmetadata', onNativeVideoReady, captureOpts);
+    document.addEventListener('play', onNativeVideoReady, captureOpts);
 
     document.addEventListener(
       'volumechange',
@@ -25822,49 +26598,57 @@
         writeNativeStoredVideoVolume(elVol, { fromNative: true });
         syncAllInlineLikesVideos(elVol, null);
       },
-      true
+      captureOpts
     );
 
     // Cross-tab sync: unconditionally listen to localStorage 'storage' events for X's volume keys
-    window.addEventListener('storage', (e) => {
-      if (!e || (e.key !== NATIVE_VOLUME_KEY_LEGACY && e.key !== NATIVE_VOLUME_KEY_XWEB)) return;
-      const nextVol = parseStoredVideoVolume(e.newValue);
-      if (nextVol === null) return;
-      if (videoVolumeSync.volume !== null && videoVolumesEqual(videoVolumeSync.volume, nextVol)) {
-        return;
-      }
-      if (nextVol > MIN_AUDIBLE_VOLUME) {
-        videoVolumeSync.lastNonZeroVolume = nextVol;
-        if (!videoVolumeSync.userExplicitMute && videoVolumeSync.sessionMuted) {
-          videoVolumeSync.sessionMuted = false;
-          syncAllInlineLikesMuteState(false);
+    window.addEventListener(
+      'storage',
+      (e) => {
+        if (!e || (e.key !== NATIVE_VOLUME_KEY_LEGACY && e.key !== NATIVE_VOLUME_KEY_XWEB)) return;
+        const nextVol = parseStoredVideoVolume(e.newValue);
+        if (nextVol === null) return;
+        if (videoVolumeSync.volume !== null && videoVolumesEqual(videoVolumeSync.volume, nextVol)) {
+          return;
         }
-      } else if (isZeroVideoVolume(nextVol)) {
-        videoVolumeSync.sessionMuted = true;
-        syncAllInlineLikesMuteState(true);
-      }
-      videoVolumeSync.volume = nextVol;
-      videoVolumeSync.likesVersion++;
-      videoVolumeSync.pendingNativePush = false;
-      videoVolumeSync.lastSource = 'storage';
-      const xwStore = findXWebVolumeStore();
-      if (xwStore) {
-        try {
-          xwStore.setVolume(nextVol);
-        } catch (_) {}
-      }
-      syncAllInlineLikesVideos(nextVol, null);
-      syncMountedNativeVideos(nextVol);
-    });
+        if (nextVol > MIN_AUDIBLE_VOLUME) {
+          videoVolumeSync.lastNonZeroVolume = nextVol;
+          if (!videoVolumeSync.userExplicitMute && videoVolumeSync.sessionMuted) {
+            videoVolumeSync.sessionMuted = false;
+            syncAllInlineLikesMuteState(false);
+          }
+        } else if (isZeroVideoVolume(nextVol)) {
+          videoVolumeSync.sessionMuted = true;
+          syncAllInlineLikesMuteState(true);
+        }
+        videoVolumeSync.volume = nextVol;
+        videoVolumeSync.likesVersion++;
+        videoVolumeSync.pendingNativePush = false;
+        videoVolumeSync.lastSource = 'storage';
+        const xwStore = findXWebVolumeStore();
+        if (xwStore) {
+          try {
+            xwStore.setVolume(nextVol);
+          } catch (_) {}
+        }
+        syncAllInlineLikesVideos(nextVol, null);
+        syncMountedNativeVideos(nextVol);
+      },
+      bubbleOpts
+    );
 
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        refreshVideoVolumeFromNativeStorage();
-        scheduleInlineLikesPlaybackUpdate({ immediate: true });
-      } else {
-        pauseAllInlineLikesVideos({ keepManual: true, preserveUserPaused: true });
-      }
-    });
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.visibilityState === 'visible') {
+          refreshVideoVolumeFromNativeStorage();
+          scheduleInlineLikesPlaybackUpdate({ immediate: true });
+        } else {
+          pauseAllInlineLikesVideos({ keepManual: true, preserveUserPaused: true });
+        }
+      },
+      bubbleOpts
+    );
   }
 
   const INLINE_LIKES_MAX_ATTACHED_VIDEOS = 3;
@@ -27366,17 +28150,29 @@
       let r = preferXweb ? await requestXwebLikes() : await requestClassicLikes(false);
       if (gen !== il.generation) return;
 
-      // On stale queryId (404/400/422), try fallback frontend endpoint or rescan webpack chunks
+      // On stale queryId (404/400/422), try x-web script bundle self-healing, then fallback frontend endpoint or rescan webpack chunks
       if (!r.ok && (r.status === 404 || r.status === 400 || r.status === 422)) {
         if (preferXweb) {
-          r = await requestClassicLikes(false);
+          const prevXwebQid =
+            (state.likesQueryMeta?.Likes?.isXweb && state.likesQueryMeta.Likes.queryId) ||
+            (state.likesGqlCache?.isXweb && state.likesGqlCache.queryId) ||
+            DEFAULT_XWEB_LIKES_GQL_ID;
+          const healed = await scanXWebScriptsForQueryIds(['likesQuery'], true);
           if (gen !== il.generation) return;
-          if (
-            !r.ok &&
-            (r.status === 404 || r.status === 400) &&
-            Boolean(rawWin && rawWin.webpackChunk_twitter_responsive_web)
-          ) {
-            r = await requestClassicLikes(true);
+          if (healed && healed.likesQuery && healed.likesQuery !== prevXwebQid) {
+            r = await requestXwebLikes();
+            if (gen !== il.generation) return;
+          }
+          if (!r.ok && (r.status === 404 || r.status === 400 || r.status === 422)) {
+            r = await requestClassicLikes(false);
+            if (gen !== il.generation) return;
+            if (
+              !r.ok &&
+              (r.status === 404 || r.status === 400) &&
+              Boolean(rawWin && rawWin.webpackChunk_twitter_responsive_web)
+            ) {
+              r = await requestClassicLikes(true);
+            }
           }
         } else {
           state.likesActionQueryIds.Likes = '';
@@ -27488,7 +28284,7 @@
           }),
           expectedAccountUid: myUid,
         });
-        ok = Boolean(res.ok);
+        ok = Boolean(res.ok && !hasGraphqlErrors(res.data));
       }
 
       if (!ok) {
@@ -27552,7 +28348,7 @@
           }),
           expectedAccountUid: myUid,
         });
-        ok = Boolean(res.ok);
+        ok = Boolean(res.ok && !hasGraphqlErrors(res.data));
       }
       if (!ok) {
         applyVisual(prevBm);
@@ -30253,8 +31049,11 @@
 
   function restoreAllProfileLikesTab() {
     deactivateInlineLikesView(null);
-    if (isInlineLikesViewRequested() && !state.config.restoreProfileLikesTab) {
-      setQuietHistoryUrl(buildUrlWithInlineLikes(false), 'replace');
+    if (!state.config.restoreProfileLikesTab) {
+      uninstallVideoVolumeSync();
+      if (isInlineLikesViewRequested()) {
+        setQuietHistoryUrl(buildUrlWithInlineLikes(false), 'replace');
+      }
     }
     if (!profileLikesTabMayExist) return;
     profileLikesTabMayExist = false;
@@ -30287,6 +31086,9 @@
     const slot = inactiveSlot.cloneNode(true);
     slot._xenhOwn = true;
     slot.removeAttribute('id');
+    slot.removeAttribute('aria-controls');
+    slot.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+    slot.querySelectorAll('[aria-controls]').forEach((el) => el.removeAttribute('aria-controls'));
     slot.removeAttribute('data-xenh-media-orig');
     slot.removeAttribute('data-xenh-likes-orig');
     slot.removeAttribute('data-xenh-media-tab');
@@ -30350,6 +31152,8 @@
           }
           if (activeTpl.indicatorTemplate) {
             const clonedBar = activeTpl.indicatorTemplate.cloneNode(true);
+            clonedBar.removeAttribute('id');
+            clonedBar.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
             if (indicator && indicator.parentElement) {
               indicator.parentElement.replaceChild(clonedBar, indicator);
             } else if (container) {
@@ -31217,7 +32021,7 @@
     retryAllBtn.textContent = state.rateLimitDraining ? t('rl_retrying') : t('rl_retry_all');
     retryAllBtn.disabled = !myUid || queue.length === 0 || state.rateLimitDraining;
     retryAllBtn.addEventListener('click', () => {
-      drainRateLimitQueueForCurrentAccount({ forceAll: true });
+      drainRateLimitQueueForCurrentAccount({ forceAll: true }).catch(() => {});
     });
 
     const clearBtn = document.createElement('button');
@@ -31314,7 +32118,7 @@
         retryBtn.textContent = t('retry_btn');
         retryBtn.disabled = state.rateLimitDraining;
         retryBtn.addEventListener('click', () => {
-          drainRateLimitQueueForCurrentAccount({ forceItemId: item.id });
+          drainRateLimitQueueForCurrentAccount({ forceItemId: item.id }).catch(() => {});
         });
 
         const delBtn = document.createElement('button');
@@ -31479,7 +32283,7 @@
         stats.pending.length > 0 ? t('sync_now_n', { n: stats.pending.length }) : t('sync_check_btn');
       syncBtn.disabled = !myUid || stats.total === 0;
       syncBtn.addEventListener('click', () => {
-        syncSharedAdBlocksToCurrentAccount({ manual: true });
+        syncSharedAdBlocksToCurrentAccount({ manual: true }).catch(() => {});
       });
       actions.appendChild(syncBtn);
     }
@@ -32373,6 +33177,8 @@
     else if (
       hrefPath === '/i/connect_people' ||
       hrefPath.startsWith('/i/connect_people/') ||
+      hrefPath === '/i/collections/follow' ||
+      hrefPath.startsWith('/i/collections/follow/') ||
       /^(关注|跟隨|connect)$/i.test(label)
     )
       key = 'connect_follow';
@@ -32869,19 +33675,24 @@
   function classifyRightSidebarSlotCached(slot, footerNav) {
     if (!slot) return null;
     const childCount = slot.childElementCount;
-    const textLen = (slot.textContent || '').length;
+    const rawTxt = slot.textContent || '';
+    const textLen = rawTxt.length;
+    const textHead = rawTxt.slice(0, 32);
+    const linkCount = slot.querySelectorAll('a[href]').length;
     const path = location.pathname;
     const cached = rightSidebarSlotCache.get(slot);
     if (
       cached &&
       cached.childCount === childCount &&
       cached.textLen === textLen &&
+      cached.textHead === textHead &&
+      cached.linkCount === linkCount &&
       cached.path === path
     ) {
       return cached.desc;
     }
     const desc = classifyRightSidebarSlot(slot, footerNav);
-    rightSidebarSlotCache.set(slot, { childCount, textLen, path, desc });
+    rightSidebarSlotCache.set(slot, { childCount, textLen, textHead, linkCount, path, desc });
     return desc;
   }
 
@@ -32999,15 +33810,18 @@
     rightSidebarHadHidden = anyHidden;
   }
 
-  const promotedTrendCache = new WeakMap(); // node -> { textLen, promoted }
+  const promotedTrendCache = new WeakMap(); // node -> { sig, promoted }
 
   function isPromotedTrendNode(node) {
     if (!isElementNode(node)) return false;
-    const textLen = (node.textContent || '').length;
+    const rawTxt = node.textContent || '';
+    const svgCount = node.querySelectorAll('svg').length;
+    const hasMarker = node.querySelector('svg[data-icon*="promoted" i], a[id$="-promoted"]') ? 1 : 0;
+    const sig = `${rawTxt.length}|${svgCount}|${hasMarker}|${rawTxt.slice(0, 20)}|${rawTxt.slice(-20)}`;
     const cached = promotedTrendCache.get(node);
-    if (cached && cached.textLen === textLen) return cached.promoted;
+    if (cached && cached.sig === sig) return cached.promoted;
     const promoted = computeIsPromotedTrendNode(node);
-    promotedTrendCache.set(node, { textLen, promoted });
+    promotedTrendCache.set(node, { sig, promoted });
     return promoted;
   }
 
@@ -33091,7 +33905,8 @@
 
     const sections = sidebar.querySelectorAll('section');
     for (const section of sections) {
-      const secSig = `${section.childElementCount}|${(section.textContent || '').length}`;
+      const secTxt = section.textContent || '';
+      const secSig = `${section.childElementCount}|${secTxt.length}|${section.querySelectorAll('svg').length}|${secTxt.slice(-40)}`;
       if (trendSectionScanCache.get(section) === secSig) continue;
 
       // Skip Who-to-follow / Relevant-people sections so legitimate user rows are never false-positived
@@ -33156,6 +33971,7 @@
     /(?:获得认证|取得認證|Get verified|Subscribe to Premium|订阅\s*Premium|訂閱\s*Premium|認証を受ける|인증 받기)/i;
 
   let profileUpsellWasMarked = false;
+  const profileUpsellScanCache = new WeakMap(); // primary -> sig
 
   function applyProfileVerifyUpsellHiding() {
     if (!state.config.hideProfileVerifyUpsell || !parseProfileRoute()) {
@@ -33174,6 +33990,9 @@
     const ctas = primary.querySelectorAll(
       'a[href^="/i/premium_sign_up"], a[href^="/i/verified-choose"], a[href^="/i/premium"], [data-slot="xds-callout"]'
     );
+    const firstHref = ctas.length > 0 ? ctas[0].getAttribute('href') || ctas[0].getAttribute('data-slot') || '' : '';
+    const scanSig = `${location.pathname}|${ctas.length}|${firstHref}|${primary.querySelectorAll('[data-xenh-profile-upsell="1"]').length}`;
+    if (profileUpsellScanCache.get(primary) === scanSig) return;
     const matched = new Set();
 
     for (const cta of ctas) {
@@ -33217,6 +34036,8 @@
         }
       }
     }
+    const postSig = `${location.pathname}|${ctas.length}|${firstHref}|${primary.querySelectorAll('[data-xenh-profile-upsell="1"]').length}`;
+    profileUpsellScanCache.set(primary, postSig);
   }
 
   function collectRightSidebarManageItems() {
@@ -33429,7 +34250,12 @@
     impBtn.addEventListener('click', () => {
       try {
         const parsed = JSON.parse(textarea.value.trim());
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        if (
+          !parsed ||
+          typeof parsed !== 'object' ||
+          Array.isArray(parsed) ||
+          !Object.keys(parsed).some((k) => k in DEFAULT_CONFIG)
+        ) {
           throw new Error('invalid');
         }
         mergeConfigInto(state.config, parsed);
@@ -34373,6 +35199,10 @@
       renderPanelContent();
       return;
     }
+    // Remove any still-fading closing panel immediately so rapid reopen never collides with old nodes
+    document.querySelectorAll('.xenh-backdrop-panel[data-xenh-closing="1"]').forEach((oldEl) => {
+      if (oldEl.parentNode) oldEl.parentNode.removeChild(oldEl);
+    });
 
     state.panelOpen = true;
     const theme = getThemePalette();
@@ -35620,6 +36450,7 @@
   }
 
   let navEntryRefineRaf = 0;
+  let navMutateSyncRaf = 0;
 
   // Zero-flash synchronous pre-paint UI cleanup executed inside MutationObserver microtasks
   // (before browser Layout/Paint), eliminating the 250ms–2000ms flash window on page load & SPA swaps.
@@ -35846,11 +36677,16 @@
       }
     }
 
-    if (navMutated && navEntryObservedTarget && navEntryObservedTarget.isConnected) {
-      syncNavEntryExpandedFast(
-        document.getElementById('xenh-nav-entry'),
-        navEntryObservedTarget
-      );
+    if (navMutated && navEntryObservedTarget && navEntryObservedTarget.isConnected && !navMutateSyncRaf) {
+      navMutateSyncRaf = requestAnimationFrame(() => {
+        navMutateSyncRaf = 0;
+        if (navEntryObservedTarget && navEntryObservedTarget.isConnected) {
+          syncNavEntryExpandedFast(
+            document.getElementById('xenh-nav-entry'),
+            navEntryObservedTarget
+          );
+        }
+      });
     }
 
     if (!any) {
@@ -35891,6 +36727,8 @@
     cachedSidebarColumn = null;
     cachedLayersRoot = null;
     cachedSidebarContents = null;
+    if (typeof resetSensitiveContentCaches === 'function') resetSensitiveContentCaches();
+    ensureMainObserverAttached();
     if (!isInlineLikesViewRequested()) {
       deactivateInlineLikesView(null, { keepSectionHidden: false });
     }
@@ -36017,6 +36855,24 @@
   let singletonAborted = false;
   let domFeaturesInitialized = false;
   let earlyBootObserver = null;
+  let mainMutationObserver = null;
+  let observedBodyNode = null;
+
+  function ensureMainObserverAttached() {
+    if (singletonAborted || !document.body) return false;
+    if (mainMutationObserver && observedBodyNode === document.body && document.body.isConnected) {
+      return true;
+    }
+    try {
+      if (mainMutationObserver) mainMutationObserver.disconnect();
+      mainMutationObserver = new MutationObserver(handleMutations);
+      mainMutationObserver.observe(document.body, { childList: true, subtree: true });
+      observedBodyNode = document.body;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   function claimOrVerifyDomSingleton() {
     if (singletonAborted) return false;
@@ -36050,27 +36906,38 @@
       setTimeout(initDomFeatures, 50);
       return;
     }
-    domFeaturesInitialized = true;
+    const safeInitStep = (fn) => {
+      try {
+        fn();
+      } catch (err) {
+        try {
+          console.warn('[X-Enhancer] init step failed:', err);
+        } catch (_) {}
+      }
+    };
     if (earlyBootObserver) {
       try {
         earlyBootObserver.disconnect();
       } catch (_) {}
       earlyBootObserver = null;
     }
-    injectStylesOnce();
-    syncRootConfigClasses();
-    installTooltipDelegation();
-    installFollowClickTracker();
+    safeInitStep(injectStylesOnce);
+    safeInitStep(syncRootConfigClasses);
+    safeInitStep(installTooltipDelegation);
+    safeInitStep(installFollowClickTracker);
     // Lazy-mount volume sync listeners only when the inline Likes feature is enabled
     if (state.config.restoreProfileLikesTab) {
-      ensureVideoVolumeSyncInstalled();
+      safeInitStep(ensureVideoVolumeSyncInstalled);
     }
 
-    const observer = new MutationObserver(handleMutations);
-    observer.observe(document.body, { childList: true, subtree: true });
+    if (!ensureMainObserverAttached()) {
+      setTimeout(initDomFeatures, 100);
+      return;
+    }
+    domFeaturesInitialized = true;
 
     // Apply immediate pre-paint UI cleanup on any already-parsed DOM before first scheduled pass
-    runImmediateUiCleanup({ chrome: true, main: true, sidebar: true });
+    safeInitStep(() => runImmediateUiCleanup({ chrome: true, main: true, sidebar: true }));
 
     // Only close modal on Escape while it is open (capture + stopImmediatePropagation so nested overlays & native X modals stay intact)
     window.addEventListener(
@@ -36269,11 +37136,14 @@
       });
     }
 
-    // Periodically check for SPA account switch (paused in hidden background tabs)
+    // Periodically check for SPA account switch & body replacement (paused in hidden background tabs)
     checkActiveAccountChanged();
     scheduleRateLimitTick();
     setInterval(() => {
-      if (document.visibilityState === 'visible') checkActiveAccountChanged();
+      if (document.visibilityState === 'visible') {
+        ensureMainObserverAttached();
+        checkActiveAccountChanged();
+      }
     }, 3500);
 
     // Sync sidebar expanded/compact state on initial mount

@@ -23879,7 +23879,7 @@
   // 6.5. Profile Media Tabs Flattening (Videos / Photos / Live, Hide Empty)
   // =========================================================================
   const PROFILE_ROUTE_RE =
-    /^\/([a-zA-Z0-9_]{1,20})(?:\/(all|with_replies|reposts|media|highlights|articles|subs|superfollows|likes|affiliates))?\/?$/i;
+    /^\/([a-zA-Z0-9_]{1,20})(?:\/(all|with_replies|reposts|retweets|media|highlights|articles|subs|superfollows|likes|affiliates))?\/?$/i;
 
   const PROFILE_MEDIA_KINDS = ['videos', 'photos', 'live'];
 
@@ -23887,19 +23887,19 @@
     videos: {
       opName: 'UserVideoTimeline',
       defaultQueryId: 'd62cEnrsDhZnEpr3bBApqg',
-      xwebQueryId: 'nBhmuj9aWeJpTDdP8WE68Q',
+      xwebQueryId: 'lY-ZPVeACOA3-6jxhfq17w',
       filterParam: 'video',
     },
     photos: {
       opName: 'UserPhotoTimeline',
       defaultQueryId: 'fKwA8egO_qKRcbpdWx5ywA',
-      xwebQueryId: 'Xvd-ZRIZHnuUBJ_zo2pF8w',
+      xwebQueryId: '2pYYeC3MBq5qhG_Xl6PsZw',
       filterParam: 'photo',
     },
     live: {
       opName: 'UserLiveTimeline',
       defaultQueryId: 'HYiLvzCZDY3WoTNBFv5elA',
-      xwebQueryId: 'Dg1B6hNzhDUj6QKlpox1lQ',
+      xwebQueryId: 'lBO5sQnAzu3nssQMRlqCMw',
       filterParam: 'live',
     },
   });
@@ -24482,9 +24482,14 @@
         tablist.querySelectorAll('[role="tab"]:not(.xenh-media-tab-link):not(.xenh-likes-tab-link)')
       );
       const hasRepostsTab = nativeTabs.some((t) => {
-        const a = t.tagName === 'A' ? t : t.querySelector('a[href]');
-        const href = ((a && a.getAttribute('href')) || '').split('?')[0].toLowerCase();
-        return href === `/${handle}/reposts` || href === `/${handle}/reposts/`;
+        const a =
+          t.tagName === 'A'
+            ? t
+            : t.querySelector('a[href]') || (t.closest && t.closest('a[href]'));
+        let href = ((a && a.getAttribute('href')) || '').split('?')[0].split('#')[0].toLowerCase();
+        href = href.replace(/^https?:\/\/[^/]+/i, '');
+        if (href.length > 1) href = href.replace(/\/+$/, '');
+        return href === `/${handle}/reposts` || href === `/${handle}/retweets`;
       });
       const hasMenuTab = nativeTabs.some((t) => t.getAttribute('aria-haspopup') === 'menu');
       const hasMediaDropdownSignal =
@@ -25807,18 +25812,19 @@
             : t.querySelector('a[href]') || (t.closest && t.closest('a[href]'));
         let hrefPath = ((a && a.getAttribute('href')) || '').split('?')[0].split('#')[0].toLowerCase();
         hrefPath = hrefPath.replace(/^https?:\/\/[^/]+/i, '');
+        if (hrefPath.length > 1) hrefPath = hrefPath.replace(/\/+$/, '');
         if (
           hrefPath === `/${handle}` ||
-          hrefPath === `/${handle}/` ||
           hrefPath === `/${handle}/all` ||
           hrefPath === `/${handle}/with_replies` ||
           hrefPath === `/${handle}/reposts` ||
+          hrefPath === `/${handle}/retweets` ||
           hrefPath === `/${handle}/highlights` ||
           hrefPath === `/${handle}/articles`
         ) {
           belongsToProfile = true;
         }
-        if (hrefPath === `/${handle}/media` || hrefPath === `/${handle}/media/`) {
+        if (hrefPath === `/${handle}/media`) {
           origMediaLink = t;
           belongsToProfile = true;
         }
@@ -26122,7 +26128,7 @@
   const PROFILE_LIKES_HISTORY_URL = '/i/history/likes';
   const PROFILE_LIKES_QUERY_PARAM = 'xenh_tab';
   const PROFILE_LIKES_QUERY_VALUE = 'likes';
-  const DEFAULT_XWEB_LIKES_GQL_ID = 'hN8LUg1j3KJbbt5PcDk73A';
+  const DEFAULT_XWEB_LIKES_GQL_ID = 'zlvSW7pprB4SChkzna6-qA';
   const DEFAULT_LIKES_GQL_IDS = Object.freeze({
     Likes: 'ZjyvI1V9gajq5eclHCObzA',
     likesQuery: DEFAULT_XWEB_LIKES_GQL_ID,
@@ -31057,7 +31063,7 @@
 
   function findProfileTablistForLikes(primary, handle) {
     const tablists = primary.querySelectorAll('nav [role="tablist"], [role="tablist"]');
-    const repostLabelRe = /^(转帖|轉發|轉貼|转推|轉推|リポスト|재게시|reposts?)$/i;
+    const repostLabelRe = /^(转帖|轉發|轉貼|转推|轉推|リポスト|リツイート|재게시|reposts?|retweets?)$/i;
     const postsLabelRe = /^(帖子|貼文|全部|推文|ポスト|게시물|posts?|tweets?|all)$/i;
     const repliesLabelRe = /^(回复|回覆|返信|답글|replies)$/i;
     const mediaLabelRe = /^(媒体|媒體|视频|影片|照片|相片|メディア|미디어|media|videos?|photos?)$/i;
@@ -31078,12 +31084,13 @@
             : t.querySelector('a[href]') || (t.closest && t.closest('a[href]'));
         let hrefPath = ((a && a.getAttribute('href')) || '').split('?')[0].split('#')[0].toLowerCase();
         hrefPath = hrefPath.replace(/^https?:\/\/[^/]+/i, '');
+        if (hrefPath.length > 1) hrefPath = hrefPath.replace(/\/+$/, '');
         if (
           hrefPath === `/${handle}` ||
-          hrefPath === `/${handle}/` ||
           hrefPath === `/${handle}/all` ||
           hrefPath === `/${handle}/with_replies` ||
           hrefPath === `/${handle}/reposts` ||
+          hrefPath === `/${handle}/retweets` ||
           hrefPath === `/${handle}/media` ||
           hrefPath === `/${handle}/highlights` ||
           hrefPath === `/${handle}/articles` ||
@@ -31091,13 +31098,13 @@
         ) {
           belongsToProfile = true;
         }
-        if (hrefPath === `/${handle}/reposts` || hrefPath === `/${handle}/reposts/`) {
+        if (hrefPath === `/${handle}/reposts` || hrefPath === `/${handle}/retweets`) {
           repostsLink = t;
-        } else if (hrefPath === `/${handle}/with_replies` || hrefPath === `/${handle}/with_replies/`) {
+        } else if (hrefPath === `/${handle}/with_replies`) {
           repliesLink = t;
-        } else if (hrefPath === `/${handle}/media` || hrefPath === `/${handle}/media/`) {
+        } else if (hrefPath === `/${handle}/media`) {
           mediaLink = t;
-        } else if (hrefPath === `/${handle}/likes` || hrefPath === `/${handle}/likes/`) {
+        } else if (hrefPath === `/${handle}/likes`) {
           origLikesLink = t;
         }
       }

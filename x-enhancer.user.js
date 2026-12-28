@@ -6317,6 +6317,14 @@
     requestPanelRender();
   }
 
+  function getCurrentLeaseOrigin() {
+    try {
+      return typeof location !== 'undefined' && location.origin ? String(location.origin) : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   function readAccountLeaseMap() {
     const raw = storageGetRaw(RATE_LIMIT_LOCK_KEY);
     const out = {};
@@ -6328,23 +6336,28 @@
       if (parsed.byKey && typeof parsed.byKey === 'object') {
         for (const [k, v] of Object.entries(parsed.byKey)) {
           if (v && typeof v === 'object' && v.owner && Number(v.expiresAt) > now) {
-            out[k] = { owner: String(v.owner), expiresAt: Number(v.expiresAt) };
+            out[k] = {
+              owner: String(v.owner),
+              expiresAt: Number(v.expiresAt),
+              origin: v.origin ? String(v.origin) : '',
+            };
           }
         }
       } else if (parsed.accountUid && parsed.owner && Number(parsed.expiresAt) > now) {
         out[`retry:${parsed.accountUid}`] = {
           owner: String(parsed.owner),
           expiresAt: Number(parsed.expiresAt),
+          origin: parsed.origin ? String(parsed.origin) : '',
         };
       }
     } catch (_) {}
     return out;
   }
 
-  function writeAccountLeaseEntry(lockKey, owner, expiresAt) {
+  function writeAccountLeaseEntry(lockKey, owner, expiresAt, origin = '') {
     const byKey = readAccountLeaseMap();
     if (owner && expiresAt > Date.now()) {
-      byKey[lockKey] = { owner, expiresAt };
+      byKey[lockKey] = { owner, expiresAt, origin: origin || '' };
     } else {
       delete byKey[lockKey];
     }
@@ -6441,26 +6454,44 @@
 
     try {
       const webLock = await tryAcquireWebLock(lockKey);
-      if (!webLock.acquired) {
+      if (!webLock.acquired || heldLocalLeases.get(lockKey) !== token) {
+        if (webLock.acquired) releaseWebLock(lockKey);
         if (heldLocalLeases.get(lockKey) === token) heldLocalLeases.delete(lockKey);
         return false;
       }
 
       const now = Date.now();
+      const currentOrigin = getCurrentLeaseOrigin();
       const cur = readAccountLeaseMap()[lockKey];
       if (cur && cur.owner && cur.owner !== TAB_INSTANCE_ID && cur.expiresAt > now) {
-        if (!webLock.supported) {
+        // Web Locks are strictly per-origin, while GM storage is shared across x.com / twitter.com / mobile.*.
+        // Only treat an unexpired lease from the SAME origin as a crashed/closed previous tab.
+        const isSameOriginCrash = Boolean(
+          webLock.supported && currentOrigin && cur.origin && cur.origin === currentOrigin
+        );
+        if (!isSameOriginCrash) {
+          releaseWebLock(lockKey);
           if (heldLocalLeases.get(lockKey) === token) heldLocalLeases.delete(lockKey);
           return false;
         }
-        // Web Lock is authoritative within this origin (previous owner crashed/closed without cleanup)
       }
-      writeAccountLeaseEntry(lockKey, TAB_INSTANCE_ID, now + ttlMs);
-      if (!webLock.supported) {
-        // Short jittered read-back verification fallback when Web Locks API is unavailable
+      writeAccountLeaseEntry(lockKey, TAB_INSTANCE_ID, now + ttlMs, currentOrigin);
+      // Read-back verification whenever Web Locks cannot cover all contenders:
+      // either Web Locks API is unavailable, or GM storage is shared across multiple matched origins.
+      const needsReadBackVerify = !webLock.supported || typeof GM_setValue === 'function';
+      if (needsReadBackVerify) {
         await new Promise((r) => setTimeout(r, 60 + Math.floor(Math.random() * 110)));
+        if (heldLocalLeases.get(lockKey) !== token) {
+          releaseWebLock(lockKey);
+          const after = readAccountLeaseMap()[lockKey];
+          if (after && after.owner === TAB_INSTANCE_ID) {
+            writeAccountLeaseEntry(lockKey, '', 0);
+          }
+          return false;
+        }
         const verify = readAccountLeaseMap()[lockKey];
         if (!(verify && verify.owner === TAB_INSTANCE_ID)) {
+          releaseWebLock(lockKey);
           if (heldLocalLeases.get(lockKey) === token) heldLocalLeases.delete(lockKey);
           return false;
         }
@@ -6487,17 +6518,10 @@
       }
     }
     const cur = readAccountLeaseMap()[lockKey];
-    if (holdsWebLock) {
-      if (cur && cur.owner && cur.owner !== TAB_INSTANCE_ID && cur.expiresAt > now) {
-        return false;
-      }
-    } else {
-      // Without an authoritative Web Lock, never revive an expired or stolen lease
-      if (!cur || cur.owner !== TAB_INSTANCE_ID || !(cur.expiresAt > now)) {
-        return false;
-      }
+    if (!cur || cur.owner !== TAB_INSTANCE_ID || !(cur.expiresAt > now)) {
+      return false;
     }
-    writeAccountLeaseEntry(lockKey, TAB_INSTANCE_ID, now + ttlMs);
+    writeAccountLeaseEntry(lockKey, TAB_INSTANCE_ID, now + ttlMs, getCurrentLeaseOrigin());
     ownedLeaseRenewAt.set(lockKey, now);
     return true;
   }
@@ -6562,6 +6586,18 @@
     if (typeof scheduleFilterBarUpdate === 'function') scheduleFilterBarUpdate();
   }
 
+  // Target-level in-flight coordinator for blocks/(create|destroy).json:
+  // key: `${ownerUid}:${targetUid}` -> { action: 'create'|'destroy', source: 'api'|'retry', promise: Promise<object> }
+  const inFlightBlockWrites = new Map();
+
+  function isQueuedRetryItemStillActive(accountUid, itemId, expectedAction) {
+    const latestStore = loadRateLimitStore();
+    const bucket = latestStore?.byAccount?.[accountUid];
+    if (!bucket || !Array.isArray(bucket.queue)) return false;
+    const live = bucket.queue.find((q) => q && q.id === itemId && q.accountUid === accountUid);
+    return Boolean(live && live.action === expectedAction);
+  }
+
   async function executeQueuedRetryItem(item, expectedAccountUid) {
     // Triple guard: item owner MUST equal both expectedAccountUid and current live cookie UID.
     const liveUid = getLoggedInUserId();
@@ -6604,47 +6640,144 @@
     }
 
     if (item.category === 'block') {
+      const normalizedAction = item.action === 'destroy' ? 'destroy' : 'create';
+      const targetUid = String(item.targetUserId);
+      const inFlightKey = `${expectedAccountUid}:${targetUid}`;
+
+      while (inFlightBlockWrites.has(inFlightKey)) {
+        const existing = inFlightBlockWrites.get(inFlightKey);
+        if (!existing) break;
+        if (existing.action === normalizedAction) {
+          const shared = await existing.promise;
+          if (shared.accountMismatch) return { outcome: 'aborted_account_mismatch' };
+          if (getLoggedInUserId() !== expectedAccountUid) {
+            return { outcome: 'aborted_account_mismatch' };
+          }
+          if (shared.ok) {
+            return { outcome: 'coalesced_ok' };
+          }
+          return {
+            outcome: 'error',
+            cls: shared.cls,
+            status: shared.status,
+            error: shared.error,
+            cooldownApplied: Boolean(shared.cooldownApplied),
+          };
+        }
+        // Opposite action is in flight (e.g. manual unblock while retry queued create): wait, then verify still needed
+        try {
+          await existing.promise;
+        } catch (_) {}
+        if (getLoggedInUserId() !== expectedAccountUid) {
+          return { outcome: 'aborted_account_mismatch' };
+        }
+        if (!isQueuedRetryItemStillActive(expectedAccountUid, item.id, normalizedAction)) {
+          return { outcome: 'superseded' };
+        }
+      }
+
       const endpoint =
-        item.action === 'destroy'
+        normalizedAction === 'destroy'
           ? `${location.origin}/i/api/1.1/blocks/destroy.json`
           : `${location.origin}/i/api/1.1/blocks/create.json`;
       const dispatchedAt = Date.now();
-      const r = await xApi(endpoint, {
-        method: 'POST',
-        contentType: 'application/x-www-form-urlencoded',
-        body: `user_id=${encodeURIComponent(item.targetUserId)}`,
-        parseJson: false,
-        expectedAccountUid,
+      let resolveShared;
+      const sharedPromise = new Promise((resolve) => {
+        resolveShared = resolve;
       });
-      if (r.accountMismatch) return { outcome: 'aborted_account_mismatch' };
-      if (r.ok) {
-        resetAccountCooldownStrikes(expectedAccountUid, 'block', { dispatchedAt });
-        state.followingCacheByUid.delete(expectedAccountUid);
-        const infoWithOwner = {
-          userId: item.targetUserId,
-          screenName: item.screenName,
-          name: item.name,
-          accountUid: expectedAccountUid,
-          accountHandle: item.accountHandle || '',
-        };
-        if (item.action === 'destroy') {
-          applyBlockDestroyedLocalState(infoWithOwner, {
-            silentToast: true,
-            removeFromPool: Boolean(item.removeFromPool),
-          });
-        } else {
-          applyBlockCreatedLocalState(infoWithOwner, item.reason || 'manual', { silentToast: true });
+      const inFlightEntry = { action: normalizedAction, source: 'retry', promise: sharedPromise };
+      inFlightBlockWrites.set(inFlightKey, inFlightEntry);
+
+      let sharedResult = { ok: false, status: 0, error: t('rl_retry_failed') };
+      try {
+        const r = await xApi(endpoint, {
+          method: 'POST',
+          contentType: 'application/x-www-form-urlencoded',
+          body: `user_id=${encodeURIComponent(targetUid)}`,
+          parseJson: false,
+          expectedAccountUid,
+        });
+        if (r.accountMismatch) {
+          sharedResult = { ok: false, status: 0, accountMismatch: true, error: r.error };
+          return { outcome: 'aborted_account_mismatch' };
         }
-        return { outcome: 'ok' };
+        if (r.ok) {
+          resetAccountCooldownStrikes(expectedAccountUid, 'block', { dispatchedAt });
+          state.followingCacheByUid.delete(expectedAccountUid);
+          const infoWithOwner = {
+            userId: targetUid,
+            screenName: item.screenName,
+            name: item.name,
+            accountUid: expectedAccountUid,
+            accountHandle: item.accountHandle || '',
+          };
+          if (normalizedAction === 'destroy') {
+            applyBlockDestroyedLocalState(infoWithOwner, {
+              silentToast: true,
+              removeFromPool: Boolean(item.removeFromPool),
+            });
+          } else {
+            applyBlockCreatedLocalState(infoWithOwner, item.reason || 'manual', { silentToast: true });
+          }
+          sharedResult = { ok: true, status: r.status };
+          return { outcome: 'ok' };
+        }
+        const cls = classifyRateLimitResponse(
+          r.status,
+          (h) => r.res && r.res.headers && r.res.headers.get(h),
+          r.rawErrorText || r.error || '',
+          'block',
+          prevStrikes
+        );
+        if (cls.isHardLock) {
+          sharedResult = {
+            ok: false,
+            status: r.status || 401,
+            isHardLock: true,
+            error: cls.errorMsg || r.error,
+            cls,
+          };
+        } else if (cls.isAuthError) {
+          sharedResult = {
+            ok: false,
+            status: r.status || 401,
+            isAuthError: true,
+            error: cls.errorMsg || r.error,
+            cls,
+          };
+        } else if (cls.isPermanentTargetError) {
+          sharedResult = {
+            ok: false,
+            status: r.status || 404,
+            isPermanentTargetError: true,
+            error: cls.errorMsg || r.error,
+            cls,
+          };
+        } else if (cls.isRateLimit) {
+          sharedResult = {
+            ok: false,
+            status: r.status || 429,
+            isRateLimit: true,
+            isDailyLimit: cls.isDailyLimit,
+            retryAt: cls.retryAt,
+            error: t('rl_err_retry_later', { cd: formatCountdownMs(cls.retryAt - Date.now()) }),
+            cls,
+          };
+        } else {
+          sharedResult = {
+            ok: false,
+            status: r.status,
+            error: cls.errorMsg || r.error,
+            cls,
+          };
+        }
+        return { outcome: 'error', cls, status: r.status, error: r.error };
+      } finally {
+        if (inFlightBlockWrites.get(inFlightKey) === inFlightEntry) {
+          inFlightBlockWrites.delete(inFlightKey);
+        }
+        resolveShared(sharedResult);
       }
-      const cls = classifyRateLimitResponse(
-        r.status,
-        (h) => r.res && r.res.headers && r.res.headers.get(h),
-        r.rawErrorText || r.error || '',
-        'block',
-        prevStrikes
-      );
-      return { outcome: 'error', cls, status: r.status, error: r.error };
     }
 
     return { outcome: 'aborted_unknown_category' };
@@ -6829,6 +6962,13 @@
               })
             );
           }
+        } else if (res.outcome === 'coalesced_ok') {
+          if (liveItem && liveItem.action === nextItem.action) {
+            if (nextItem.screenName && !liveItem.screenName) liveItem.screenName = nextItem.screenName;
+            recordQueuedRetrySuccess(myUid, liveItem);
+          }
+        } else if (res.outcome === 'superseded') {
+          // Concurrent opposite write canceled/replaced this queued item; nothing to persist.
         } else if (res.outcome === 'error' && res.cls) {
           const cls = res.cls;
           const isAdBackground = nextItem.reason === 'auto_ad' || nextItem.reason === 'sync_ad';
@@ -6865,6 +7005,7 @@
               handle: getLoggedInHandle(),
               source: cls.source,
               reason: cls.errorMsg,
+              bumpStrikes: !res.cooldownApplied,
             });
             // Re-lookup item from the store reloaded inside setAccountCooldown so mutations persist
             const postBucket = ensureRateLimitAccountBucket(myUid, getLoggedInHandle());
@@ -7077,80 +7218,124 @@
   }
 
   async function callBlockApi(action, userId, expectedAccountUid = '') {
+    const normalizedAction = action === 'destroy' ? 'destroy' : 'create';
+    const uid = String(userId);
     const ownerUid = String(expectedAccountUid || getLoggedInUserId() || '');
+    const inFlightKey = `${ownerUid}:${uid}`;
+
+    while (inFlightBlockWrites.has(inFlightKey)) {
+      const existing = inFlightBlockWrites.get(inFlightKey);
+      if (!existing) break;
+      if (existing.action === normalizedAction) {
+        const shared = await existing.promise;
+        return { ...shared, coalesced: true };
+      }
+      // Serialize opposite actions on the same target so final server state stays deterministic
+      try {
+        await existing.promise;
+      } catch (_) {}
+    }
+
     const endpoint =
-      action === 'destroy'
+      normalizedAction === 'destroy'
         ? `${location.origin}/i/api/1.1/blocks/destroy.json`
         : `${location.origin}/i/api/1.1/blocks/create.json`;
     const dispatchedAt = Date.now();
-    const r = await xApi(endpoint, {
-      method: 'POST',
-      contentType: 'application/x-www-form-urlencoded',
-      body: `user_id=${encodeURIComponent(String(userId))}`,
-      parseJson: false,
-      expectedAccountUid: ownerUid,
+    let resolveShared;
+    const sharedPromise = new Promise((resolve) => {
+      resolveShared = resolve;
     });
-    if (r.accountMismatch) {
-      return { ok: false, status: 0, accountMismatch: true, error: r.error };
+    const inFlightEntry = { action: normalizedAction, source: 'api', promise: sharedPromise };
+    inFlightBlockWrites.set(inFlightKey, inFlightEntry);
+
+    let result = { ok: false, status: 0, error: 'Request failed' };
+    try {
+      const r = await xApi(endpoint, {
+        method: 'POST',
+        contentType: 'application/x-www-form-urlencoded',
+        body: `user_id=${encodeURIComponent(uid)}`,
+        parseJson: false,
+        expectedAccountUid: ownerUid,
+      });
+      if (r.accountMismatch) {
+        result = { ok: false, status: 0, accountMismatch: true, error: r.error };
+        return result;
+      }
+      if (!r.ok) {
+        const prevStrikes = Number(getAccountCooldown(ownerUid, 'block')?.strikes) || 0;
+        const cls = classifyRateLimitResponse(
+          r.status,
+          (h) => r.res && r.res.headers && r.res.headers.get(h),
+          r.rawErrorText || r.error || '',
+          'block',
+          prevStrikes
+        );
+        if (cls.isHardLock) {
+          if (ownerUid) pauseAllPendingForAccount(ownerUid, cls.errorMsg);
+          result = {
+            ok: false,
+            status: r.status || 401,
+            isHardLock: true,
+            error: cls.errorMsg || r.error,
+            cls,
+          };
+          return result;
+        }
+        if (cls.isAuthError) {
+          result = {
+            ok: false,
+            status: r.status || 401,
+            isAuthError: true,
+            error: cls.errorMsg || r.error,
+            cls,
+          };
+          return result;
+        }
+        if (cls.isPermanentTargetError) {
+          result = {
+            ok: false,
+            status: r.status || 404,
+            isPermanentTargetError: true,
+            error: cls.errorMsg || r.error,
+            cls,
+          };
+          return result;
+        }
+        if (cls.isRateLimit && ownerUid) {
+          const handleForOwner = getLoggedInUserId() === ownerUid ? getLoggedInHandle() : '';
+          const until = setAccountCooldown(ownerUid, 'block', cls.retryAt, {
+            handle: handleForOwner,
+            source: cls.source,
+            reason: cls.errorMsg,
+          });
+          state.rateLimitedUntil = until;
+          result = {
+            ok: false,
+            status: r.status || 429,
+            isRateLimit: true,
+            isDailyLimit: cls.isDailyLimit,
+            retryAt: until,
+            cooldownApplied: true,
+            error: t('rl_err_retry_later', { cd: formatCountdownMs(until - Date.now()) }),
+            cls,
+          };
+          return result;
+        }
+        result = { ok: false, status: r.status, error: cls.errorMsg || r.error, cls };
+        return result;
+      }
+      if (ownerUid) {
+        resetAccountCooldownStrikes(ownerUid, 'block', { dispatchedAt });
+        cancelQueuedRetryItem(ownerUid, 'block', uid);
+      }
+      result = { ok: true, status: r.status };
+      return result;
+    } finally {
+      if (inFlightBlockWrites.get(inFlightKey) === inFlightEntry) {
+        inFlightBlockWrites.delete(inFlightKey);
+      }
+      resolveShared(result);
     }
-    if (!r.ok) {
-      const prevStrikes = Number(getAccountCooldown(ownerUid, 'block')?.strikes) || 0;
-      const cls = classifyRateLimitResponse(
-        r.status,
-        (h) => r.res && r.res.headers && r.res.headers.get(h),
-        r.rawErrorText || r.error || '',
-        'block',
-        prevStrikes
-      );
-      if (cls.isHardLock) {
-        if (ownerUid) pauseAllPendingForAccount(ownerUid, cls.errorMsg);
-        return {
-          ok: false,
-          status: r.status || 401,
-          isHardLock: true,
-          error: cls.errorMsg || r.error,
-        };
-      }
-      if (cls.isAuthError) {
-        return {
-          ok: false,
-          status: r.status || 401,
-          isAuthError: true,
-          error: cls.errorMsg || r.error,
-        };
-      }
-      if (cls.isPermanentTargetError) {
-        return {
-          ok: false,
-          status: r.status || 404,
-          isPermanentTargetError: true,
-          error: cls.errorMsg || r.error,
-        };
-      }
-      if (cls.isRateLimit && ownerUid) {
-        const handleForOwner = getLoggedInUserId() === ownerUid ? getLoggedInHandle() : '';
-        const until = setAccountCooldown(ownerUid, 'block', cls.retryAt, {
-          handle: handleForOwner,
-          source: cls.source,
-          reason: cls.errorMsg,
-        });
-        state.rateLimitedUntil = until;
-        return {
-          ok: false,
-          status: r.status || 429,
-          isRateLimit: true,
-          isDailyLimit: cls.isDailyLimit,
-          retryAt: until,
-          error: t('rl_err_retry_later', { cd: formatCountdownMs(until - Date.now()) }),
-        };
-      }
-      return { ok: false, status: r.status, error: cls.errorMsg || r.error };
-    }
-    if (ownerUid) {
-      resetAccountCooldownStrikes(ownerUid, 'block', { dispatchedAt });
-      cancelQueuedRetryItem(ownerUid, 'block', userId);
-    }
-    return { ok: true, status: r.status };
   }
 
   function recordBlockHistory(entry, opts = {}) {
@@ -13829,6 +14014,7 @@
       actionBtn.addEventListener('click', async (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (actionBtn.disabled) return;
         actionBtn.disabled = true;
         try {
           await notice.onAction();
@@ -19785,10 +19971,12 @@
     btn.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (btn.disabled || btn.classList.contains('xenh-busy')) return;
       hideHoverTooltip();
       // Always bypass fiber cache on click — React recycles <article> across tweets in-place
       const latest = getTweetMeta(article, { fresh: true });
       if (!latest || !latest.userId) return;
+      btn.disabled = true;
       btn.classList.add('xenh-busy');
       try {
         if (isUserBlockedNow(latest)) {
@@ -19797,6 +19985,7 @@
           await executeBlockUser(latest, 'manual');
         }
       } finally {
+        btn.disabled = false;
         btn.classList.remove('xenh-busy');
       }
     });
@@ -32660,6 +32849,7 @@
         unblockBtn.className = 'xenh-action-btn is-primary';
         unblockBtn.textContent = t('unblock_btn');
         unblockBtn.addEventListener('click', async () => {
+          if (unblockBtn.disabled) return;
           unblockBtn.disabled = true;
           unblockBtn.textContent = t('processing_btn');
           const res = await executeUnblockUser(

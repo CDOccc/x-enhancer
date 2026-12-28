@@ -1328,6 +1328,21 @@
     dynamicHideStyleNode = node;
   }
 
+  function syncFeedRecommendationRootClasses() {
+    if (!document.documentElement) return;
+    const root = document.documentElement;
+    const inlineWtfActive =
+      Boolean(state.config.hideInlineWhoToFollow) &&
+      typeof isInlineWtfTargetRoute === 'function' &&
+      isInlineWtfTargetRoute();
+    const discoverMoreActive =
+      Boolean(state.config.hideDiscoverMoreTweets) &&
+      typeof STATUS_PATH_RE !== 'undefined' &&
+      STATUS_PATH_RE.test(location.pathname || '');
+    root.classList.toggle('xenh-hide-inline-wtf', inlineWtfActive);
+    root.classList.toggle('xenh-hide-discover-more', discoverMoreActive);
+  }
+
   function syncRootConfigClasses() {
     if (document.documentElement) {
       const root = document.documentElement;
@@ -1358,14 +1373,7 @@
         'xenh-hide-profile-verify-upsell',
         Boolean(state.config.hideProfileVerifyUpsell)
       );
-      root.classList.toggle(
-        'xenh-hide-inline-wtf',
-        Boolean(state.config.hideInlineWhoToFollow)
-      );
-      root.classList.toggle(
-        'xenh-hide-discover-more',
-        Boolean(state.config.hideDiscoverMoreTweets)
-      );
+      syncFeedRecommendationRootClasses();
       root.classList.toggle(
         'xenh-hide-grok-drawer',
         Boolean(rightHidden.grok_drawer)
@@ -7061,7 +7069,7 @@
         if (!bucket || !Array.isArray(bucket.queue) || bucket.queue.length === 0) break;
 
         const curNow = Date.now();
-        const nextItem = bucket.queue.find((item) => {
+        let nextItem = bucket.queue.find((item) => {
           if (item.accountUid !== myUid) return false;
           if (triedIds.has(item.id)) return false;
           if (forceItemId) return item.id === forceItemId;
@@ -7419,7 +7427,7 @@
     const uid = String(userId);
     const ownerUid = String(expectedAccountUid || getLoggedInUserId() || '');
 
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
       const res = await enqueueCoordinatedBlockWrite({
         ownerUid,
         targetUid: uid,
@@ -34569,6 +34577,10 @@
 
   const DISCOVER_MORE_ENTRY_ID_RE =
     /(?:^|[:$-])(?:tweetdetailrelatedtweets|discover[-_]?more|related[-_]?tweets|semantic[-_]?core)/i;
+  const DISCOVER_MORE_NON_ITEM_ENTRY_ID_RE =
+    /^(?:cursor-|\$footer$|conversationthread-|tweet-|promoted-tweet-|impressionPlaceholder-conversationthread-)/i;
+  const INLINE_WTF_NON_MODULE_ENTRY_ID_RE =
+    /^(?:tweet-|promoted-tweet-|trend-|eventsummary-|frame-|\$footer$|cursor-|conversationthread-|impressionPlaceholder-tweet-|impressionPlaceholder-conversationthread-)/i;
   const DISCOVER_MORE_HEADING_EXACT_RE =
     /^(?:发现更多|發現更多|探索更多|Discover more|もっと見つける|さらに見つける|더 찾아보기|더 알아보기|Descubrir más|Descubre más|Découvrir plus|En découvrir plus|Mehr entdecken|Descobrir mais|Descubra mais|Scopri di più|Узнать больше|Daha fazlasını keşfet|اكتشف المزيد|Temukan lebih banyak|ค้นพบเพิ่มเติม|Khám phá thêm)$/i;
   const DISCOVER_MORE_HEADING_PREFIX_RE =
@@ -34576,11 +34588,14 @@
   const DISCOVER_MORE_SUBTITLE_RE =
     /(?:源自于?整个\s*X|源自於?整個\s*X|来自整个\s*X|來自整個\s*X|來自\s*X\s*各處|Sourced from across\s*X|From across\s*X|X\s*全体から|X\s*전반에서|(?:Obtenido|Procedente)\s+de\s+todo\s*X|Provenant\s+de\s+tout\s*X|Aus\s+ganz\s*X|De\s+todo\s+o\s*X|Da\s+tutto\s*X)/i;
 
-  const timelineCellEntryIdCache = new WeakMap(); // cell -> { sig, entryId }
   const inlineWtfCellClassCache = new WeakMap(); // cell -> { sig, kind }
   const discoverMoreHeaderCache = new WeakMap(); // cell -> { sig, isHeader }
-  let inlineWtfWasMarked = false;
-  let discoverMoreWasMarked = false;
+  const markedInlineWtfCells = new Set();
+  const markedInlineWtfContainers = new Set();
+  const markedDiscoverMoreCells = new Set();
+  const markedDiscoverMoreContainers = new Set();
+  let discoverMoreBoundaryStatusId = '';
+  let discoverMoreMinIndexByParent = new WeakMap(); // listParent -> min data-index (untagged fallback)
 
   function parseCellTranslateY(cell) {
     if (!cell || !cell.style) return NaN;
@@ -34595,9 +34610,7 @@
   function collectPrimaryTimelineCellGroups(primary) {
     const groups = new Map();
     if (!primary) return groups;
-    const classicCells = primary.querySelectorAll('[data-testid="cellInnerDiv"]');
-    const rawCells =
-      classicCells.length > 0 ? classicCells : primary.querySelectorAll('ul > li[data-index]');
+    const rawCells = primary.querySelectorAll('[data-testid="cellInnerDiv"], ul > li[data-index]');
     for (let i = 0; i < rawCells.length; i++) {
       const cell = rawCells[i];
       if (!isElementNode(cell) || !cell.parentElement) continue;
@@ -34644,24 +34657,16 @@
 
   function getTimelineCellEntryId(cell) {
     if (!cell || typeof walkFiber !== 'function') return '';
-    const txt = cell.textContent || '';
-    const useCache = txt.length > 0;
-    const sig = useCache ? `${cell.childElementCount}|${txt.length}|${txt.slice(0, 24)}` : '';
-    if (useCache) {
-      const cached = timelineCellEntryIdCache.get(cell);
-      if (cached && cached.sig === sig) return cached.entryId;
-    }
-    let entryId = '';
     try {
       const found = walkFiber(cell, 16, (cur) => {
         const p = cur.memoizedProps;
         if (p && typeof p === 'object') {
           const cand =
+            (p.item && typeof p.item.id === 'string' && p.item.id) ||
             (typeof p.entryId === 'string' && p.entryId) ||
             (typeof p.moduleEntryId === 'string' && p.moduleEntryId) ||
             (p.entry && typeof p.entry.entryId === 'string' && p.entry.entryId) ||
             (p.item && typeof p.item.entryId === 'string' && p.item.entryId) ||
-            (p.item && typeof p.item.id === 'string' && p.item.id) ||
             (p.item && typeof p.item.__id === 'string' && p.item.__id) ||
             (p.timelineModule &&
               typeof p.timelineModule.entryId === 'string' &&
@@ -34679,18 +34684,20 @@
         }
         return undefined;
       });
-      if (typeof found === 'string') entryId = found;
-    } catch (_) {}
-    if (useCache) timelineCellEntryIdCache.set(cell, { sig, entryId });
-    return entryId;
+      return typeof found === 'string' ? found : '';
+    } catch (_) {
+      return '';
+    }
   }
+
+  const INLINE_WTF_EXCLUDED_PROFILE_SUBS = new Set(['affiliates', 'subs', 'superfollows']);
 
   function isInlineWtfTargetRoute() {
     const p = location.pathname || '';
     if (p === '/' || p === '/home' || p === '/home/') return true;
     if (p === '/explore' || p.startsWith('/explore/')) return true;
     const pr = parseProfileRoute();
-    if (pr && pr.sub !== 'affiliates') return true;
+    if (pr && !INLINE_WTF_EXCLUDED_PROFILE_SUBS.has(pr.sub)) return true;
     return false;
   }
 
@@ -34738,28 +34745,35 @@
 
   function classifyInlineWtfCell(cell) {
     if (!isElementNode(cell)) return '';
-    const rawTxt = cell.textContent || '';
-    // Empty divider/placeholder cells (e.g. $divider-bottom-who-to-follow vs impressionPlaceholder-tweet)
-    // share empty textContent, so skip text-only cache for empty cells to avoid stale classification on recycling.
-    if (rawTxt.length === 0) {
-      return computeInlineWtfCellKind(cell, rawTxt);
-    }
-    const sig = `${cell.childElementCount}|${rawTxt.length}|${rawTxt.slice(0, 28)}|${rawTxt.slice(-20)}`;
-    const cached = inlineWtfCellClassCache.get(cell);
-    if (cached && cached.sig === sig) return cached.kind;
-    const kind = computeInlineWtfCellKind(cell, rawTxt);
-    inlineWtfCellClassCache.set(cell, { sig, kind });
-    return kind;
-  }
-
-  function computeInlineWtfCellKind(cell, rawTxt) {
+    // Fast O(1) skip for timeline tweets (90%+ of cells) before touching textContent or Fiber
+    if (cell.getElementsByTagName && cell.getElementsByTagName('article').length > 0) return '';
     if (cell.querySelector(INLINE_WTF_HARD_EXCLUDE_SEL)) return '';
+    // Fiber exact classification runs BEFORE text-signature cache so recycled cells never serve stale kinds
+    const entryId = getTimelineCellEntryId(cell);
+    if (entryId) {
+      if (INLINE_WTF_ENTRY_ID_RE.test(entryId)) return 'module';
+      if (INLINE_WTF_NON_MODULE_ENTRY_ID_RE.test(entryId)) return '';
+    }
     if (
       (typeof cell.matches === 'function' && cell.matches('[data-who-to-follow]')) ||
       cell.querySelector('[data-who-to-follow]')
     ) {
       return 'module';
     }
+    const rawTxt = cell.textContent || '';
+    if (rawTxt.length === 0) {
+      return computeInlineWtfCellKindHeuristic(cell, rawTxt);
+    }
+    const dataIdx = cell.getAttribute ? cell.getAttribute('data-index') || '' : '';
+    const sig = `${dataIdx}|${cell.childElementCount}|${rawTxt.length}|${rawTxt.slice(0, 28)}|${rawTxt.slice(-20)}`;
+    const cached = inlineWtfCellClassCache.get(cell);
+    if (cached && cached.sig === sig) return cached.kind;
+    const kind = computeInlineWtfCellKindHeuristic(cell, rawTxt);
+    inlineWtfCellClassCache.set(cell, { sig, kind });
+    return kind;
+  }
+
+  function computeInlineWtfCellKindHeuristic(cell, rawTxt) {
     const txt = (rawTxt || '').replace(/\s+/g, ' ').trim();
     const hasConnectLink = Boolean(cell.querySelector(INLINE_WTF_CONNECT_LINK_SEL));
     const hasClassicUserCell = Boolean(cell.querySelector('[data-testid="UserCell"]'));
@@ -34773,17 +34787,14 @@
     if (hasClassicUserCell && (hasFollowBtn || hasUserLink)) {
       return 'user';
     }
-    // New X (Base UI) user recommendation row without data-testid="UserCell"
+    // New X (Base UI) user recommendation row without data-testid="UserCell":
+    // mark as candidate so it requires adjacent Who-to-follow module context (header/module/connect)
     if (
       hasFollowBtn &&
       hasUserLink &&
       (Boolean(cell.querySelector('img')) || /(?:^|\s)@[A-Za-z0-9_]{1,20}\b/.test(txt))
     ) {
-      return 'user';
-    }
-    const entryId = getTimelineCellEntryId(cell);
-    if (entryId && INLINE_WTF_ENTRY_ID_RE.test(entryId)) {
-      return 'module';
+      return 'user_candidate';
     }
     if (!hasFollowBtn && txt.length >= 2 && txt.length <= 80 && INLINE_WTF_HEADING_RE.test(txt)) {
       return 'header';
@@ -34800,18 +34811,57 @@
     return '';
   }
 
+  function reconcileClassSet(trackedSet, matchedSet, className) {
+    for (const el of trackedSet) {
+      if (!matchedSet.has(el)) {
+        try {
+          el.classList.remove(className);
+        } catch (_) {}
+        trackedSet.delete(el);
+      }
+    }
+    for (const el of matchedSet) {
+      if (!el.classList.contains(className)) {
+        el.classList.add(className);
+      }
+      trackedSet.add(el);
+    }
+  }
+
+  function reconcileAttrSet(trackedSet, matchedSet, attrName) {
+    for (const el of trackedSet) {
+      if (!matchedSet.has(el)) {
+        try {
+          el.removeAttribute(attrName);
+        } catch (_) {}
+        trackedSet.delete(el);
+      }
+    }
+    for (const el of matchedSet) {
+      if (el.getAttribute(attrName) !== '1') {
+        el.setAttribute(attrName, '1');
+      }
+      trackedSet.add(el);
+    }
+  }
+
   function clearInlineWtfMarks() {
-    if (!inlineWtfWasMarked) return;
-    inlineWtfWasMarked = false;
-    document.querySelectorAll('.xenh-inline-wtf-cell').forEach((el) => {
-      el.classList.remove('xenh-inline-wtf-cell');
-    });
-    document.querySelectorAll('[data-xenh-inline-wtf="1"]').forEach((el) => {
-      el.removeAttribute('data-xenh-inline-wtf');
-    });
+    for (const el of markedInlineWtfCells) {
+      try {
+        el.classList.remove('xenh-inline-wtf-cell');
+      } catch (_) {}
+    }
+    markedInlineWtfCells.clear();
+    for (const el of markedInlineWtfContainers) {
+      try {
+        el.removeAttribute('data-xenh-inline-wtf');
+      } catch (_) {}
+    }
+    markedInlineWtfContainers.clear();
   }
 
   function applyInlineWhoToFollowHiding() {
+    syncFeedRecommendationRootClasses();
     if (!state.config.hideInlineWhoToFollow || !isInlineWtfTargetRoute()) {
       clearInlineWtfMarks();
       return;
@@ -34838,13 +34888,45 @@
         }
       }
 
+      // Promote New X heuristic `user_candidate` rows only when contiguous with a header/module/footer_connect
+      let changedCandidate = true;
+      while (changedCandidate) {
+        changedCandidate = false;
+        for (let i = 0; i < n; i++) {
+          if (kinds[i] !== 'user_candidate' || hideFlags[i]) continue;
+          let linked = false;
+          for (let step = 1; step <= 2 && i - step >= 0; step++) {
+            const pk = kinds[i - step];
+            if (pk === 'spacer') continue;
+            if (pk === 'header' || pk === 'module' || pk === 'user' || hideFlags[i - step]) {
+              linked = true;
+            }
+            break;
+          }
+          if (!linked) {
+            for (let step = 1; step <= 2 && i + step < n; step++) {
+              const nk = kinds[i + step];
+              if (nk === 'spacer') continue;
+              if (nk === 'footer_connect' || nk === 'module' || nk === 'user' || hideFlags[i + step]) {
+                linked = true;
+              }
+              break;
+            }
+          }
+          if (linked) {
+            hideFlags[i] = true;
+            changedCandidate = true;
+          }
+        }
+      }
+
       // Attach module header immediately preceding (or collapsed to the same translateY as) a confirmed Who-to-follow cell
       for (let i = 0; i < n; i++) {
         if (kinds[i] !== 'header') continue;
         for (let step = 1; step <= 2 && i + step < n; step++) {
           const nk = kinds[i + step];
           if (nk === 'spacer') continue;
-          if (nk === 'user' || nk === 'module' || nk === 'footer_connect') {
+          if (nk === 'user' || nk === 'module' || nk === 'footer_connect' || hideFlags[i + step]) {
             hideFlags[i] = true;
           }
           break;
@@ -34852,8 +34934,12 @@
         if (!hideFlags[i] && items[i].orderKind === 1) {
           const y = items[i].orderVal;
           for (let j = 0; j < n; j++) {
-            if (j !== i && items[j].orderKind === 1 && items[j].orderVal === y &&
-                (kinds[j] === 'user' || kinds[j] === 'module' || kinds[j] === 'footer_connect')) {
+            if (
+              j !== i &&
+              items[j].orderKind === 1 &&
+              items[j].orderVal === y &&
+              (kinds[j] === 'user' || kinds[j] === 'module' || kinds[j] === 'footer_connect' || hideFlags[j])
+            ) {
               hideFlags[i] = true;
               break;
             }
@@ -34867,7 +34953,7 @@
         for (let step = 1; step <= 2 && i - step >= 0; step++) {
           const pk = kinds[i - step];
           if (pk === 'spacer') continue;
-          if (pk === 'user' || pk === 'module') {
+          if (pk === 'user' || pk === 'module' || (pk === 'user_candidate' && hideFlags[i - step])) {
             hideFlags[i] = true;
           }
           break;
@@ -34875,8 +34961,12 @@
         if (!hideFlags[i] && items[i].orderKind === 1) {
           const y = items[i].orderVal;
           for (let j = 0; j < n; j++) {
-            if (j !== i && items[j].orderKind === 1 && items[j].orderVal === y &&
-                (kinds[j] === 'user' || kinds[j] === 'module')) {
+            if (
+              j !== i &&
+              items[j].orderKind === 1 &&
+              items[j].orderVal === y &&
+              (kinds[j] === 'user' || kinds[j] === 'module' || (kinds[j] === 'user_candidate' && hideFlags[j]))
+            ) {
               hideFlags[i] = true;
               break;
             }
@@ -34936,63 +35026,52 @@
       }
     }
 
-    if (inlineWtfWasMarked || matchedCells.size > 0 || matchedContainers.size > 0) {
-      document.querySelectorAll('.xenh-inline-wtf-cell').forEach((el) => {
-        if (!matchedCells.has(el)) el.classList.remove('xenh-inline-wtf-cell');
-      });
-      for (const cell of matchedCells) {
-        inlineWtfWasMarked = true;
-        if (!cell.classList.contains('xenh-inline-wtf-cell')) {
-          cell.classList.add('xenh-inline-wtf-cell');
-        }
-      }
-      document.querySelectorAll('[data-xenh-inline-wtf="1"]').forEach((el) => {
-        if (!matchedContainers.has(el)) el.removeAttribute('data-xenh-inline-wtf');
-      });
-      for (const node of matchedContainers) {
-        inlineWtfWasMarked = true;
-        if (node.getAttribute('data-xenh-inline-wtf') !== '1') {
-          node.setAttribute('data-xenh-inline-wtf', '1');
-        }
-      }
-      if (matchedCells.size === 0 && matchedContainers.size === 0) {
-        inlineWtfWasMarked = false;
-      }
+    if (
+      markedInlineWtfCells.size > 0 ||
+      markedInlineWtfContainers.size > 0 ||
+      matchedCells.size > 0 ||
+      matchedContainers.size > 0
+    ) {
+      reconcileClassSet(markedInlineWtfCells, matchedCells, 'xenh-inline-wtf-cell');
+      reconcileAttrSet(markedInlineWtfContainers, matchedContainers, 'data-xenh-inline-wtf');
     }
   }
 
   function hasFocalTweetInside(el) {
-    if (!el) return false;
-    const arts = el.querySelectorAll('article');
+    if (!el || !el.getElementsByTagName) return false;
+    const arts = el.getElementsByTagName('article');
     for (let i = 0; i < arts.length; i++) {
       if (isFocalTweetArticle(arts[i])) return true;
     }
     return false;
   }
 
-  function isDiscoverMoreHeaderCell(cell) {
+  function isDiscoverMoreHeaderCell(cell, knownEntryId) {
     if (!isElementNode(cell)) return false;
-    const rawTxt = cell.textContent || '';
-    const sig = `${cell.childElementCount}|${rawTxt.length}|${rawTxt.slice(0, 32)}`;
-    const cached = discoverMoreHeaderCache.get(cell);
-    if (cached && cached.sig === sig) return cached.isHeader;
-    const isHeader = computeIsDiscoverMoreHeaderCell(cell, rawTxt);
-    discoverMoreHeaderCache.set(cell, { sig, isHeader });
-    return isHeader;
-  }
-
-  function computeIsDiscoverMoreHeaderCell(cell, rawTxt) {
+    if (cell.getElementsByTagName && cell.getElementsByTagName('article').length > 0) return false;
     if (
       cell.querySelector(
-        'article, [data-testid="UserCell"], [data-testid="tweetTextarea_0"], [contenteditable="true"], textarea, input'
+        '[data-testid="UserCell"], [data-testid="tweetTextarea_0"], [contenteditable="true"], textarea, input'
       )
     ) {
       return false;
     }
-    const entryId = getTimelineCellEntryId(cell);
-    if (entryId && DISCOVER_MORE_ENTRY_ID_RE.test(entryId)) {
-      return true;
+    const entryId = knownEntryId !== undefined ? knownEntryId : getTimelineCellEntryId(cell);
+    if (entryId) {
+      if (DISCOVER_MORE_ENTRY_ID_RE.test(entryId)) return true;
+      if (DISCOVER_MORE_NON_ITEM_ENTRY_ID_RE.test(entryId)) return false;
     }
+    const rawTxt = cell.textContent || '';
+    const dataIdx = cell.getAttribute ? cell.getAttribute('data-index') || '' : '';
+    const sig = `${dataIdx}|${cell.childElementCount}|${rawTxt.length}|${rawTxt.slice(0, 32)}`;
+    const cached = discoverMoreHeaderCache.get(cell);
+    if (cached && cached.sig === sig) return cached.isHeader;
+    const isHeader = computeIsDiscoverMoreHeaderCellHeuristic(cell, rawTxt);
+    discoverMoreHeaderCache.set(cell, { sig, isHeader });
+    return isHeader;
+  }
+
+  function computeIsDiscoverMoreHeaderCellHeuristic(cell, rawTxt) {
     const txt = (rawTxt || '').replace(/\s+/g, ' ').trim();
     if (txt.length < 4 || txt.length > 120) return false;
     // Strongest cross-language anchor: "Discover more" + "Sourced from across X" (or localized equivalent)
@@ -35009,21 +35088,55 @@
     return false;
   }
 
+  function resetDiscoverMoreBoundaryState() {
+    discoverMoreBoundaryStatusId = '';
+    discoverMoreMinIndexByParent = new WeakMap();
+  }
+
   function clearDiscoverMoreMarks() {
-    if (!discoverMoreWasMarked) return;
-    discoverMoreWasMarked = false;
-    document.querySelectorAll('.xenh-discover-more-cell').forEach((el) => {
-      el.classList.remove('xenh-discover-more-cell');
-    });
-    document.querySelectorAll('[data-xenh-discover-more="1"]').forEach((el) => {
-      el.removeAttribute('data-xenh-discover-more');
-    });
+    resetDiscoverMoreBoundaryState();
+    for (const el of markedDiscoverMoreCells) {
+      try {
+        el.classList.remove('xenh-discover-more-cell');
+      } catch (_) {}
+    }
+    markedDiscoverMoreCells.clear();
+    for (const el of markedDiscoverMoreContainers) {
+      try {
+        el.removeAttribute('data-xenh-discover-more');
+      } catch (_) {}
+    }
+    markedDiscoverMoreContainers.clear();
+  }
+
+  function isDiscoverMoreTrailingBoundaryCell(cell, entryId, isDividerCell) {
+    if (
+      entryId &&
+      !DISCOVER_MORE_ENTRY_ID_RE.test(entryId) &&
+      DISCOVER_MORE_NON_ITEM_ENTRY_ID_RE.test(entryId)
+    ) {
+      return true;
+    }
+    if (isDividerCell) return false;
+    // On untagged frontends without Fiber entryId, stop before trailing reply cursors / footers
+    // (e.g. "Show probable spam" / "Show more replies" button cells that contain no <article>).
+    if (cell.getElementsByTagName && cell.getElementsByTagName('article').length === 0) {
+      if (cell.querySelector('button, [role="button"], a[href]')) return true;
+    }
+    return false;
   }
 
   function applyDiscoverMoreHiding() {
-    if (!state.config.hideDiscoverMoreTweets || !STATUS_PATH_RE.test(location.pathname)) {
+    syncFeedRecommendationRootClasses();
+    const statusMatch = (location.pathname || '').match(STATUS_PATH_RE);
+    if (!state.config.hideDiscoverMoreTweets || !statusMatch) {
       clearDiscoverMoreMarks();
       return;
+    }
+    const curStatusId = statusMatch[2] || '';
+    if (curStatusId !== discoverMoreBoundaryStatusId) {
+      discoverMoreBoundaryStatusId = curStatusId;
+      discoverMoreMinIndexByParent = new WeakMap();
     }
 
     const primary = getPrimaryColumn() || document.querySelector('main');
@@ -35033,45 +35146,57 @@
     const matchedContainers = new Set();
     const groups = collectPrimaryTimelineCellGroups(primary);
 
-    for (const items of groups.values()) {
+    for (const [parent, items] of groups.entries()) {
       const n = items.length;
       if (n === 0) continue;
 
+      const entryIds = new Array(n);
+      const focalFlags = new Array(n);
       let focalIdx = -1;
+      let taggedDiscoverCount = 0;
+
       for (let i = 0; i < n; i++) {
-        if (hasFocalTweetInside(items[i].cell)) {
-          focalIdx = i;
-          break;
+        const cell = items[i].cell;
+        const entryId = getTimelineCellEntryId(cell);
+        entryIds[i] = entryId;
+        const isFocal = hasFocalTweetInside(cell);
+        focalFlags[i] = isFocal;
+        if (isFocal && focalIdx < 0) focalIdx = i;
+        if (!isFocal && entryId && DISCOVER_MORE_ENTRY_ID_RE.test(entryId)) {
+          matchedCells.add(cell);
+          taggedDiscoverCount++;
         }
       }
+
+      // If Classic X / tagged Fiber already identified Discover More cells directly via entryId,
+      // skip heuristic tail-hiding so trailing cursors (e.g. cursor-showmorethreads "显示可能的垃圾信息")
+      // and $footer are never mis-hidden.
+      if (taggedDiscoverCount > 0) continue;
 
       let dividerIdx = -1;
       const startIdx = focalIdx >= 0 ? focalIdx + 1 : 0;
       for (let i = startIdx; i < n; i++) {
-        const cell = items[i].cell;
-        const entryId = getTimelineCellEntryId(cell);
-        if (entryId === '$footer') continue;
-        if (entryId && DISCOVER_MORE_ENTRY_ID_RE.test(entryId)) {
-          if (!hasFocalTweetInside(cell)) matchedCells.add(cell);
-        }
-        if (dividerIdx < 0 && isDiscoverMoreHeaderCell(cell)) {
+        if (isDiscoverMoreHeaderCell(items[i].cell, entryIds[i])) {
           dividerIdx = i;
+          break;
         }
       }
 
       if (dividerIdx >= 0) {
         const dividerItem = items[dividerIdx];
+        if (dividerItem.orderKind === 0) {
+          discoverMoreMinIndexByParent.set(parent, dividerItem.orderVal);
+        }
         if (dividerItem.orderKind === 1) {
-          // Classic X virtualizer repacks collapsed Discover More cells to the exact same translateY as dividerCell.
-          // Compare numeric translateY directly so out-of-order recycled DOM nodes never flicker on subsequent passes,
-          // while newly expanded replies strictly above dividerY (< dividerY) are always kept visible.
           const dividerY = dividerItem.orderVal;
           for (let i = startIdx; i < n; i++) {
             const it = items[i];
             const cell = it.cell;
-            if (hasFocalTweetInside(cell)) continue;
-            const entryId = getTimelineCellEntryId(cell);
-            if (entryId === '$footer') continue;
+            if (focalFlags[i]) continue;
+            if (isDiscoverMoreTrailingBoundaryCell(cell, entryIds[i], i === dividerIdx)) {
+              if (i > dividerIdx) break;
+              continue;
+            }
             if (it.orderKind !== 1) {
               if (i >= dividerIdx) matchedCells.add(cell);
               continue;
@@ -35081,9 +35206,8 @@
             } else if (it.orderVal === dividerY) {
               if (
                 i === dividerIdx ||
-                (entryId && DISCOVER_MORE_ENTRY_ID_RE.test(entryId)) ||
-                (cell.classList.contains('xenh-discover-more-cell') &&
-                  !(entryId && /^(?:conversationthread-|cursor-)/i.test(entryId)))
+                (entryIds[i] && DISCOVER_MORE_ENTRY_ID_RE.test(entryIds[i])) ||
+                cell.classList.contains('xenh-discover-more-cell')
               ) {
                 matchedCells.add(cell);
               }
@@ -35091,11 +35215,24 @@
           }
         } else {
           for (let i = dividerIdx; i < n; i++) {
-            const cell = items[i].cell;
-            if (hasFocalTweetInside(cell)) break;
-            const entryId = getTimelineCellEntryId(cell);
-            if (entryId === '$footer') continue;
-            matchedCells.add(cell);
+            if (focalFlags[i]) break;
+            if (isDiscoverMoreTrailingBoundaryCell(items[i].cell, entryIds[i], i === dividerIdx)) {
+              break;
+            }
+            matchedCells.add(items[i].cell);
+          }
+        }
+      } else {
+        // Fallback when divider cell scrolled out of DOM on untagged data-index virtual lists (New X)
+        const minIdx = discoverMoreMinIndexByParent.get(parent);
+        if (Number.isFinite(minIdx)) {
+          for (let i = startIdx; i < n; i++) {
+            if (items[i].orderKind !== 0 || items[i].orderVal < minIdx) continue;
+            if (focalFlags[i]) break;
+            if (isDiscoverMoreTrailingBoundaryCell(items[i].cell, entryIds[i], false)) {
+              break;
+            }
+            matchedCells.add(items[i].cell);
           }
         }
       }
@@ -35127,28 +35264,14 @@
       }
     }
 
-    if (discoverMoreWasMarked || matchedCells.size > 0 || matchedContainers.size > 0) {
-      document.querySelectorAll('.xenh-discover-more-cell').forEach((el) => {
-        if (!matchedCells.has(el)) el.classList.remove('xenh-discover-more-cell');
-      });
-      for (const cell of matchedCells) {
-        discoverMoreWasMarked = true;
-        if (!cell.classList.contains('xenh-discover-more-cell')) {
-          cell.classList.add('xenh-discover-more-cell');
-        }
-      }
-      document.querySelectorAll('[data-xenh-discover-more="1"]').forEach((el) => {
-        if (!matchedContainers.has(el)) el.removeAttribute('data-xenh-discover-more');
-      });
-      for (const sec of matchedContainers) {
-        discoverMoreWasMarked = true;
-        if (sec.getAttribute('data-xenh-discover-more') !== '1') {
-          sec.setAttribute('data-xenh-discover-more', '1');
-        }
-      }
-      if (matchedCells.size === 0 && matchedContainers.size === 0) {
-        discoverMoreWasMarked = false;
-      }
+    if (
+      markedDiscoverMoreCells.size > 0 ||
+      markedDiscoverMoreContainers.size > 0 ||
+      matchedCells.size > 0 ||
+      matchedContainers.size > 0
+    ) {
+      reconcileClassSet(markedDiscoverMoreCells, matchedCells, 'xenh-discover-more-cell');
+      reconcileAttrSet(markedDiscoverMoreContainers, matchedContainers, 'data-xenh-discover-more');
     }
   }
 
@@ -37505,12 +37628,10 @@
       step(scanMediaLightboxDialogs);
     }
     if (full || f.main || f.layers) step(processSensitiveContent);
-    if (full || f.main) {
-      step(applyProfileVerifyUpsellHiding);
+    if (full || f.main) step(applyProfileVerifyUpsellHiding);
+    if (full || f.main || f.chrome) {
       step(applyInlineWhoToFollowHiding);
       step(applyDiscoverMoreHiding);
-    }
-    if (full || f.main || f.chrome) {
       step(processProfileMediaTabs);
       step(processProfileLikesTab);
     }
@@ -37570,7 +37691,7 @@
 
   // Zero-flash synchronous pre-paint UI cleanup executed inside MutationObserver microtasks
   // (before browser Layout/Paint), eliminating the 250ms–2000ms flash window on page load & SPA swaps.
-  function runImmediateUiCleanup(flags, addedArticles) {
+  function runImmediateUiCleanup(flags, addedArticles, hasMainAddedElement) {
     const cfg = state.config;
     if (flags.chrome) {
       // Only bypass the 250ms negative cache on viewports that actually host a desktop left sidebar
@@ -37635,12 +37756,12 @@
           } catch (_) {}
         }
       }
-      if (cfg.hideInlineWhoToFollow) {
+      if (hasMainAddedElement && cfg.hideInlineWhoToFollow) {
         try {
           applyInlineWhoToFollowHiding();
         } catch (_) {}
       }
-      if (cfg.hideDiscoverMoreTweets) {
+      if (hasMainAddedElement && cfg.hideDiscoverMoreTweets) {
         try {
           applyDiscoverMoreHiding();
         } catch (_) {}
@@ -37682,6 +37803,7 @@
     const addedArticles = collectImmediateArticles ? [] : null;
     let any = false;
     let navMutated = false;
+    let hasMainAddedElement = false;
 
     for (const m of mutations) {
       const t = m.target;
@@ -37689,9 +37811,11 @@
       if (isOwnElement(t)) continue; // change inside our own UI
 
       let foreign = false;
+      let mutationHasAddedEl = false;
       for (const n of m.addedNodes) {
         if (isOwnRootNode(n)) continue;
         foreign = true;
+        if (n.nodeType === 1) mutationHasAddedEl = true;
         collectArticlesFromAddedNode(n, addedArticles);
       }
       if (!foreign) {
@@ -37768,6 +37892,7 @@
 
       if (primary && primary.contains(t)) {
         flags.main = true;
+        if (mutationHasAddedEl) hasMainAddedElement = true;
       } else if (sidebar && sidebar.contains(t)) {
         flags.sidebar = true;
       } else if (
@@ -37796,7 +37921,12 @@
         flags.chrome = true; // header / nav / route-level container swaps
         // When React mounts primaryColumn / sidebarColumn / layers inside an ancestor (#react-root / <main>),
         // `t` contains those columns even though they don't contain `t` — flag them so hiding runs immediately.
-        if (primary && nodeContains(t, primary)) flags.main = true;
+        if (primary && nodeContains(t, primary)) {
+          flags.main = true;
+          if (mutationHasAddedEl) hasMainAddedElement = true;
+        } else if (!primary && mutationHasAddedEl && (t.id === 'react-root' || t.tagName === 'BODY' || t.tagName === 'MAIN')) {
+          hasMainAddedElement = true;
+        }
         if (sidebar && nodeContains(t, sidebar)) flags.sidebar = true;
         if (layers && nodeContains(t, layers)) flags.layers = true;
         if (!layers && MEDIA_VIEWER_PATH_RE.test(location.pathname)) flags.layers = true;
@@ -37819,7 +37949,7 @@
       if (dirtyArticles.size > 0) scheduleArticleFlush();
       return;
     }
-    runImmediateUiCleanup(flags, addedArticles);
+    runImmediateUiCleanup(flags, addedArticles, hasMainAddedElement);
     if (flags.main || (flags.chrome && FOLLOW_ROUTE_RE.test(location.pathname))) {
       followListDirty = true;
     }
@@ -37853,6 +37983,8 @@
     cachedSidebarColumn = null;
     cachedLayersRoot = null;
     cachedSidebarContents = null;
+    if (typeof syncFeedRecommendationRootClasses === 'function') syncFeedRecommendationRootClasses();
+    if (typeof resetDiscoverMoreBoundaryState === 'function') resetDiscoverMoreBoundaryState();
     if (typeof resetSensitiveContentCaches === 'function') resetSensitiveContentCaches();
     ensureMainObserverAttached();
     if (!isInlineLikesViewRequested()) {

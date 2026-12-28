@@ -6,7 +6,7 @@
 // @name:ko            X (Twitter) 실용 확장 스위트
 // @name:es            X (Twitter) Suite de Mejoras
 // @namespace          https://greasyfork.org/users/1672847
-// @version            3.4.2
+// @version            3.4.3
 // @description        Practical X (Twitter) enhancement suite: HD media downloader with custom naming & multi-photo stitcher, ad blocker & multi-account sync, clean UI, profile media/likes tabs, follow filter & bio search, and rate-limit auto-retry.
 // @description:zh-CN  X (Twitter) 实用增强套件：原图/视频下载（支持自定义命名、子目录归档与多图拼图）、广告自动拉黑与跨账号同步、界面净化、主页展开媒体与恢复喜欢、关注筛选与简介搜索、限频自动重试。
 // @description:zh-TW  X (Twitter) 實用增強套件：原圖/影片下載（支援自訂命名、子資料夾歸檔與多圖拼圖）、自動廣告封鎖與跨帳號同步、介面淨化、個人檔案展開媒體與恢復喜歡、跟隨篩選與簡介搜尋、限流自動重試。
@@ -44,7 +44,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.4.2';
+  const SCRIPT_VERSION = '3.4.3';
   const pageWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
   const rawWin = pageWin && pageWin.wrappedJSObject ? pageWin.wrappedJSObject : pageWin;
   const hasExportFunction = typeof exportFunction === 'function';
@@ -9896,6 +9896,10 @@
         opacity: 0 !important;
         visibility: hidden !important;
         pointer-events: none !important;
+      }
+      html.xenh-hide-inline-wtf li:not([data-index]).xenh-inline-wtf-cell,
+      html.xenh-hide-discover-more li:not([data-index]).xenh-discover-more-cell {
+        display: none !important;
       }
       [data-testid="cellInnerDiv"].xenh-blocked-tweet-cell > div video,
       [data-testid="cellInnerDiv"].xenh-blocked-tweet-cell > div audio,
@@ -34857,7 +34861,7 @@
   const INLINE_WTF_HARD_EXCLUDE_SEL =
     'article, [data-testid="trend"], a[href*="src=trend_click"], [data-testid="tweetTextarea_0"], [contenteditable="true"], form[role="search"], [data-testid="UserName"], [data-testid="UserProfileHeader_Items"], [data-testid="editProfileButton"], [role="tablist"], [data-testid="emptyState"]';
   const INLINE_WTF_CONNECT_LINK_SEL =
-    'a[href^="/i/connect_people"], a[href^="/i/follow_people"], a[href^="/i/related_users"], a[href*="/connect_people"]';
+    'a[href^="/i/connect_people"], a[href^="/i/follow_people"], a[href^="/i/related_users"], a[href*="/connect_people"], a[href="/who_to_follow"], a[href$="/who_to_follow"], [data-href^="/i/connect_people"], [data-href^="/i/follow_people"], [data-href^="/i/related_users"], [data-href*="/connect_people"]';
   const INLINE_WTF_ENTRY_ID_RE =
     /(?:^|[:$-])(?:who-to-follow|who_to_follow|whotofollow|user-recommendation|user_recommendation|profile-who-to-follow|connect-module|people-module|creator-recommendations|creators-for-you|suggestions-module)/i;
   const INLINE_WTF_HEADING_RE =
@@ -34902,15 +34906,25 @@
   function collectPrimaryTimelineCellGroups(primary) {
     const groups = new Map();
     if (!primary) return groups;
-    const rawCells = primary.querySelectorAll('[data-testid="cellInnerDiv"], ul > li[data-index]');
+    const rawCells = primary.querySelectorAll(
+      '[data-testid="cellInnerDiv"], ul > li[data-index], section ul > li'
+    );
     for (let i = 0; i < rawCells.length; i++) {
       const cell = rawCells[i];
       if (!isElementNode(cell) || !cell.parentElement) continue;
       if (cell.closest && cell.closest(TIMELINE_CELL_EXCLUDE_ANCESTOR_SEL)) continue;
+      if (
+        cell.tagName === 'LI' &&
+        !cell.hasAttribute('data-index') &&
+        cell.closest &&
+        cell.closest('nav, [role="menu"], [role="listbox"]')
+      ) {
+        continue;
+      }
       const outerAside = cell.closest && cell.closest('aside');
       if (outerAside && !primary.contains(outerAside)) continue;
       const parent = cell.parentElement;
-      if (parent.closest && parent.closest('[data-testid="cellInnerDiv"], li[data-index]')) continue;
+      if (parent.closest && parent.closest('[data-testid="cellInnerDiv"], li')) continue;
       let orderKind = 2;
       let orderVal = i;
       if (cell.hasAttribute('data-index')) {
@@ -34947,36 +34961,71 @@
     return groups;
   }
 
+  function normalizeTimelineEntryId(raw) {
+    if (typeof raw !== 'string' || !raw) return '';
+    return raw.replace(/^urt:server:(?:TimelineTimelineEntry|TimelineModuleItem):/i, '');
+  }
+
+  function extractEntryIdFromFiberNode(cur) {
+    if (!cur) return '';
+    const p = cur.memoizedProps;
+    if (p && typeof p === 'object') {
+      const cand =
+        (p.item && typeof p.item.id === 'string' && p.item.id) ||
+        (p.item && typeof p.item.entry_id === 'string' && p.item.entry_id) ||
+        (p.item && typeof p.item.entryId === 'string' && p.item.entryId) ||
+        (typeof p.entry_id === 'string' && p.entry_id) ||
+        (typeof p.entryId === 'string' && p.entryId) ||
+        (typeof p.module_entry_id === 'string' && p.module_entry_id) ||
+        (typeof p.moduleEntryId === 'string' && p.moduleEntryId) ||
+        (p.entry && typeof p.entry.entry_id === 'string' && p.entry.entry_id) ||
+        (p.entry && typeof p.entry.entryId === 'string' && p.entry.entryId) ||
+        (p.item && typeof p.item.__id === 'string' && p.item.__id) ||
+        (p.timelineModule &&
+          typeof p.timelineModule.entry_id === 'string' &&
+          p.timelineModule.entry_id) ||
+        (p.timelineModule &&
+          typeof p.timelineModule.entryId === 'string' &&
+          p.timelineModule.entryId) ||
+        '';
+      if (cand) return normalizeTimelineEntryId(cand);
+    }
+    if (
+      typeof cur.key === 'string' &&
+      cur.key &&
+      !/^\d+$/.test(cur.key) &&
+      !/^(?:explore|conversation|userTweets|home)-/i.test(cur.key)
+    ) {
+      return normalizeTimelineEntryId(cur.key);
+    }
+    return '';
+  }
+
   function getTimelineCellEntryId(cell) {
     if (!cell || typeof walkFiber !== 'function') return '';
     try {
-      const found = walkFiber(cell, 16, (cur) => {
-        const p = cur.memoizedProps;
-        if (p && typeof p === 'object') {
-          const cand =
-            (p.item && typeof p.item.id === 'string' && p.item.id) ||
-            (typeof p.entryId === 'string' && p.entryId) ||
-            (typeof p.moduleEntryId === 'string' && p.moduleEntryId) ||
-            (p.entry && typeof p.entry.entryId === 'string' && p.entry.entryId) ||
-            (p.item && typeof p.item.entryId === 'string' && p.item.entryId) ||
-            (p.item && typeof p.item.__id === 'string' && p.item.__id) ||
-            (p.timelineModule &&
-              typeof p.timelineModule.entryId === 'string' &&
-              p.timelineModule.entryId) ||
-            '';
-          if (cand) return cand;
-        }
-        if (
-          typeof cur.key === 'string' &&
-          cur.key &&
-          !/^\d+$/.test(cur.key) &&
-          !/^(?:explore|conversation|userTweets|home)-/i.test(cur.key)
-        ) {
-          return cur.key;
-        }
-        return undefined;
+      const foundUp = walkFiber(cell, 16, (cur) => {
+        const cand = extractEntryIdFromFiberNode(cur);
+        return cand || undefined;
       });
-      return typeof found === 'string' ? found : '';
+      if (typeof foundUp === 'string' && foundUp) return foundUp;
+      // New X (x-web) renders TimelineTimelineModule / TimelineTimelineItem wrappers inside <li>,
+      // so probe a bounded first-child chain (<= 12 nodes) for entry_id / entryId.
+      const rootFiber = typeof getReactFiber === 'function' ? getReactFiber(cell) : null;
+      if (rootFiber && rootFiber.child) {
+        const queue = [rootFiber.child];
+        let visited = 0;
+        while (queue.length > 0 && visited < 16) {
+          const node = queue.shift();
+          if (!node) continue;
+          visited++;
+          const cand = extractEntryIdFromFiberNode(node);
+          if (cand) return cand;
+          if (node.child && visited + queue.length < 16) queue.push(node.child);
+          if (node.sibling && visited + queue.length < 16) queue.push(node.sibling);
+        }
+      }
+      return '';
     } catch (_) {
       return '';
     }
@@ -34993,42 +35042,58 @@
     return false;
   }
 
-  function hasUserFollowButton(el) {
-    if (!el) return false;
-    if (
-      el.querySelector(
-        'button[data-testid$="-follow"], button[data-testid$="-unfollow"], button[data-testid$="-cancel"]'
-      )
-    ) {
-      return true;
+  function countUserFollowButtons(el, stopAt = 2) {
+    if (!el) return 0;
+    let count = 0;
+    const seen = new Set();
+    const testidBtns = el.querySelectorAll(
+      'button[data-testid$="-follow"], button[data-testid$="-unfollow"], button[data-testid$="-cancel"]'
+    );
+    for (let i = 0; i < testidBtns.length; i++) {
+      seen.add(testidBtns[i]);
+      count++;
+      if (count >= stopAt) return count;
     }
     const btns = el.querySelectorAll('button, [role="button"]');
     for (let i = 0; i < btns.length; i++) {
       const btn = btns[i];
+      if (seen.has(btn)) continue;
       const aria = (btn.getAttribute('aria-label') || '').trim();
       const txt = (btn.textContent || '').replace(/\s+/g, ' ').trim();
       if (
         (aria && INLINE_WTF_FOLLOW_BTN_TEXT_RE.test(aria)) ||
         (txt && txt.length <= 24 && INLINE_WTF_FOLLOW_BTN_TEXT_RE.test(txt))
       ) {
-        return true;
+        count++;
+        if (count >= stopAt) return count;
       }
     }
-    return false;
+    return count;
+  }
+
+  function hasUserFollowButton(el) {
+    return countUserFollowButtons(el, 1) > 0;
+  }
+
+  function isSingleSegmentUserHandlePath(rawPath) {
+    if (typeof rawPath !== 'string' || !rawPath.startsWith('/')) return false;
+    const segs = rawPath.split('?')[0].split('#')[0].slice(1).split('/').filter(Boolean);
+    return segs.length === 1 && !RESERVED_X_ROOTS.has(segs[0].toLowerCase());
   }
 
   function hasUserProfileHandleLink(el) {
     if (!el) return false;
-    const dataHref = (el.getAttribute && el.getAttribute('data-href')) || '';
-    if (dataHref.startsWith('/')) {
-      const segs = dataHref.split('?')[0].split('#')[0].slice(1).split('/').filter(Boolean);
-      if (segs.length === 1 && !RESERVED_X_ROOTS.has(segs[0].toLowerCase())) return true;
+    const selfDataHref = (el.getAttribute && el.getAttribute('data-href')) || '';
+    if (isSingleSegmentUserHandlePath(selfDataHref)) return true;
+    const dataHrefNodes = el.querySelectorAll('[data-href^="/"]');
+    for (let i = 0; i < dataHrefNodes.length; i++) {
+      if (isSingleSegmentUserHandlePath(dataHrefNodes[i].getAttribute('data-href') || '')) {
+        return true;
+      }
     }
     const links = el.querySelectorAll('a[href^="/"]');
     for (let i = 0; i < links.length; i++) {
-      const href = (links[i].getAttribute('href') || '').split('?')[0].split('#')[0];
-      const segs = href.slice(1).split('/').filter(Boolean);
-      if (segs.length === 1 && !RESERVED_X_ROOTS.has(segs[0].toLowerCase())) {
+      if (isSingleSegmentUserHandlePath(links[i].getAttribute('href') || '')) {
         return true;
       }
     }
@@ -35069,7 +35134,8 @@
     const txt = (rawTxt || '').replace(/\s+/g, ' ').trim();
     const hasConnectLink = Boolean(cell.querySelector(INLINE_WTF_CONNECT_LINK_SEL));
     const hasClassicUserCell = Boolean(cell.querySelector('[data-testid="UserCell"]'));
-    const hasFollowBtn = hasUserFollowButton(cell);
+    const followBtnCount = countUserFollowButtons(cell, 2);
+    const hasFollowBtn = followBtnCount > 0;
     const hasUserLink = hasUserProfileHandleLink(cell);
 
     if (hasConnectLink) {
@@ -35079,8 +35145,17 @@
     if (hasClassicUserCell && (hasFollowBtn || hasUserLink)) {
       return 'user';
     }
-    // New X (Base UI) user recommendation row without data-testid="UserCell":
-    // mark as candidate so it requires adjacent Who-to-follow module context (header/module/connect)
+    // New X (x-web) VerticalModule bundles 2+ recommended user rows (+ optional "Show more" footer)
+    // inside a single <li>, often without any "Who to follow" header.
+    if (
+      followBtnCount >= 2 &&
+      hasUserLink &&
+      (Boolean(cell.querySelector('img')) || /(?:^|\s)@[A-Za-z0-9_]{1,20}\b/.test(txt))
+    ) {
+      return 'module';
+    }
+    // Single New X (Base UI) user recommendation row without data-testid="UserCell":
+    // mark as candidate so it requires adjacent Who-to-follow module context (header/module/connect/multi-row+footer)
     if (
       hasFollowBtn &&
       hasUserLink &&
@@ -35176,6 +35251,24 @@
         const k = classifyInlineWtfCell(items[i].cell);
         kinds[i] = k;
         if (k === 'module' || k === 'user' || k === 'footer_connect') {
+          hideFlags[i] = true;
+        }
+      }
+
+      // Promote untitled multi-cell Who-to-follow blocks (2+ contiguous user_candidate rows followed by "Show more")
+      for (let i = 0; i < n; i++) {
+        if (kinds[i] !== 'footer_more') continue;
+        const run = [];
+        for (let j = i - 1; j >= 0; j--) {
+          if (kinds[j] === 'spacer') continue;
+          if (kinds[j] === 'user_candidate') {
+            run.push(j);
+          } else {
+            break;
+          }
+        }
+        if (run.length >= 2) {
+          for (let r = 0; r < run.length; r++) hideFlags[run[r]] = true;
           hideFlags[i] = true;
         }
       }
@@ -35299,20 +35392,23 @@
       const node = fallbackNodes[i];
       if (!isElementNode(node)) continue;
       if (node.closest && node.closest(TIMELINE_CELL_EXCLUDE_ANCESTOR_SEL)) continue;
-      if (node.closest && node.closest('[data-testid="cellInnerDiv"], li[data-index]')) continue;
-      if (node.querySelector('[data-testid="cellInnerDiv"], li[data-index]')) continue;
+      if (node.closest && node.closest('[data-testid="cellInnerDiv"], li[data-index], section ul > li')) continue;
+      if (node.querySelector('[data-testid="cellInnerDiv"], li[data-index], ul > li')) continue;
       if (node.querySelector(INLINE_WTF_HARD_EXCLUDE_SEL)) continue;
       const hasWtfAttr =
         (typeof node.matches === 'function' && node.matches('[data-who-to-follow]')) ||
         Boolean(node.querySelector('[data-who-to-follow]'));
       const hasConnect = Boolean(node.querySelector(INLINE_WTF_CONNECT_LINK_SEL));
-      const hasFollowBtn = hasUserFollowButton(node);
+      const followBtnCount = countUserFollowButtons(node, 2);
+      const hasFollowBtn = followBtnCount > 0;
+      const hasUserLink = hasUserProfileHandleLink(node);
       const headingEl = node.querySelector('h1, h2, h3, [role="heading"]');
       const headingTxt = headingEl ? (headingEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
       if (
         hasWtfAttr ||
         (hasConnect && (hasFollowBtn || INLINE_WTF_HEADING_RE.test(headingTxt))) ||
-        (hasFollowBtn && hasUserProfileHandleLink(node) && INLINE_WTF_HEADING_RE.test(headingTxt))
+        (followBtnCount >= 2 && hasUserLink) ||
+        (hasFollowBtn && hasUserLink && INLINE_WTF_HEADING_RE.test(headingTxt))
       ) {
         matchedContainers.add(node);
       }

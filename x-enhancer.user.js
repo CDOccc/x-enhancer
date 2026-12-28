@@ -306,6 +306,8 @@
     hideNavControlPanelEntry: false, // 默认关闭：隐藏左侧栏「增强设置」入口（隐藏后通过油猴菜单打开）
     hideWhatsHappeningAds: false, // 默认关闭：隐藏右侧栏「有什么新鲜事」中的广告
     hideProfileVerifyUpsell: false, // 默认关闭：隐藏个人主页「你尚未通过认证」等升级认证推广卡片
+    hideInlineWhoToFollow: false, // 默认关闭：隐藏主页、探索页与个人主页信息流中的推荐关注
+    hideDiscoverMoreTweets: false, // 默认关闭：隐藏帖子详情页回复下方的「发现更多」推荐帖子
     autoBlockUnfollowedAds: false, // 默认关闭，需用户在控制面板手动开启
     showAutoBlockToast: true,
     syncAdBlocksAcrossAccounts: false, // 默认关闭：跨账号自动批量拉黑属于自动化写操作，需用户手动开启
@@ -1355,6 +1357,14 @@
         Boolean(state.config.hideProfileVerifyUpsell)
       );
       root.classList.toggle(
+        'xenh-hide-inline-wtf',
+        Boolean(state.config.hideInlineWhoToFollow)
+      );
+      root.classList.toggle(
+        'xenh-hide-discover-more',
+        Boolean(state.config.hideDiscoverMoreTweets)
+      );
+      root.classList.toggle(
         'xenh-hide-grok-drawer',
         Boolean(rightHidden.grok_drawer)
       );
@@ -1442,11 +1452,15 @@
       changedKey === 'hiddenRightSidebarItems' ||
       changedKey === 'hideWhatsHappeningAds' ||
       changedKey === 'hideProfileVerifyUpsell' ||
+      changedKey === 'hideInlineWhoToFollow' ||
+      changedKey === 'hideDiscoverMoreTweets' ||
       changedKey === 'all'
     ) {
       runStep('applyRightSidebarHiding', applyRightSidebarHiding);
       runStep('applyWhatsHappeningAdHiding', applyWhatsHappeningAdHiding);
       runStep('applyProfileVerifyUpsellHiding', applyProfileVerifyUpsellHiding);
+      runStep('applyInlineWhoToFollowHiding', applyInlineWhoToFollowHiding);
+      runStep('applyDiscoverMoreHiding', applyDiscoverMoreHiding);
     }
     if (changedKey === 'expandProfileMediaTabs' || changedKey === 'all') {
       if (!state.config.expandProfileMediaTabs) {
@@ -1772,6 +1786,14 @@
       ko: '프로필 및 트렌드 프로모션',
       es: 'Promociones de perfil y tendencias',
     },
+    sec_feed_recommendations: {
+      'zh-CN': '信息流推荐净化',
+      'zh-TW': '動態推薦淨化',
+      en: 'Feed Recommendations',
+      ja: 'タイムラインのおすすめ',
+      ko: '피드 추천 숨기기',
+      es: 'Recomendaciones del feed',
+    },
     sec_hide_right_sidebar: {
       'zh-CN': '隐藏右侧栏与悬浮入口',
       'zh-TW': '隱藏右側欄與懸浮入口',
@@ -2020,6 +2042,38 @@
       ja: '右側の「いまどうしてる」内のプロモーション項目を除外し、通常のトレンドを残します。',
       ko: '오른쪽 "무슨 일이 일어나고 있나요"의 프로모션 항목만 숨기고 일반 트렌드는 유지합니다.',
       es: 'Filtra los elementos promocionados en "Qué está pasando" conservando las tendencias normales.',
+    },
+    set_hideInlineWhoToFollow_t: {
+      'zh-CN': '隐藏信息流中的推荐关注',
+      'zh-TW': '隱藏動態中的推薦跟隨',
+      en: 'Hide inline "Who to follow"',
+      ja: 'タイムラインの「おすすめユーザー」を非表示',
+      ko: '피드 내 "팔로우 추천" 숨기기',
+      es: 'Ocultar "A quién seguir" en el feed',
+    },
+    set_hideInlineWhoToFollow_d: {
+      'zh-CN': '隐藏主页、探索页与个人主页信息流中穿插的「推荐关注」用户列表。',
+      'zh-TW': '隱藏首頁、探索頁與個人檔案動態中穿插的「推薦跟隨」用戶清單。',
+      en: 'Hides "Who to follow" user recommendation blocks inside Home, Explore, and Profile timelines.',
+      ja: 'ホーム・話題を検索・プロフィールのタイムラインに挟まれるおすすめユーザーを非表示にします。',
+      ko: '홈, 탐색, 프로필 타임라인 중간에 표시되는 추천 사용자 목록을 숨깁니다.',
+      es: 'Oculta los bloques de cuentas recomendadas en Inicio, Explorar y Perfil.',
+    },
+    set_hideDiscoverMoreTweets_t: {
+      'zh-CN': '隐藏帖子页「发现更多」',
+      'zh-TW': '隱藏貼文頁「探索更多」',
+      en: 'Hide "Discover more" on posts',
+      ja: 'ポスト詳細の「もっと見つける」を非表示',
+      ko: '게시물의 "더 찾아보기" 숨기기',
+      es: 'Ocultar "Descubrir más" en publicaciones',
+    },
+    set_hideDiscoverMoreTweets_d: {
+      'zh-CN': '隐藏帖子详情页回复下方的「发现更多（源自于整个 X）」推荐帖子。',
+      'zh-TW': '隱藏貼文詳情頁回覆下方的「探索更多（源自於整個 X）」推薦貼文。',
+      en: 'Hides the "Discover more (Sourced from across X)" recommended posts shown below replies on post pages.',
+      ja: 'ポスト詳細の返信の下に表示される「もっと見つける（X全体から）」のおすすめポストを非表示にします。',
+      ko: '게시물 답글 아래에 표시되는 "더 찾아보기 (X 전반에서)" 추천 게시물을 숨깁니다.',
+      es: 'Oculta las publicaciones recomendadas de "Descubrir más" debajo de las respuestas.',
     },
     set_expandProfileMediaTabs_t: {
       'zh-CN': '展开媒体子标签',
@@ -9400,6 +9454,8 @@
       [data-xenh-right-hidden="1"],
       html.xenh-hide-trend-ads [data-xenh-trend-ad="1"],
       html.xenh-hide-profile-verify-upsell [data-xenh-profile-upsell="1"],
+      html.xenh-hide-inline-wtf [data-xenh-inline-wtf="1"],
+      html.xenh-hide-discover-more [data-xenh-discover-more="1"],
       html.xenh-hide-grok-drawer [data-testid="GrokDrawer"],
       html.xenh-hide-grok-drawer [data-xenh-grok-drawer="1"],
       html.xenh-hide-right-premium_upsell [data-testid="sidebarColumn"] [data-testid="super-upsell-UpsellCardRenderProperties"],
@@ -9464,7 +9520,9 @@
         display: none !important;
       }
       html:not(.xenh-follow-pump-active) [data-testid="cellInnerDiv"].xenh-collapsed-cell > div,
-      [data-testid="cellInnerDiv"].xenh-blocked-tweet-cell > div {
+      [data-testid="cellInnerDiv"].xenh-blocked-tweet-cell > div,
+      html.xenh-hide-inline-wtf [data-testid="cellInnerDiv"].xenh-inline-wtf-cell > div,
+      html.xenh-hide-discover-more [data-testid="cellInnerDiv"].xenh-discover-more-cell > div {
         height: 0 !important;
         min-height: 0 !important;
         max-height: 0 !important;
@@ -9478,7 +9536,9 @@
         pointer-events: none !important;
       }
       html:not(.xenh-follow-pump-active) li[data-index].xenh-collapsed-cell > *,
-      li[data-index].xenh-blocked-tweet-cell > * {
+      li[data-index].xenh-blocked-tweet-cell > *,
+      html.xenh-hide-inline-wtf li[data-index].xenh-inline-wtf-cell > *,
+      html.xenh-hide-discover-more li[data-index].xenh-discover-more-cell > * {
         height: 1px !important;
         min-height: 0 !important;
         max-height: 1px !important;
@@ -31968,6 +32028,25 @@
           ],
         },
         {
+          titleKey: 'sec_feed_recommendations',
+          items: [
+            {
+              type: 'toggle',
+              key: 'hideInlineWhoToFollow',
+              titleKey: 'set_hideInlineWhoToFollow_t',
+              descKey: 'set_hideInlineWhoToFollow_d',
+              iconRenderer: () => createSvgIcon(ICONS.users, '16px'),
+            },
+            {
+              type: 'toggle',
+              key: 'hideDiscoverMoreTweets',
+              titleKey: 'set_hideDiscoverMoreTweets_t',
+              descKey: 'set_hideDiscoverMoreTweets_d',
+              iconRenderer: () => createSvgIcon(ICONS.sparkle, '16px'),
+            },
+          ],
+        },
+        {
           titleKey: 'sec_hide_right_sidebar',
           customRenderer: renderRightSidebarFilterSection,
         },
@@ -34403,6 +34482,541 @@
     profileUpsellScanCache.set(primary, postSig);
   }
 
+  // =========================================================================
+  // 7c. Inline Feed Recommendation Hiding (Who to Follow & Discover More)
+  // =========================================================================
+  const TIMELINE_CELL_EXCLUDE_ANCESTOR_SEL =
+    '[role="dialog"], [aria-modal="true"], [data-testid="sidebarColumn"], #xenh-profile-likes-feed, #xenh-follow-search-results, #xenh-follow-filter-host, #xenh-panel-backdrop, [role="tablist"], [data-xenh-own="1"]';
+  const INLINE_WTF_HARD_EXCLUDE_SEL =
+    'article, [data-testid="trend"], a[href*="src=trend_click"], [data-testid="tweetTextarea_0"], [contenteditable="true"], form[role="search"], [data-testid="UserName"], [data-testid="UserProfileHeader_Items"], [data-testid="editProfileButton"], [role="tablist"], [data-testid="emptyState"]';
+  const INLINE_WTF_CONNECT_LINK_SEL =
+    'a[href^="/i/connect_people"], a[href^="/i/follow_people"], a[href^="/i/related_users"], a[href*="/connect_people"]';
+  const INLINE_WTF_ENTRY_ID_RE =
+    /(?:^|:|-)(?:who-to-follow|who_to_follow|whotofollow|user-recommendation|user_recommendation|profile-who-to-follow|connect-module|people-module|creator-recommendations|creators-for-you|suggestions-module)/i;
+  const INLINE_WTF_HEADING_RE =
+    /^(?:推荐关注|推薦跟隨|推荐用户|推薦用戶|你可能喜欢|你可能也會喜歡|可能想关注|建议关注|建議跟隨|推荐创作者|推薦創作者|为您推荐的创作者|Who to follow|You might like|Suggested for you|Creators for you|People to follow|Accounts to follow|おすすめユーザー|おすすめのアカウント|フォロー候補|팔로우 추천|추천 사용자|A quién seguir|Tal vez te guste|Cuentas recomendadas|Qui suivre|Wem folgen|Chi seguire|Quem seguir)(?:\s*[·•]\s*.*)?$/i;
+  const INLINE_WTF_SHOW_MORE_RE =
+    /^(?:显示更多|顯示更多|Show more|さらに表示|더 보기|Mostrar más|Voir plus|Mehr anzeigen|Mostra altro|Mostrar mais|Показать еще|Daha fazla göster)$/i;
+  const INLINE_WTF_FOLLOW_BTN_TEXT_RE =
+    /^(?:(?:关注|跟隨|正在关注|正在跟隨|取消关注|取消跟隨|已请求|已要求|フォロー|フォロー中|フォロー解除|팔로우|팔로잉|언팔로우|Читать|Вы читаете|متابعة)(?:$|[\s·•:：@])|(?:Follow|Following|Unfollow|Pending|Requested|Seguir|Siguiendo|Dejar de seguir|Suivre|Abonné|Folgen|Folge ich|Segui|Seguire|Takip et|Takip ediliyor|Obserwuj|Volgen)\b)/i;
+
+  const DISCOVER_MORE_ENTRY_ID_RE =
+    /(?:^|:|-)(?:tweetdetailrelatedtweets|discover[-_]?more|related[-_]?tweets|semantic[-_]?core)/i;
+  const DISCOVER_MORE_HEADING_EXACT_RE =
+    /^(?:发现更多|發現更多|探索更多|Discover more|もっと見つける|さらに見つける|더 찾아보기|더 알아보기|Descubrir más|Descubre más|Découvrir plus|En découvrir plus|Mehr entdecken|Descobrir mais|Descubra mais|Scopri di più|Узнать больше|Daha fazlasını keşfet|اكتشف المزيد|Temukan lebih banyak|ค้นพบเพิ่มเติม|Khám phá thêm)$/i;
+  const DISCOVER_MORE_HEADING_PREFIX_RE =
+    /^(?:发现更多|發現更多|探索更多|Discover more|もっと見つける|さらに見つける|더 찾아보기|더 알아보기|Descubrir más|Descubre más|Découvrir plus|En découvrir plus|Mehr entdecken|Descobrir mais|Descubra mais|Scopri di più|Узнать больше|Daha fazlasını keşfet|اكتشف المزيد|Temukan lebih banyak|ค้นพบเพิ่มเติม|Khám phá thêm)(?:[\s·•\-:|]|(?=[A-Z\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]))/i;
+  const DISCOVER_MORE_SUBTITLE_RE =
+    /(?:源自于?整个\s*X|源自於?整個\s*X|来自整个\s*X|來自整個\s*X|來自\s*X\s*各處|Sourced from across\s*X|From across\s*X|X\s*全体から|X\s*전반에서|(?:Obtenido|Procedente)\s+de\s+todo\s*X|Provenant\s+de\s+tout\s*X|Aus\s+ganz\s*X|De\s+todo\s+o\s*X|Da\s+tutto\s*X)/i;
+
+  const timelineCellEntryIdCache = new WeakMap(); // cell -> { sig, entryId }
+  const inlineWtfCellClassCache = new WeakMap(); // cell -> { sig, kind }
+  const discoverMoreHeaderCache = new WeakMap(); // cell -> { sig, isHeader }
+  let inlineWtfWasMarked = false;
+  let discoverMoreWasMarked = false;
+
+  function parseCellTranslateY(cell) {
+    if (!cell || !cell.style) return NaN;
+    const tr = cell.style.transform || '';
+    if (!tr) return NaN;
+    const m =
+      tr.match(/translateY\(\s*(-?\d+(?:\.\d+)?)px\s*\)/i) ||
+      tr.match(/translate3d\(\s*[^,]+,\s*(-?\d+(?:\.\d+)?)px/i);
+    return m ? parseFloat(m[1]) : NaN;
+  }
+
+  function collectPrimaryTimelineCellGroups(primary) {
+    const groups = new Map();
+    if (!primary) return groups;
+    const classicCells = primary.querySelectorAll('[data-testid="cellInnerDiv"]');
+    const rawCells =
+      classicCells.length > 0 ? classicCells : primary.querySelectorAll('ul > li[data-index]');
+    for (let i = 0; i < rawCells.length; i++) {
+      const cell = rawCells[i];
+      if (!isElementNode(cell) || !cell.parentElement) continue;
+      if (cell.closest && cell.closest(TIMELINE_CELL_EXCLUDE_ANCESTOR_SEL)) continue;
+      const outerAside = cell.closest && cell.closest('aside');
+      if (outerAside && !primary.contains(outerAside)) continue;
+      const parent = cell.parentElement;
+      if (parent.closest && parent.closest('[data-testid="cellInnerDiv"], li[data-index]')) continue;
+      let orderKind = 2;
+      let orderVal = i;
+      if (cell.hasAttribute('data-index')) {
+        const idx = Number(cell.getAttribute('data-index'));
+        if (Number.isFinite(idx)) {
+          orderKind = 0;
+          orderVal = idx;
+        }
+      }
+      if (orderKind === 2) {
+        const ty = parseCellTranslateY(cell);
+        if (Number.isFinite(ty)) {
+          orderKind = 1;
+          orderVal = ty;
+        }
+      }
+      let list = groups.get(parent);
+      if (!list) {
+        list = [];
+        groups.set(parent, list);
+      }
+      list.push({ cell, orderKind, orderVal, domIdx: i });
+    }
+    for (const list of groups.values()) {
+      if (list.length > 1) {
+        list.sort((a, b) => {
+          if (a.orderKind === b.orderKind && a.orderVal !== b.orderVal) {
+            return a.orderVal - b.orderVal;
+          }
+          return a.domIdx - b.domIdx;
+        });
+      }
+    }
+    return groups;
+  }
+
+  function getTimelineCellEntryId(cell) {
+    if (!cell || typeof walkFiber !== 'function') return '';
+    const txt = cell.textContent || '';
+    const sig = `${cell.childElementCount}|${txt.length}|${txt.slice(0, 24)}`;
+    const cached = timelineCellEntryIdCache.get(cell);
+    if (cached && cached.sig === sig) return cached.entryId;
+    let entryId = '';
+    try {
+      const found = walkFiber(cell, 10, (cur) => {
+        const p = cur.memoizedProps;
+        if (!p || typeof p !== 'object') return undefined;
+        const cand =
+          (typeof p.entryId === 'string' && p.entryId) ||
+          (typeof p.moduleEntryId === 'string' && p.moduleEntryId) ||
+          (p.entry && typeof p.entry.entryId === 'string' && p.entry.entryId) ||
+          (p.item && typeof p.item.entryId === 'string' && p.item.entryId) ||
+          (p.item && typeof p.item.__id === 'string' && p.item.__id) ||
+          (p.timelineModule &&
+            typeof p.timelineModule.entryId === 'string' &&
+            p.timelineModule.entryId) ||
+          '';
+        return cand || undefined;
+      });
+      if (typeof found === 'string') entryId = found;
+    } catch (_) {}
+    timelineCellEntryIdCache.set(cell, { sig, entryId });
+    return entryId;
+  }
+
+  function isInlineWtfTargetRoute() {
+    const p = location.pathname || '';
+    if (p === '/' || p === '/home' || p === '/home/') return true;
+    if (p === '/explore' || p.startsWith('/explore/')) return true;
+    const pr = parseProfileRoute();
+    if (pr && pr.sub !== 'affiliates') return true;
+    return false;
+  }
+
+  function hasUserFollowButton(el) {
+    if (!el) return false;
+    if (
+      el.querySelector(
+        'button[data-testid$="-follow"], button[data-testid$="-unfollow"], button[data-testid$="-cancel"]'
+      )
+    ) {
+      return true;
+    }
+    const btns = el.querySelectorAll('button, [role="button"]');
+    for (let i = 0; i < btns.length; i++) {
+      const btn = btns[i];
+      const aria = (btn.getAttribute('aria-label') || '').trim();
+      const txt = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+      if (
+        (aria && INLINE_WTF_FOLLOW_BTN_TEXT_RE.test(aria)) ||
+        (txt && txt.length <= 24 && INLINE_WTF_FOLLOW_BTN_TEXT_RE.test(txt))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function hasUserProfileHandleLink(el) {
+    if (!el) return false;
+    const dataHref = (el.getAttribute && el.getAttribute('data-href')) || '';
+    if (dataHref.startsWith('/')) {
+      const segs = dataHref.split('?')[0].split('#')[0].slice(1).split('/').filter(Boolean);
+      if (segs.length === 1 && !RESERVED_X_ROOTS.has(segs[0].toLowerCase())) return true;
+    }
+    const links = el.querySelectorAll('a[href^="/"]');
+    for (let i = 0; i < links.length; i++) {
+      const href = (links[i].getAttribute('href') || '').split('?')[0].split('#')[0];
+      const segs = href.slice(1).split('/').filter(Boolean);
+      if (segs.length === 1 && !RESERVED_X_ROOTS.has(segs[0].toLowerCase())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function classifyInlineWtfCell(cell) {
+    if (!isElementNode(cell)) return '';
+    const rawTxt = cell.textContent || '';
+    const sig = `${cell.childElementCount}|${rawTxt.length}|${rawTxt.slice(0, 28)}|${rawTxt.slice(-20)}`;
+    const cached = inlineWtfCellClassCache.get(cell);
+    if (cached && cached.sig === sig) return cached.kind;
+    const kind = computeInlineWtfCellKind(cell, rawTxt);
+    inlineWtfCellClassCache.set(cell, { sig, kind });
+    return kind;
+  }
+
+  function computeInlineWtfCellKind(cell, rawTxt) {
+    if (cell.querySelector(INLINE_WTF_HARD_EXCLUDE_SEL)) return '';
+    if (
+      (typeof cell.matches === 'function' && cell.matches('[data-who-to-follow]')) ||
+      cell.querySelector('[data-who-to-follow]')
+    ) {
+      return 'module';
+    }
+    const txt = (rawTxt || '').replace(/\s+/g, ' ').trim();
+    const hasConnectLink = Boolean(cell.querySelector(INLINE_WTF_CONNECT_LINK_SEL));
+    const hasClassicUserCell = Boolean(cell.querySelector('[data-testid="UserCell"]'));
+    const hasFollowBtn = hasUserFollowButton(cell);
+    const hasUserLink = hasUserProfileHandleLink(cell);
+
+    if (hasConnectLink) {
+      if (hasClassicUserCell || hasFollowBtn) return 'module';
+      if (txt.length <= 80) return 'footer_connect';
+    }
+    if (hasClassicUserCell && (hasFollowBtn || hasUserLink)) {
+      return 'user';
+    }
+    // New X (Base UI) user recommendation row without data-testid="UserCell"
+    if (
+      hasFollowBtn &&
+      hasUserLink &&
+      (Boolean(cell.querySelector('img')) || /(?:^|\s)@[A-Za-z0-9_]{1,20}\b/.test(txt))
+    ) {
+      return 'user';
+    }
+    const entryId = getTimelineCellEntryId(cell);
+    if (entryId && INLINE_WTF_ENTRY_ID_RE.test(entryId)) {
+      return 'module';
+    }
+    if (!hasFollowBtn && txt.length >= 2 && txt.length <= 80 && INLINE_WTF_HEADING_RE.test(txt)) {
+      return 'header';
+    }
+    if (!hasFollowBtn && txt.length >= 2 && txt.length <= 32 && INLINE_WTF_SHOW_MORE_RE.test(txt)) {
+      return 'footer_more';
+    }
+    if (
+      txt.length === 0 &&
+      !cell.querySelector('img, video, svg, button, a[href], input, textarea')
+    ) {
+      return 'spacer';
+    }
+    return '';
+  }
+
+  function clearInlineWtfMarks() {
+    if (!inlineWtfWasMarked) return;
+    inlineWtfWasMarked = false;
+    document.querySelectorAll('.xenh-inline-wtf-cell').forEach((el) => {
+      el.classList.remove('xenh-inline-wtf-cell');
+    });
+    document.querySelectorAll('[data-xenh-inline-wtf="1"]').forEach((el) => {
+      el.removeAttribute('data-xenh-inline-wtf');
+    });
+  }
+
+  function applyInlineWhoToFollowHiding() {
+    if (!state.config.hideInlineWhoToFollow || !isInlineWtfTargetRoute()) {
+      clearInlineWtfMarks();
+      return;
+    }
+
+    const primary = getPrimaryColumn() || document.querySelector('main');
+    if (!primary) return;
+
+    const matchedCells = new Set();
+    const matchedContainers = new Set();
+    const groups = collectPrimaryTimelineCellGroups(primary);
+
+    for (const items of groups.values()) {
+      const n = items.length;
+      if (n === 0) continue;
+      const kinds = new Array(n);
+      const hideFlags = new Array(n).fill(false);
+
+      for (let i = 0; i < n; i++) {
+        const k = classifyInlineWtfCell(items[i].cell);
+        kinds[i] = k;
+        if (k === 'module' || k === 'user' || k === 'footer_connect') {
+          hideFlags[i] = true;
+        }
+      }
+
+      // Attach module header immediately preceding a confirmed Who-to-follow user/module/footer
+      for (let i = 0; i < n; i++) {
+        if (kinds[i] !== 'header') continue;
+        for (let step = 1; step <= 2 && i + step < n; step++) {
+          const nk = kinds[i + step];
+          if (nk === 'spacer') continue;
+          if (nk === 'user' || nk === 'module' || nk === 'footer_connect') {
+            hideFlags[i] = true;
+          }
+          break;
+        }
+      }
+
+      // Attach generic "Show more" footer ONLY when immediately following a confirmed Who-to-follow user/module
+      for (let i = 0; i < n; i++) {
+        if (kinds[i] !== 'footer_more') continue;
+        for (let step = 1; step <= 2 && i - step >= 0; step++) {
+          const pk = kinds[i - step];
+          if (pk === 'spacer') continue;
+          if (pk === 'user' || pk === 'module') {
+            hideFlags[i] = true;
+          }
+          break;
+        }
+      }
+
+      // Collapse empty spacer cells strictly sandwiched inside a hidden Who-to-follow module
+      for (let i = 1; i < n - 1; i++) {
+        if (kinds[i] !== 'spacer') continue;
+        let prevHidden = false;
+        for (let step = 1; step <= 2 && i - step >= 0; step++) {
+          if (kinds[i - step] === 'spacer') continue;
+          prevHidden = hideFlags[i - step];
+          break;
+        }
+        let nextHidden = false;
+        for (let step = 1; step <= 2 && i + step < n; step++) {
+          if (kinds[i + step] === 'spacer') continue;
+          nextHidden = hideFlags[i + step];
+          break;
+        }
+        if (prevHidden && nextHidden) {
+          hideFlags[i] = true;
+        }
+      }
+
+      for (let i = 0; i < n; i++) {
+        if (hideFlags[i]) matchedCells.add(items[i].cell);
+      }
+    }
+
+    // Fallback for non-virtualized standalone Who-to-follow containers inside primary (e.g. Base UI section/aside)
+    const fallbackNodes = primary.querySelectorAll(
+      'section, aside[role="complementary"], [data-who-to-follow]'
+    );
+    for (let i = 0; i < fallbackNodes.length; i++) {
+      const node = fallbackNodes[i];
+      if (!isElementNode(node)) continue;
+      if (node.closest && node.closest(TIMELINE_CELL_EXCLUDE_ANCESTOR_SEL)) continue;
+      if (node.closest && node.closest('[data-testid="cellInnerDiv"], li[data-index]')) continue;
+      if (node.querySelector('[data-testid="cellInnerDiv"], li[data-index]')) continue;
+      if (node.querySelector(INLINE_WTF_HARD_EXCLUDE_SEL)) continue;
+      const hasWtfAttr =
+        (typeof node.matches === 'function' && node.matches('[data-who-to-follow]')) ||
+        Boolean(node.querySelector('[data-who-to-follow]'));
+      const hasConnect = Boolean(node.querySelector(INLINE_WTF_CONNECT_LINK_SEL));
+      const hasFollowBtn = hasUserFollowButton(node);
+      const headingEl = node.querySelector('h1, h2, h3, [role="heading"]');
+      const headingTxt = headingEl ? (headingEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      if (
+        hasWtfAttr ||
+        (hasConnect && (hasFollowBtn || INLINE_WTF_HEADING_RE.test(headingTxt))) ||
+        (hasFollowBtn && hasUserProfileHandleLink(node) && INLINE_WTF_HEADING_RE.test(headingTxt))
+      ) {
+        matchedContainers.add(node);
+      }
+    }
+
+    if (inlineWtfWasMarked || matchedCells.size > 0 || matchedContainers.size > 0) {
+      document.querySelectorAll('.xenh-inline-wtf-cell').forEach((el) => {
+        if (!matchedCells.has(el)) el.classList.remove('xenh-inline-wtf-cell');
+      });
+      for (const cell of matchedCells) {
+        inlineWtfWasMarked = true;
+        if (!cell.classList.contains('xenh-inline-wtf-cell')) {
+          cell.classList.add('xenh-inline-wtf-cell');
+        }
+      }
+      document.querySelectorAll('[data-xenh-inline-wtf="1"]').forEach((el) => {
+        if (!matchedContainers.has(el)) el.removeAttribute('data-xenh-inline-wtf');
+      });
+      for (const node of matchedContainers) {
+        inlineWtfWasMarked = true;
+        if (node.getAttribute('data-xenh-inline-wtf') !== '1') {
+          node.setAttribute('data-xenh-inline-wtf', '1');
+        }
+      }
+      if (matchedCells.size === 0 && matchedContainers.size === 0) {
+        inlineWtfWasMarked = false;
+      }
+    }
+  }
+
+  function hasFocalTweetInside(el) {
+    if (!el) return false;
+    const arts = el.querySelectorAll('article');
+    for (let i = 0; i < arts.length; i++) {
+      if (isFocalTweetArticle(arts[i])) return true;
+    }
+    return false;
+  }
+
+  function isDiscoverMoreHeaderCell(cell) {
+    if (!isElementNode(cell)) return false;
+    const rawTxt = cell.textContent || '';
+    const sig = `${cell.childElementCount}|${rawTxt.length}|${rawTxt.slice(0, 32)}`;
+    const cached = discoverMoreHeaderCache.get(cell);
+    if (cached && cached.sig === sig) return cached.isHeader;
+    const isHeader = computeIsDiscoverMoreHeaderCell(cell, rawTxt);
+    discoverMoreHeaderCache.set(cell, { sig, isHeader });
+    return isHeader;
+  }
+
+  function computeIsDiscoverMoreHeaderCell(cell, rawTxt) {
+    if (
+      cell.querySelector(
+        'article, [data-testid="UserCell"], [data-testid="tweetTextarea_0"], [contenteditable="true"], textarea, input'
+      )
+    ) {
+      return false;
+    }
+    const entryId = getTimelineCellEntryId(cell);
+    if (entryId && DISCOVER_MORE_ENTRY_ID_RE.test(entryId)) {
+      return true;
+    }
+    const txt = (rawTxt || '').replace(/\s+/g, ' ').trim();
+    if (txt.length < 4 || txt.length > 120) return false;
+    // Strongest cross-language anchor: "Discover more" + "Sourced from across X" (or localized equivalent)
+    if (DISCOVER_MORE_HEADING_PREFIX_RE.test(txt) && DISCOVER_MORE_SUBTITLE_RE.test(txt)) {
+      return true;
+    }
+    // Fallback when X renders heading-only divider without subtitle (strictly no buttons or links)
+    if (
+      !cell.querySelector('a[href], button, [role="button"]') &&
+      DISCOVER_MORE_HEADING_EXACT_RE.test(txt)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function clearDiscoverMoreMarks() {
+    if (!discoverMoreWasMarked) return;
+    discoverMoreWasMarked = false;
+    document.querySelectorAll('.xenh-discover-more-cell').forEach((el) => {
+      el.classList.remove('xenh-discover-more-cell');
+    });
+    document.querySelectorAll('[data-xenh-discover-more="1"]').forEach((el) => {
+      el.removeAttribute('data-xenh-discover-more');
+    });
+  }
+
+  function applyDiscoverMoreHiding() {
+    if (!state.config.hideDiscoverMoreTweets || !STATUS_PATH_RE.test(location.pathname)) {
+      clearDiscoverMoreMarks();
+      return;
+    }
+
+    const primary = getPrimaryColumn() || document.querySelector('main');
+    if (!primary) return;
+
+    const matchedCells = new Set();
+    const matchedContainers = new Set();
+    const groups = collectPrimaryTimelineCellGroups(primary);
+
+    for (const items of groups.values()) {
+      const n = items.length;
+      if (n === 0) continue;
+
+      let focalIdx = -1;
+      for (let i = 0; i < n; i++) {
+        if (hasFocalTweetInside(items[i].cell)) {
+          focalIdx = i;
+          break;
+        }
+      }
+
+      let dividerIdx = -1;
+      const startIdx = focalIdx >= 0 ? focalIdx + 1 : 0;
+      for (let i = startIdx; i < n; i++) {
+        if (isDiscoverMoreHeaderCell(items[i].cell)) {
+          dividerIdx = i;
+          break;
+        }
+      }
+
+      if (dividerIdx >= 0) {
+        for (let i = dividerIdx; i < n; i++) {
+          if (hasFocalTweetInside(items[i].cell)) break;
+          matchedCells.add(items[i].cell);
+        }
+      } else {
+        // Fallback if user scrolled past the divider cell: only hide cells explicitly tagged via Fiber entryId
+        for (let i = startIdx; i < n; i++) {
+          const cell = items[i].cell;
+          if (hasFocalTweetInside(cell)) continue;
+          const entryId = getTimelineCellEntryId(cell);
+          if (entryId && DISCOVER_MORE_ENTRY_ID_RE.test(entryId)) {
+            matchedCells.add(cell);
+          }
+        }
+      }
+    }
+
+    // Fallback for New X (Base UI) rendering "Discover more" in a separate <section> sibling after replies
+    if (matchedCells.size === 0) {
+      const sections = primary.querySelectorAll('section');
+      for (let i = 0; i < sections.length; i++) {
+        const sec = sections[i];
+        if (!isElementNode(sec)) continue;
+        if (sec.closest && sec.closest(TIMELINE_CELL_EXCLUDE_ANCESTOR_SEL)) continue;
+        if (hasFocalTweetInside(sec)) continue;
+        if (sec.querySelector('[data-testid="tweetTextarea_0"], [contenteditable="true"]')) continue;
+        const headingEl = sec.querySelector('h1, h2, h3, [role="heading"]');
+        const headingTxt = headingEl
+          ? (headingEl.textContent || '').replace(/\s+/g, ' ').trim()
+          : '';
+        if (!headingTxt || !DISCOVER_MORE_HEADING_EXACT_RE.test(headingTxt)) continue;
+        const headerBox = headingEl.parentElement || sec;
+        const headerTxt = (headerBox.textContent || '').replace(/\s+/g, ' ').trim();
+        const entryId = getTimelineCellEntryId(sec);
+        if (
+          DISCOVER_MORE_SUBTITLE_RE.test(headerTxt) ||
+          (entryId && DISCOVER_MORE_ENTRY_ID_RE.test(entryId))
+        ) {
+          matchedContainers.add(sec);
+        }
+      }
+    }
+
+    if (discoverMoreWasMarked || matchedCells.size > 0 || matchedContainers.size > 0) {
+      document.querySelectorAll('.xenh-discover-more-cell').forEach((el) => {
+        if (!matchedCells.has(el)) el.classList.remove('xenh-discover-more-cell');
+      });
+      for (const cell of matchedCells) {
+        discoverMoreWasMarked = true;
+        if (!cell.classList.contains('xenh-discover-more-cell')) {
+          cell.classList.add('xenh-discover-more-cell');
+        }
+      }
+      document.querySelectorAll('[data-xenh-discover-more="1"]').forEach((el) => {
+        if (!matchedContainers.has(el)) el.removeAttribute('data-xenh-discover-more');
+      });
+      for (const sec of matchedContainers) {
+        discoverMoreWasMarked = true;
+        if (sec.getAttribute('data-xenh-discover-more') !== '1') {
+          sec.setAttribute('data-xenh-discover-more', '1');
+        }
+      }
+      if (matchedCells.size === 0 && matchedContainers.size === 0) {
+        discoverMoreWasMarked = false;
+      }
+    }
+  }
+
   function collectRightSidebarManageItems() {
     const detected = new Map();
     const sidebar = getSidebarColumn();
@@ -36756,7 +37370,11 @@
       step(scanMediaLightboxDialogs);
     }
     if (full || f.main || f.layers) step(processSensitiveContent);
-    if (full || f.main) step(applyProfileVerifyUpsellHiding);
+    if (full || f.main) {
+      step(applyProfileVerifyUpsellHiding);
+      step(applyInlineWhoToFollowHiding);
+      step(applyDiscoverMoreHiding);
+    }
     if (full || f.main || f.chrome) {
       step(processProfileMediaTabs);
       step(processProfileLikesTab);
@@ -36881,6 +37499,16 @@
             processProfileLikesTab();
           } catch (_) {}
         }
+      }
+      if (cfg.hideInlineWhoToFollow) {
+        try {
+          applyInlineWhoToFollowHiding();
+        } catch (_) {}
+      }
+      if (cfg.hideDiscoverMoreTweets) {
+        try {
+          applyDiscoverMoreHiding();
+        } catch (_) {}
       }
     }
     if (addedArticles && addedArticles.length > 0) {

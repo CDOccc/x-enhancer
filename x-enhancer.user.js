@@ -7505,6 +7505,22 @@
     );
   }
 
+  function pauseMediaInsideElement(el) {
+    if (!el || !el.getElementsByTagName) return;
+    const videos = el.getElementsByTagName('video');
+    for (let i = 0; i < videos.length; i++) {
+      try {
+        if (!videos[i].paused) videos[i].pause();
+      } catch (_) {}
+    }
+    const audios = el.getElementsByTagName('audio');
+    for (let i = 0; i < audios.length; i++) {
+      try {
+        if (!audios[i].paused) audios[i].pause();
+      } catch (_) {}
+    }
+  }
+
   function hideTweetsByUserIdsInDom(uidSet) {
     if (!state.config.hideBlockedTweetsInDom || !uidSet || uidSet.size === 0) return;
     const isDetailPage = STATUS_PATH_RE.test(location.pathname);
@@ -7520,6 +7536,7 @@
       if (cell) {
         cell.classList.add('xenh-blocked-tweet-cell');
         cell.setAttribute('data-xenh-blocked-uid', String(meta.userId));
+        pauseMediaInsideElement(cell);
       }
     });
   }
@@ -9607,6 +9624,7 @@
         margin-bottom: 0 !important;
         border-width: 0 !important;
         opacity: 0 !important;
+        visibility: hidden !important;
         pointer-events: none !important;
       }
       html:not(.xenh-follow-pump-active) li[data-index].xenh-collapsed-cell > *,
@@ -9621,7 +9639,18 @@
         margin: 0 !important;
         border-width: 0 !important;
         opacity: 0 !important;
+        visibility: hidden !important;
         pointer-events: none !important;
+      }
+      [data-testid="cellInnerDiv"].xenh-blocked-tweet-cell > div video,
+      [data-testid="cellInnerDiv"].xenh-blocked-tweet-cell > div audio,
+      li[data-index].xenh-blocked-tweet-cell > * video,
+      li[data-index].xenh-blocked-tweet-cell > * audio,
+      html.xenh-hide-discover-more [data-testid="cellInnerDiv"].xenh-discover-more-cell > div video,
+      html.xenh-hide-discover-more [data-testid="cellInnerDiv"].xenh-discover-more-cell > div audio,
+      html.xenh-hide-discover-more li[data-index].xenh-discover-more-cell > * video,
+      html.xenh-hide-discover-more li[data-index].xenh-discover-more-cell > * audio {
+        display: none !important;
       }
       /* Keep :has() in a separate rule so older Firefox (<121 / ESR 115) never drops the fallback above */
       html.xenh-hide-following-active:not(.xenh-follow-pump-active) [data-testid="primaryColumn"] [data-testid="cellInnerDiv"]:not(.xenh-keep-newly-followed):has([data-testid="UserCell"] button[data-testid$="-unfollow"]) > div,
@@ -9636,6 +9665,7 @@
         margin-bottom: 0 !important;
         border-width: 0 !important;
         opacity: 0 !important;
+        visibility: hidden !important;
         pointer-events: none !important;
       }
       html.xenh-hide-following-active:not(.xenh-follow-pump-active) main ul > li[data-index]:not(.xenh-keep-newly-followed):has(button[aria-label^="取消关注"], button[aria-label^="取消跟隨"], button[aria-label^="Unfollow" i], button[aria-label^="フォロー解除"], button[aria-label^="언팔로우"], button[aria-label^="Dejar de seguir" i], button[aria-label^="取消请求"], button[aria-label^="取消要求"], button[aria-label^="Cancel follow" i]) > * {
@@ -9647,6 +9677,7 @@
         margin: 0 !important;
         border-width: 0 !important;
         opacity: 0 !important;
+        visibility: hidden !important;
         pointer-events: none !important;
       }
       html.xenh-hide-following-active [data-testid="primaryColumn"] section,
@@ -20643,6 +20674,7 @@
       if (shouldHideCell) {
         cell.classList.add('xenh-blocked-tweet-cell');
         cell.setAttribute('data-xenh-blocked-uid', info.userId);
+        pauseMediaInsideElement(cell);
       } else if (cell.classList.contains('xenh-blocked-tweet-cell')) {
         cell.classList.remove('xenh-blocked-tweet-cell');
         cell.removeAttribute('data-xenh-blocked-uid');
@@ -35272,6 +35304,8 @@
     ) {
       reconcileClassSet(markedDiscoverMoreCells, matchedCells, 'xenh-discover-more-cell');
       reconcileAttrSet(markedDiscoverMoreContainers, matchedContainers, 'data-xenh-discover-more');
+      for (const el of matchedCells) pauseMediaInsideElement(el);
+      for (const el of matchedContainers) pauseMediaInsideElement(el);
     }
   }
 

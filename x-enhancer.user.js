@@ -4526,7 +4526,19 @@
       if (category === 'follow' || category === 'block') {
         state.followingCacheByUid.delete(accountUid);
         if (targetUserId) {
-          cancelQueuedRetryItem(accountUid, category, targetUserId);
+          if (meta.hasRetrySnapshot) {
+            if (meta.preDispatchRetry) {
+              cancelQueuedRetryItem(accountUid, category, targetUserId, '', {
+                expectedRev: meta.preDispatchRetry.rev,
+                expectedUpdatedAt: meta.preDispatchRetry.updatedAt,
+                maxUpdatedAt: Number(meta.dispatchedAt) || 0,
+              });
+            }
+          } else {
+            cancelQueuedRetryItem(accountUid, category, targetUserId, meta.dispatchedAt ? '' : action, {
+              maxUpdatedAt: Number(meta.dispatchedAt) || 0,
+            });
+          }
         }
       }
       return;
@@ -4679,6 +4691,18 @@
               meta.accountHandle = getLoggedInHandle();
               meta.dispatchedAt = Date.now();
               meta.sendBody = serializeRequestBodySafe(body);
+              if (meta.kind === 'follow_write' || meta.kind === 'block_write') {
+                const snapCat = meta.kind === 'block_write' ? 'block' : 'follow';
+                const snapTargetUid = extractTargetUserIdFromRequest(meta.url, meta.sendBody || '');
+                if (meta.accountUid && snapTargetUid) {
+                  meta.hasRetrySnapshot = true;
+                  meta.preDispatchRetry = snapshotQueuedRetryRevision(
+                    meta.accountUid,
+                    snapCat,
+                    snapTargetUid
+                  );
+                }
+              }
               if (meta.kind === 'follow_list' && meta.sendBody) {
                 observeAnyGqlOpen(meta.url, meta.sendBody);
               }
@@ -4943,6 +4967,24 @@
             }
           }
 
+          const fetchAccountUid =
+            kind === 'follow_write' || kind === 'block_write' || kind === 'follow_list'
+              ? getLoggedInUserId()
+              : '';
+          let fetchHasRetrySnapshot = false;
+          let fetchPreDispatchRetry = null;
+          if ((kind === 'follow_write' || kind === 'block_write') && fetchAccountUid) {
+            const snapCat = kind === 'block_write' ? 'block' : 'follow';
+            const snapTargetUid = extractTargetUserIdFromRequest(urlStr, sendBody || '');
+            if (snapTargetUid) {
+              fetchHasRetrySnapshot = true;
+              fetchPreDispatchRetry = snapshotQueuedRetryRevision(
+                fetchAccountUid,
+                snapCat,
+                snapTargetUid
+              );
+            }
+          }
           const meta = {
             url: urlStr,
             kind,
@@ -4951,14 +4993,13 @@
             reqHeaders,
             sendBody,
             dispatchedAt: Date.now(),
-            accountUid:
-              kind === 'follow_write' || kind === 'block_write' || kind === 'follow_list'
-                ? getLoggedInUserId()
-                : '',
+            accountUid: fetchAccountUid,
             accountHandle:
               kind === 'follow_write' || kind === 'block_write' || kind === 'follow_list'
                 ? getLoggedInHandle()
                 : '',
+            hasRetrySnapshot: fetchHasRetrySnapshot,
+            preDispatchRetry: fetchPreDispatchRetry,
           };
 
           const finishFollowTrack = (statusNum) => {
@@ -6238,6 +6279,34 @@
     return { screenName, name };
   }
 
+  let retryItemRevSeq = 0;
+
+  function makeRetryItemRevision(now) {
+    retryItemRevSeq = (retryItemRevSeq + 1) % 1_000_000;
+    return `${now}_${retryItemRevSeq}_${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  function snapshotQueuedRetryRevision(accountUid, category, targetUserId) {
+    const uid = String(accountUid || '').trim();
+    const tid = String(targetUserId || '').trim();
+    if (!uid || !tid || !category) return null;
+    try {
+      const store = loadRateLimitStore();
+      const bucket = store?.byAccount?.[uid];
+      if (!bucket || !Array.isArray(bucket.queue) || bucket.queue.length === 0) return null;
+      const id = `${category}:${tid}`;
+      const item = bucket.queue.find((q) => q && q.id === id && q.accountUid === uid);
+      if (!item) return null;
+      return {
+        rev: String(item.rev || ''),
+        action: String(item.action || ''),
+        updatedAt: Number(item.updatedAt || item.createdAt) || 0,
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   function enqueueRateLimitRetry(opts) {
     if (!opts || !opts.accountUid || !opts.targetUserId) return null;
     const accountUid = String(opts.accountUid).trim();
@@ -6258,9 +6327,11 @@
     const cdUntil = getAccountCooldownUntil(accountUid, category);
     const retryAt = Math.max(Number(opts.retryAt) || now + 60_000, cdUntil);
 
+    const rev = makeRetryItemRevision(now);
     let item = bucket.queue.find((q) => q.id === id && q.accountUid === accountUid);
     if (item) {
       item.action = action;
+      item.rev = rev;
       if (resolved.screenName) item.screenName = resolved.screenName;
       if (resolved.name) item.name = resolved.name;
       if (opts.accountHandle) item.accountHandle = String(opts.accountHandle).replace(/^@/, '');
@@ -6281,6 +6352,7 @@
       }
       item = {
         id,
+        rev,
         category,
         action,
         targetUserId,
@@ -6322,17 +6394,31 @@
     return item;
   }
 
-  function cancelQueuedRetryItem(accountUid, category, targetUserId, expectedAction = '') {
+  function cancelQueuedRetryItem(accountUid, category, targetUserId, expectedAction = '', opts = {}) {
     const uid = String(accountUid || '').trim();
     const id = `${category}:${String(targetUserId || '').trim()}`;
     const actionFilter = expectedAction ? String(expectedAction) : '';
+    const expectedRev = opts && opts.expectedRev ? String(opts.expectedRev) : '';
+    const expectedUpdatedAt = Number(opts && opts.expectedUpdatedAt) || 0;
+    const maxUpdatedAt = Number(opts && opts.maxUpdatedAt) || 0;
     state.rateLimitStore = loadRateLimitStore();
     const bucket = state.rateLimitStore?.byAccount?.[uid];
     if (!bucket || !Array.isArray(bucket.queue) || bucket.queue.length === 0) return false;
     const before = bucket.queue.length;
-    bucket.queue = bucket.queue.filter(
-      (q) => !(q && q.id === id && (!actionFilter || q.action === actionFilter))
-    );
+    bucket.queue = bucket.queue.filter((q) => {
+      if (!q || q.id !== id) return true;
+      if (actionFilter && q.action !== actionFilter) return true;
+      if (expectedRev) {
+        if (String(q.rev || '') !== expectedRev) return true;
+      } else if (expectedUpdatedAt > 0) {
+        const itemTs = Number(q.updatedAt || q.createdAt) || 0;
+        if (q.rev || itemTs > expectedUpdatedAt) return true;
+      } else if (maxUpdatedAt > 0) {
+        const itemTs = Number(q.updatedAt || q.createdAt) || 0;
+        if (itemTs > maxUpdatedAt) return true;
+      }
+      return false;
+    });
     if (bucket.queue.length !== before) {
       saveRateLimitStore(state.rateLimitStore);
       requestPanelRender();
@@ -6431,18 +6517,25 @@
           expiresAt: Number(parsed.expiresAt),
           origin: parsed.origin ? String(parsed.origin) : '',
           token: parsed.token ? String(parsed.token) : '',
+          wl: parsed.wl === true,
         };
       }
     } catch (_) {}
     return null;
   }
 
-  function writeAccountLeaseEntry(lockKey, owner, expiresAt, origin = '', token = '') {
+  function writeAccountLeaseEntry(lockKey, owner, expiresAt, origin = '', token = '', wl = false) {
     const storageKey = getAccountLeaseStorageKey(lockKey);
     if (owner && expiresAt > Date.now()) {
       storageSetRaw(
         storageKey,
-        JSON.stringify({ owner, expiresAt, origin: origin || '', token: token || '' })
+        JSON.stringify({
+          owner,
+          expiresAt,
+          origin: origin || '',
+          token: token || '',
+          wl: Boolean(wl),
+        })
       );
     } else {
       storageSetRaw(storageKey, '');
@@ -6454,9 +6547,10 @@
       return false;
     }
     // Web Locks are strictly per-origin, while GM storage is shared across x.com / twitter.com / mobile.*.
-    // Only treat an unexpired lease from the SAME origin as a crashed/closed previous tab.
+    // Only treat an unexpired same-origin lease as a crashed previous tab when that holder ALSO held a Web Lock
+    // (`rec.wl === true`); otherwise a non-Web-Lock tab on the same origin could still be actively running.
     const isSameOriginCrash = Boolean(
-      webLockSupported && currentOrigin && rec.origin && rec.origin === currentOrigin
+      webLockSupported && rec.wl === true && currentOrigin && rec.origin && rec.origin === currentOrigin
     );
     return !isSameOriginCrash;
   }
@@ -6550,7 +6644,7 @@
   async function acquireAccountLease(scope, accountUid, ttlMs = 60_000) {
     const lockKey = `${scope}:${String(accountUid || '').trim()}`;
     // Strict intra-tab mutual exclusion: reject re-entry synchronously before any await
-    if (heldLocalLeases.has(lockKey)) return false;
+    if (heldLocalLeases.has(lockKey)) return '';
     const token = `${TAB_INSTANCE_ID}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
     heldLocalLeases.set(lockKey, token);
     ensureLeasePagehideCleanup();
@@ -6560,7 +6654,7 @@
       if (!webLock.acquired || heldLocalLeases.get(lockKey) !== token) {
         if (webLock.acquired) releaseWebLock(lockKey, token);
         if (heldLocalLeases.get(lockKey) === token) heldLocalLeases.delete(lockKey);
-        return false;
+        return '';
       }
 
       const now = Date.now();
@@ -6573,9 +6667,16 @@
       ) {
         releaseWebLock(lockKey, token);
         if (heldLocalLeases.get(lockKey) === token) heldLocalLeases.delete(lockKey);
-        return false;
+        return '';
       }
-      writeAccountLeaseEntry(lockKey, TAB_INSTANCE_ID, now + ttlMs, currentOrigin, token);
+      writeAccountLeaseEntry(
+        lockKey,
+        TAB_INSTANCE_ID,
+        now + ttlMs,
+        currentOrigin,
+        token,
+        webLock.supported
+      );
       // Read-back verification whenever Web Locks cannot cover all contenders:
       // either Web Locks API is unavailable, or GM storage is shared across multiple matched origins.
       const needsReadBackVerify = !webLock.supported || typeof GM_setValue === 'function';
@@ -6587,7 +6688,7 @@
           if (after && after.owner === TAB_INSTANCE_ID && after.token === token) {
             writeAccountLeaseEntry(lockKey, '', 0);
           }
-          return false;
+          return '';
         }
         const verify = readAccountLeaseEntry(lockKey);
         const legacyVerify = readLegacyAccountLeaseEntry(lockKey);
@@ -6600,22 +6701,36 @@
             writeAccountLeaseEntry(lockKey, '', 0);
           }
           if (heldLocalLeases.get(lockKey) === token) heldLocalLeases.delete(lockKey);
-          return false;
+          return '';
         }
       }
       ownedLeaseRenewAt.set(lockKey, Date.now());
-      return true;
+      return token;
     } catch (_) {
       releaseWebLock(lockKey, token);
       if (heldLocalLeases.get(lockKey) === token) heldLocalLeases.delete(lockKey);
+      return '';
+    }
+  }
+
+  function isAccountLeaseHeld(scope, accountUid, expectedToken = '') {
+    const lockKey = `${scope}:${String(accountUid || '').trim()}`;
+    const localToken = heldLocalLeases.get(lockKey);
+    if (!localToken) return false;
+    if (expectedToken && localToken !== expectedToken) return false;
+    const cur = readAccountLeaseEntry(lockKey);
+    if (!cur || cur.owner !== TAB_INSTANCE_ID || cur.token !== localToken || !(cur.expiresAt > Date.now())) {
       return false;
     }
+    return true;
   }
 
   function renewAccountLease(scope, accountUid, ttlMs = 60_000, options) {
     const lockKey = `${scope}:${String(accountUid || '').trim()}`;
+    const expectedToken = options && options.token ? String(options.token) : '';
     const token = heldLocalLeases.get(lockKey);
     if (!token) return false;
+    if (expectedToken && token !== expectedToken) return false;
     const now = Date.now();
     const cur = readAccountLeaseEntry(lockKey);
     if (!cur || cur.owner !== TAB_INSTANCE_ID || cur.token !== token || !(cur.expiresAt > now)) {
@@ -6630,14 +6745,34 @@
         return true;
       }
     }
-    writeAccountLeaseEntry(lockKey, TAB_INSTANCE_ID, now + ttlMs, getCurrentLeaseOrigin(), token);
+    writeAccountLeaseEntry(
+      lockKey,
+      TAB_INSTANCE_ID,
+      now + ttlMs,
+      getCurrentLeaseOrigin(),
+      token,
+      holdsWebLock
+    );
     ownedLeaseRenewAt.set(lockKey, now);
     return true;
   }
 
-  function releaseAccountLease(scope, accountUid) {
+  function releaseAccountLease(scope, accountUid, expectedToken = '') {
     const lockKey = `${scope}:${String(accountUid || '').trim()}`;
-    const token = heldLocalLeases.get(lockKey) || '';
+    const currentLocal = heldLocalLeases.get(lockKey) || '';
+    if (expectedToken) {
+      if (currentLocal !== expectedToken) {
+        // Still clean up matching WebLock or storage if somehow orphaned under this exact token,
+        // without touching a newer lease acquired by another caller.
+        releaseWebLock(lockKey, expectedToken);
+        const cur = readAccountLeaseEntry(lockKey);
+        if (cur && cur.owner === TAB_INSTANCE_ID && cur.token === expectedToken) {
+          writeAccountLeaseEntry(lockKey, '', 0);
+        }
+        return;
+      }
+    }
+    const token = expectedToken || currentLocal;
     if (
       !token &&
       !heldWebLockResolvers.has(lockKey) &&
@@ -6645,8 +6780,10 @@
     ) {
       return;
     }
-    heldLocalLeases.delete(lockKey);
-    ownedLeaseRenewAt.delete(lockKey);
+    if (!expectedToken || currentLocal === expectedToken) {
+      heldLocalLeases.delete(lockKey);
+      ownedLeaseRenewAt.delete(lockKey);
+    }
     releaseWebLock(lockKey, token);
     const cur = readAccountLeaseEntry(lockKey);
     if (cur && cur.owner === TAB_INSTANCE_ID && (!token || !cur.token || cur.token === token)) {
@@ -6730,6 +6867,10 @@
         ? `${location.origin}/i/api/1.1/blocks/destroy.json`
         : `${location.origin}/i/api/1.1/blocks/create.json`;
     const dispatchedAt = Date.now();
+    const preDispatchRetry =
+      applyDirectSideEffects && ownerUid
+        ? snapshotQueuedRetryRevision(ownerUid, 'block', targetUid)
+        : null;
     const r = await xApi(endpoint, {
       method: 'POST',
       contentType: 'application/x-www-form-urlencoded',
@@ -6807,8 +6948,12 @@
     if (ownerUid) {
       resetAccountCooldownStrikes(ownerUid, 'block', { dispatchedAt });
       state.followingCacheByUid.delete(ownerUid);
-      if (applyDirectSideEffects) {
-        cancelQueuedRetryItem(ownerUid, 'block', targetUid);
+      if (applyDirectSideEffects && preDispatchRetry) {
+        cancelQueuedRetryItem(ownerUid, 'block', targetUid, '', {
+          expectedRev: preDispatchRetry.rev,
+          expectedUpdatedAt: preDispatchRetry.updatedAt,
+          maxUpdatedAt: dispatchedAt,
+        });
       }
     }
     return { ok: true, status: r.status };
@@ -6823,7 +6968,7 @@
     }
     entry.current = next;
     Promise.resolve()
-      .then(() => next.run())
+      .then(() => next.run(next))
       .then(
         (res) => next.resolve(res),
         (err) => next.resolve({ ok: false, status: 0, error: String(err?.message || err || 'Request failed') })
@@ -6838,7 +6983,14 @@
       });
   }
 
-  async function enqueueCoordinatedBlockWrite({ ownerUid, targetUid, action, source, run }) {
+  async function enqueueCoordinatedBlockWrite({
+    ownerUid,
+    targetUid,
+    action,
+    source,
+    removeFromPool = false,
+    run,
+  }) {
     const normalizedAction = action === 'destroy' ? 'destroy' : 'create';
     const key = `${ownerUid}:${targetUid}`;
     let entry = blockWriteCoordinator.get(key);
@@ -6848,17 +7000,44 @@
     }
     const tail = entry.queue.length > 0 ? entry.queue[entry.queue.length - 1] : entry.current;
     if (tail && tail.action === normalizedAction) {
+      if (normalizedAction === 'destroy' && removeFromPool) {
+        tail.removeFromPool = true;
+      }
+      if (source === 'api' && tail !== entry.current) {
+        tail.hasDirectCaller = true;
+        tail.directRun = run;
+      }
       const shared = await tail.promise;
-      return { ...shared, coalesced: true, coalescedSource: tail.source };
+      return {
+        ...shared,
+        coalesced: true,
+        coalescedSource: tail.source,
+        mergedRemoveFromPool: Boolean(
+          (shared && shared.mergedRemoveFromPool) || tail.removeFromPool
+        ),
+      };
     }
     let resolveSlot;
     const promise = new Promise((resolve) => {
       resolveSlot = resolve;
     });
-    const slot = { action: normalizedAction, source, promise, resolve: resolveSlot, run };
+    const slot = {
+      action: normalizedAction,
+      source,
+      hasDirectCaller: source === 'api',
+      directRun: source === 'api' ? run : null,
+      removeFromPool: normalizedAction === 'destroy' && Boolean(removeFromPool),
+      promise,
+      resolve: resolveSlot,
+      run,
+    };
     entry.queue.push(slot);
     pumpBlockWriteQueue(key, entry);
-    return promise;
+    const res = await promise;
+    return {
+      ...res,
+      mergedRemoveFromPool: Boolean((res && res.mergedRemoveFromPool) || slot.removeFromPool),
+    };
   }
 
   async function executeQueuedRetryItem(item, expectedAccountUid, opts = {}) {
@@ -6890,7 +7069,11 @@
         }
         resetAccountCooldownStrikes(expectedAccountUid, 'follow', { dispatchedAt });
         applyPostFollowSuccessState(item.targetUserId, item.action, r.data, expectedAccountUid);
-        return { outcome: 'ok', data: r.data };
+        return {
+          outcome: 'ok',
+          data: r.data,
+          accountSwitchedAfterSend: getLoggedInUserId() !== expectedAccountUid,
+        };
       }
       const cls = classifyRateLimitResponse(
         r.status,
@@ -6910,15 +7093,30 @@
         targetUid,
         action: normalizedAction,
         source: 'retry',
-        run: async () => {
+        removeFromPool: normalizedAction === 'destroy' && Boolean(item.removeFromPool),
+        run: async (slot) => {
           if (getLoggedInUserId() !== expectedAccountUid) {
             return { ok: false, status: 0, accountMismatch: true, error: t('err_acct_switched') };
+          }
+          // Verify the background write lease is still held before sending a retry request.
+          // If a direct manual caller coalesced onto this slot, promote the direct write in place
+          // so FIFO ordering relative to subsequent opposite writes is preserved.
+          if (opts.leaseToken && !isAccountLeaseHeld('block_write', expectedAccountUid, opts.leaseToken)) {
+            if (slot && slot.hasDirectCaller && typeof slot.directRun === 'function') {
+              const directRes = await slot.directRun(slot);
+              return { ...directRes, retryLeaseLost: true };
+            }
+            return { ok: false, status: 0, leaseLost: true };
           }
           // Re-verify persisted queue state immediately before sending (after any prior queued opposite write)
           const liveItem = findActiveQueuedRetryItem(expectedAccountUid, item.id, normalizedAction, {
             force: Boolean(opts.force),
           });
           if (!liveItem) {
+            if (slot && slot.hasDirectCaller && typeof slot.directRun === 'function') {
+              const directRes = await slot.directRun(slot);
+              return { ...directRes, retrySuperseded: true };
+            }
             return { ok: false, status: 0, superseded: true };
           }
           const reqRes = await executeBlockWriteRequest({
@@ -6926,9 +7124,12 @@
             ownerUid: expectedAccountUid,
             targetUid,
             prevStrikes,
-            applyDirectSideEffects: false,
+            applyDirectSideEffects: Boolean(slot && slot.hasDirectCaller),
           });
           if (reqRes.ok) {
+            const effectiveRemoveFromPool =
+              normalizedAction === 'destroy' &&
+              Boolean(liveItem.removeFromPool || (slot && slot.removeFromPool));
             const infoWithOwner = {
               userId: targetUid,
               screenName: liveItem.screenName || item.screenName,
@@ -6939,25 +7140,44 @@
             if (normalizedAction === 'destroy') {
               applyBlockDestroyedLocalState(infoWithOwner, {
                 silentToast: true,
-                removeFromPool: Boolean(liveItem.removeFromPool),
+                removeFromPool: effectiveRemoveFromPool,
               });
             } else {
               applyBlockCreatedLocalState(infoWithOwner, liveItem.reason || 'manual', {
                 silentToast: true,
               });
             }
+            return { ...reqRes, mergedRemoveFromPool: effectiveRemoveFromPool };
           }
           return reqRes;
         },
       });
-      if (res.accountMismatch || getLoggedInUserId() !== expectedAccountUid) {
-        return { outcome: 'aborted_account_mismatch' };
+      if (res.retryLeaseLost || res.leaseLost) {
+        return { outcome: 'aborted_lease_lost' };
       }
-      if (res.superseded) {
+      if (res.retrySuperseded || res.superseded) {
         return { outcome: 'superseded' };
       }
+      if (res.accountMismatch) {
+        return { outcome: 'aborted_account_mismatch' };
+      }
       if (res.ok) {
-        return { outcome: res.coalesced ? 'coalesced_ok' : 'ok' };
+        if (
+          res.coalesced &&
+          normalizedAction === 'destroy' &&
+          item.removeFromPool &&
+          state.sharedAdBlockPool[targetUid]
+        ) {
+          delete state.sharedAdBlockPool[targetUid];
+          saveSharedAdPool(state.sharedAdBlockPool, { removedUids: [targetUid] });
+        }
+        return {
+          outcome: res.coalesced ? 'coalesced_ok' : 'ok',
+          accountSwitchedAfterSend: getLoggedInUserId() !== expectedAccountUid,
+        };
+      }
+      if (getLoggedInUserId() !== expectedAccountUid) {
+        return { outcome: 'aborted_account_mismatch' };
       }
       return {
         outcome: 'error',
@@ -7040,15 +7260,15 @@
     }
 
     state.rateLimitDraining = true;
-    let gotLease = false;
+    let retryLeaseToken = '';
     let deferredBlockWrite = false;
     const generation = state.rateLimitRunGeneration;
     const triedIds = new Set();
 
     try {
       requestPanelRender();
-      gotLease = await acquireAccountLease('retry', myUid, 60_000);
-      if (!gotLease) {
+      retryLeaseToken = await acquireAccountLease('retry', myUid, 60_000);
+      if (!retryLeaseToken) {
         if (forceItemId || forceAll) {
           showToast(t('rl_other_tab_toast'));
         }
@@ -7085,14 +7305,14 @@
           nextItem.status = 'pending';
         }
 
-        if (!renewAccountLease('retry', myUid, 60_000)) break;
+        if (!renewAccountLease('retry', myUid, 60_000, { token: retryLeaseToken })) break;
 
         // Coordinate block writes with sync & auto-block across tabs via shared 'block_write' lease
-        let gotBlockWriteLease = false;
+        let blockWriteLeaseToken = '';
         let runItem = nextItem;
         if (nextItem.category === 'block') {
-          gotBlockWriteLease = await acquireAccountLease('block_write', myUid, 30_000);
-          if (!gotBlockWriteLease) {
+          blockWriteLeaseToken = await acquireAccountLease('block_write', myUid, 30_000);
+          if (!blockWriteLeaseToken) {
             deferredBlockWrite = true;
             if (forceItemId) {
               showToast(t('rl_other_tab_toast'));
@@ -7105,8 +7325,8 @@
             force: Boolean(forceItemId || forceAll),
           });
           if (!liveAfterLease) {
-            releaseAccountLease('block_write', myUid);
-            gotBlockWriteLease = false;
+            releaseAccountLease('block_write', myUid, blockWriteLeaseToken);
+            blockWriteLeaseToken = '';
             continue;
           }
           runItem = liveAfterLease;
@@ -7115,57 +7335,70 @@
         try {
           res = await executeQueuedRetryItem(runItem, myUid, {
             force: Boolean(forceItemId || forceAll),
+            leaseToken: blockWriteLeaseToken,
           });
         } finally {
-          if (gotBlockWriteLease) releaseAccountLease('block_write', myUid);
+          if (blockWriteLeaseToken) {
+            releaseAccountLease('block_write', myUid, blockWriteLeaseToken);
+          }
         }
         nextItem = runItem;
 
-        if (
-          res.outcome === 'aborted_account_mismatch' ||
-          generation !== state.rateLimitRunGeneration ||
-          getLoggedInUserId() !== myUid
-        ) {
+        if (res.outcome === 'aborted_account_mismatch' || res.outcome === 'aborted_lease_lost') {
+          if (res.outcome === 'aborted_lease_lost') deferredBlockWrite = true;
           break;
         }
 
-        // Always persist the completed request outcome BEFORE checking lease renewal,
-        // so an already-executed API write is never discarded and re-sent.
+        // Always persist the completed request outcome BEFORE checking account switch or lease renewal,
+        // so an already-executed API write is never discarded and re-sent when switching accounts.
+        const accountStillActive =
+          generation === state.rateLimitRunGeneration && getLoggedInUserId() === myUid;
+        const ownerHandleForStore = accountStillActive
+          ? getLoggedInHandle() || nextItem.accountHandle || ''
+          : nextItem.accountHandle || '';
         state.rateLimitStore = loadRateLimitStore();
-        const liveBucket = ensureRateLimitAccountBucket(myUid, getLoggedInHandle());
+        const liveBucket = ensureRateLimitAccountBucket(myUid, ownerHandleForStore);
         let liveItem = liveBucket && liveBucket.queue.find((q) => q.id === nextItem.id);
+        const matchesSameItem = (q) =>
+          Boolean(
+            q &&
+              q.action === nextItem.action &&
+              (!nextItem.rev || !q.rev || String(q.rev) === String(nextItem.rev))
+          );
 
         if (res.outcome === 'ok') {
-          if (liveItem && liveItem.action === nextItem.action) {
+          if (matchesSameItem(liveItem)) {
             if (nextItem.screenName && !liveItem.screenName) liveItem.screenName = nextItem.screenName;
             recordQueuedRetrySuccess(myUid, liveItem);
           }
-          const targetLabel = nextItem.screenName
-            ? `@${nextItem.screenName}`
-            : `ID:${nextItem.targetUserId}`;
-          const isAdBackground = nextItem.reason === 'auto_ad' || nextItem.reason === 'sync_ad';
-          if (isAdBackground) {
-            if (state.config.showAutoBlockToast) {
-              showSidebarAdNotice({
-                prefixText: t('ad_blocked_prefix'),
-                handleText: targetLabel,
-                screenName: nextItem.screenName || '',
-                autoHideMs: 6000,
-              });
+          if (accountStillActive) {
+            const targetLabel = nextItem.screenName
+              ? `@${nextItem.screenName}`
+              : `ID:${nextItem.targetUserId}`;
+            const isAdBackground = nextItem.reason === 'auto_ad' || nextItem.reason === 'sync_ad';
+            if (isAdBackground) {
+              if (state.config.showAutoBlockToast) {
+                showSidebarAdNotice({
+                  prefixText: t('ad_blocked_prefix'),
+                  handleText: targetLabel,
+                  screenName: nextItem.screenName || '',
+                  autoHideMs: 6000,
+                });
+              }
+            } else {
+              const actLabel = formatRateLimitActionLabel(nextItem.category, nextItem.action);
+              const acctHandle = getLoggedInHandle() || nextItem.accountHandle;
+              showToast(
+                t('rl_auto_done_toast', {
+                  act: actLabel,
+                  target: targetLabel,
+                  acct: acctHandle ? ` (@${acctHandle})` : '',
+                })
+              );
             }
-          } else {
-            const actLabel = formatRateLimitActionLabel(nextItem.category, nextItem.action);
-            const acctHandle = getLoggedInHandle() || nextItem.accountHandle;
-            showToast(
-              t('rl_auto_done_toast', {
-                act: actLabel,
-                target: targetLabel,
-                acct: acctHandle ? ` (@${acctHandle})` : '',
-              })
-            );
           }
         } else if (res.outcome === 'coalesced_ok') {
-          if (liveItem && liveItem.action === nextItem.action) {
+          if (matchesSameItem(liveItem)) {
             if (nextItem.screenName && !liveItem.screenName) liveItem.screenName = nextItem.screenName;
             recordQueuedRetrySuccess(myUid, liveItem);
           }
@@ -7176,11 +7409,11 @@
           const isAdBackground = nextItem.reason === 'auto_ad' || nextItem.reason === 'sync_ad';
           if (cls.isHardLock) {
             pauseAllPendingForAccount(myUid, cls.errorMsg);
-            showToast(t('rl_hard_lock_toast'));
+            if (accountStillActive) showToast(t('rl_hard_lock_toast'));
             break;
           }
           if (cls.isAuthError) {
-            if (liveItem && liveItem.action === nextItem.action) {
+            if (matchesSameItem(liveItem)) {
               liveItem.attempts = (Number(liveItem.attempts) || 0) + 1;
               liveItem.updatedAt = Date.now();
               liveItem.retryAt = Date.now() + 2 * 60_000;
@@ -7195,8 +7428,10 @@
             break;
           }
           if (cls.isPermanentTargetError) {
-            cancelQueuedRetryItem(myUid, nextItem.category, nextItem.targetUserId, nextItem.action);
-            if (!isAdBackground) {
+            cancelQueuedRetryItem(myUid, nextItem.category, nextItem.targetUserId, nextItem.action, {
+              expectedRev: nextItem.rev || '',
+            });
+            if (accountStillActive && !isAdBackground) {
               const targetLabel = nextItem.screenName
                 ? `@${nextItem.screenName}`
                 : `ID:${nextItem.targetUserId}`;
@@ -7204,15 +7439,15 @@
             }
           } else if (cls.isRateLimit) {
             const nextUntil = setAccountCooldown(myUid, nextItem.category, cls.retryAt, {
-              handle: getLoggedInHandle(),
+              handle: ownerHandleForStore,
               source: cls.source,
               reason: cls.errorMsg,
               bumpStrikes: !res.cooldownApplied,
             });
             // Re-lookup item from the store reloaded inside setAccountCooldown so mutations persist
-            const postBucket = ensureRateLimitAccountBucket(myUid, getLoggedInHandle());
+            const postBucket = ensureRateLimitAccountBucket(myUid, ownerHandleForStore);
             liveItem = postBucket && postBucket.queue.find((q) => q.id === nextItem.id);
-            if (liveItem && liveItem.action === nextItem.action) {
+            if (matchesSameItem(liveItem)) {
               liveItem.attempts = (Number(liveItem.attempts) || 0) + 1;
               liveItem.updatedAt = Date.now();
               liveItem.retryAt = nextUntil;
@@ -7228,11 +7463,11 @@
               saveRateLimitStore(state.rateLimitStore);
               requestPanelRender();
             }
-            if (forceItemId || forceAll) {
+            if (accountStillActive && (forceItemId || forceAll)) {
               showToast(t('rl_still_limited', { cd: formatCountdownMs(nextUntil - Date.now()) }));
               break;
             }
-          } else if (liveItem && liveItem.action === nextItem.action) {
+          } else if (matchesSameItem(liveItem)) {
             // Transient network / 5xx error: back off 60s and count attempt
             liveItem.attempts = (Number(liveItem.attempts) || 0) + 1;
             liveItem.updatedAt = Date.now();
@@ -7249,8 +7484,9 @@
           }
         }
 
+        if (!accountStillActive || res.accountSwitchedAfterSend) break;
         if (forceItemId) break;
-        if (!renewAccountLease('retry', myUid, 60_000)) break;
+        if (!renewAccountLease('retry', myUid, 60_000, { token: retryLeaseToken })) break;
 
         // Gentle pacing between queued write retries so we don't immediately re-trigger velocity limits
         const spacing = RATE_LIMIT_RETRY_SPACING_MS[nextItem.category] || { base: 2000, jitter: 800 };
@@ -7258,7 +7494,7 @@
         await new Promise((r) => setTimeout(r, pauseMs));
       }
     } finally {
-      if (gotLease) releaseAccountLease('retry', myUid);
+      if (retryLeaseToken) releaseAccountLease('retry', myUid, retryLeaseToken);
       state.rateLimitDraining = false;
       requestPanelRender();
       if (deferredBlockWrite) {
@@ -7267,7 +7503,7 @@
           rateLimitTickTimer = null;
           scheduleRateLimitTick({ reload: true });
         }, 4000 + Math.floor(Math.random() * 1500));
-      } else if (gotLease) {
+      } else if (retryLeaseToken) {
         scheduleRateLimitTick();
       }
     }
@@ -7422,10 +7658,11 @@
     }
   }
 
-  async function callBlockApi(action, userId, expectedAccountUid = '') {
+  async function callBlockApi(action, userId, expectedAccountUid = '', opts = {}) {
     const normalizedAction = action === 'destroy' ? 'destroy' : 'create';
     const uid = String(userId);
     const ownerUid = String(expectedAccountUid || getLoggedInUserId() || '');
+    const removeFromPool = normalizedAction === 'destroy' && Boolean(opts && opts.removeFromPool);
 
     for (let attempt = 0; attempt < 5; attempt++) {
       const res = await enqueueCoordinatedBlockWrite({
@@ -7433,6 +7670,7 @@
         targetUid: uid,
         action: normalizedAction,
         source: 'api',
+        removeFromPool,
         run: () =>
           executeBlockWriteRequest({
             action: normalizedAction,
@@ -7441,8 +7679,8 @@
             applyDirectSideEffects: true,
           }),
       });
-      if (res && res.superseded) {
-        // Coalesced onto a queued retry slot that was canceled before sending; re-enqueue as direct write
+      if (res && (res.superseded || res.leaseLost)) {
+        // Coalesced onto an already-running retry slot that aborted before sending; re-enqueue as direct write
         continue;
       }
       return res;
@@ -7521,6 +7759,13 @@
     }
   }
 
+  function markBlockedTweetCell(cell, uid) {
+    if (!cell) return;
+    cell.classList.add('xenh-blocked-tweet-cell');
+    if (uid) cell.setAttribute('data-xenh-blocked-uid', String(uid));
+    pauseMediaInsideElement(cell);
+  }
+
   function hideTweetsByUserIdsInDom(uidSet) {
     if (!state.config.hideBlockedTweetsInDom || !uidSet || uidSet.size === 0) return;
     const isDetailPage = STATUS_PATH_RE.test(location.pathname);
@@ -7534,9 +7779,7 @@
       if (isDetailPage && isFocalTweetArticle(article, meta)) return;
       const cell = findTweetCellContainer(article);
       if (cell) {
-        cell.classList.add('xenh-blocked-tweet-cell');
-        cell.setAttribute('data-xenh-blocked-uid', String(meta.userId));
-        pauseMediaInsideElement(cell);
+        markBlockedTweetCell(cell, meta.userId);
       }
     });
   }
@@ -7615,7 +7858,9 @@
       accountUid: ownerUid,
       accountHandle: ownerHandle,
     };
-    const res = await callBlockApi('destroy', uid, ownerUid);
+    const res = await callBlockApi('destroy', uid, ownerUid, {
+      removeFromPool: Boolean(opts.removeFromPool),
+    });
     if (!res.ok) {
       if (res.isRateLimit && ownerUid && isRetryEnabledForCategory('block')) {
         enqueueRateLimitRetry({
@@ -7639,7 +7884,10 @@
       return res;
     }
 
-    applyBlockDestroyedLocalState(ownerInfo, opts);
+    const effectiveOpts = res.mergedRemoveFromPool
+      ? { ...opts, removeFromPool: true }
+      : opts;
+    applyBlockDestroyedLocalState(ownerInfo, effectiveOpts);
     return res;
   }
 
@@ -7804,7 +8052,6 @@
 
     state.syncRunning = true;
     state.syncCancelRequested = false;
-    let gotSyncLease = false;
     let newlyBlocked = 0;
     let alreadyBlockedCount = 0;
     let skippedFollowing = 0;
@@ -7831,9 +8078,10 @@
       saveAccountSyncMap(state.accountSyncMap);
     };
 
+    let syncLeaseToken = '';
     try {
-      gotSyncLease = await acquireAccountLease('block_write', myUid, 60_000);
-      if (!gotSyncLease) {
+      syncLeaseToken = await acquireAccountLease('block_write', myUid, 60_000);
+      if (!syncLeaseToken) {
         if (options.manual) showToast(t('sync_other_tab'));
         else if (state.config.syncAdBlocksAcrossAccounts) {
           resumeAutoSyncDelayMs = 4500 + Math.floor(Math.random() * 1500);
@@ -7864,7 +8112,7 @@
       // Process in chunks of 100 for batch relationship checks
       outerSync: for (let offset = 0; offset < stats.pending.length; offset += 100) {
         if (state.syncCancelRequested || getLoggedInUserId() !== myUid) break;
-        if (!renewAccountLease('block_write', myUid, 60_000)) {
+        if (!renewAccountLease('block_write', myUid, 60_000, { token: syncLeaseToken })) {
           leaseLost = true;
           break;
         }
@@ -7961,7 +8209,12 @@
           });
           requestPanelRender({ tab: 'ads' });
 
-          if (!renewAccountLease('block_write', myUid, 60_000, { minIntervalMs: 15_000 })) {
+          if (
+            !renewAccountLease('block_write', myUid, 60_000, {
+              minIntervalMs: 15_000,
+              token: syncLeaseToken,
+            })
+          ) {
             leaseLost = true;
             break outerSync;
           }
@@ -8065,7 +8318,7 @@
       if (newlyBlockedUids.size > 0 && getLoggedInUserId() === myUid) {
         hideTweetsByUserIdsInDom(newlyBlockedUids);
       }
-      if (gotSyncLease) releaseAccountLease('block_write', myUid);
+      if (syncLeaseToken) releaseAccountLease('block_write', myUid, syncLeaseToken);
       const wasCancelled = state.syncCancelRequested;
       state.syncRunning = false;
       state.syncCancelRequested = false;
@@ -8267,8 +8520,7 @@
       if ((state.blockedUserIds.has(uid) || queuedInRetry) && state.config.hideBlockedTweetsInDom && article) {
         const cell = findTweetCellContainer(article);
         if (cell) {
-          cell.classList.add('xenh-blocked-tweet-cell');
-          cell.setAttribute('data-xenh-blocked-uid', uid);
+          markBlockedTweetCell(cell, uid);
         }
       }
       return;
@@ -8280,8 +8532,7 @@
     if (state.config.hideBlockedTweetsInDom && article) {
       const cell = findTweetCellContainer(article);
       if (cell) {
-        cell.classList.add('xenh-blocked-tweet-cell');
-        cell.setAttribute('data-xenh-blocked-uid', uid);
+        markBlockedTweetCell(cell, uid);
       }
     }
 
@@ -8326,6 +8577,7 @@
     state.adQueueRunning = true;
     const generation = state.adQueueGeneration;
     let heldLeaseUid = '';
+    let heldLeaseToken = '';
     let resumeDelayMs = 0;
     let consecutiveTransientErrors = 0;
     try {
@@ -8341,18 +8593,21 @@
 
         if (heldLeaseUid !== curUid) {
           if (heldLeaseUid) {
-            releaseAccountLease('block_write', heldLeaseUid);
+            releaseAccountLease('block_write', heldLeaseUid, heldLeaseToken);
             heldLeaseUid = '';
+            heldLeaseToken = '';
           }
-          const gotLease = await acquireAccountLease('block_write', curUid, 60_000);
-          if (!gotLease) {
+          const nextToken = await acquireAccountLease('block_write', curUid, 60_000);
+          if (!nextToken) {
             resumeDelayMs = 3500 + Math.floor(Math.random() * 1500);
             break;
           }
           heldLeaseUid = curUid;
-        } else if (!renewAccountLease('block_write', curUid, 60_000)) {
-          releaseAccountLease('block_write', heldLeaseUid);
+          heldLeaseToken = nextToken;
+        } else if (!renewAccountLease('block_write', curUid, 60_000, { token: heldLeaseToken })) {
+          releaseAccountLease('block_write', heldLeaseUid, heldLeaseToken);
           heldLeaseUid = '';
+          heldLeaseToken = '';
           resumeDelayMs = 3500 + Math.floor(Math.random() * 1500);
           break;
         }
@@ -8410,7 +8665,7 @@
         }
       }
     } finally {
-      if (heldLeaseUid) releaseAccountLease('block_write', heldLeaseUid);
+      if (heldLeaseUid) releaseAccountLease('block_write', heldLeaseUid, heldLeaseToken);
       state.adQueueRunning = false;
     }
     if (resumeDelayMs > 0 && state.adQueue.length > 0 && generation === state.adQueueGeneration) {
@@ -20672,9 +20927,7 @@
       ) && !isFocal;
     if (cell) {
       if (shouldHideCell) {
-        cell.classList.add('xenh-blocked-tweet-cell');
-        cell.setAttribute('data-xenh-blocked-uid', info.userId);
-        pauseMediaInsideElement(cell);
+        markBlockedTweetCell(cell, info.userId);
       } else if (cell.classList.contains('xenh-blocked-tweet-cell')) {
         cell.classList.remove('xenh-blocked-tweet-cell');
         cell.removeAttribute('data-xenh-blocked-uid');
@@ -21935,6 +22188,7 @@
         ? `${location.origin}/i/api/1.1/friendships/destroy.json`
         : `${location.origin}/i/api/1.1/friendships/create.json`;
     const dispatchedAt = Date.now();
+    const preDispatchRetry = ownerUid ? snapshotQueuedRetryRevision(ownerUid, 'follow', userId) : null;
     const r = await xApi(endpoint, {
       method: 'POST',
       contentType: 'application/x-www-form-urlencoded',
@@ -21996,7 +22250,13 @@
     }
     if (ownerUid) {
       resetAccountCooldownStrikes(ownerUid, 'follow', { dispatchedAt });
-      cancelQueuedRetryItem(ownerUid, 'follow', userId);
+      if (preDispatchRetry) {
+        cancelQueuedRetryItem(ownerUid, 'follow', userId, '', {
+          expectedRev: preDispatchRetry.rev,
+          expectedUpdatedAt: preDispatchRetry.updatedAt,
+          maxUpdatedAt: dispatchedAt,
+        });
+      }
     }
     return { ok: true, status: r.status, data: r.data };
   }
@@ -34627,7 +34887,7 @@
   const markedDiscoverMoreCells = new Set();
   const markedDiscoverMoreContainers = new Set();
   let discoverMoreBoundaryStatusId = '';
-  let discoverMoreMinIndexByParent = new WeakMap(); // listParent -> min data-index (untagged fallback)
+  let discoverMoreBoundsByParent = new WeakMap(); // listParent -> { minIdx, maxIdx } (untagged fallback)
 
   function parseCellTranslateY(cell) {
     if (!cell || !cell.style) return NaN;
@@ -35122,7 +35382,7 @@
 
   function resetDiscoverMoreBoundaryState() {
     discoverMoreBoundaryStatusId = '';
-    discoverMoreMinIndexByParent = new WeakMap();
+    discoverMoreBoundsByParent = new WeakMap();
   }
 
   function clearDiscoverMoreMarks() {
@@ -35168,7 +35428,7 @@
     const curStatusId = statusMatch[2] || '';
     if (curStatusId !== discoverMoreBoundaryStatusId) {
       discoverMoreBoundaryStatusId = curStatusId;
-      discoverMoreMinIndexByParent = new WeakMap();
+      discoverMoreBoundsByParent = new WeakMap();
     }
 
     const primary = getPrimaryColumn() || document.querySelector('main');
@@ -35216,8 +35476,15 @@
 
       if (dividerIdx >= 0) {
         const dividerItem = items[dividerIdx];
+        let bounds = null;
         if (dividerItem.orderKind === 0) {
-          discoverMoreMinIndexByParent.set(parent, dividerItem.orderVal);
+          const prevBounds = discoverMoreBoundsByParent.get(parent);
+          const nextMaxIdx =
+            prevBounds && prevBounds.minIdx === dividerItem.orderVal
+              ? prevBounds.maxIdx
+              : Infinity;
+          bounds = { minIdx: dividerItem.orderVal, maxIdx: nextMaxIdx };
+          discoverMoreBoundsByParent.set(parent, bounds);
         }
         if (dividerItem.orderKind === 1) {
           const dividerY = dividerItem.orderVal;
@@ -35247,8 +35514,19 @@
           }
         } else {
           for (let i = dividerIdx; i < n; i++) {
-            if (focalFlags[i]) break;
+            if (focalFlags[i]) {
+              if (bounds && items[i].orderKind === 0) {
+                bounds.maxIdx = Math.min(bounds.maxIdx, items[i].orderVal);
+              }
+              break;
+            }
             if (isDiscoverMoreTrailingBoundaryCell(items[i].cell, entryIds[i], i === dividerIdx)) {
+              if (bounds && items[i].orderKind === 0) {
+                bounds.maxIdx = Math.min(bounds.maxIdx, items[i].orderVal);
+              }
+              break;
+            }
+            if (bounds && items[i].orderKind === 0 && items[i].orderVal >= bounds.maxIdx) {
               break;
             }
             matchedCells.add(items[i].cell);
@@ -35256,15 +35534,29 @@
         }
       } else {
         // Fallback when divider cell scrolled out of DOM on untagged data-index virtual lists (New X)
-        const minIdx = discoverMoreMinIndexByParent.get(parent);
-        if (Number.isFinite(minIdx)) {
-          for (let i = startIdx; i < n; i++) {
-            if (items[i].orderKind !== 0 || items[i].orderVal < minIdx) continue;
-            if (focalFlags[i]) break;
-            if (isDiscoverMoreTrailingBoundaryCell(items[i].cell, entryIds[i], false)) {
-              break;
+        const bounds = discoverMoreBoundsByParent.get(parent);
+        if (bounds && Number.isFinite(bounds.minIdx)) {
+          // If the focal tweet now sits at/after minIdx, list indices shifted — invalidate stale bounds
+          if (
+            focalIdx >= 0 &&
+            items[focalIdx].orderKind === 0 &&
+            items[focalIdx].orderVal >= bounds.minIdx
+          ) {
+            discoverMoreBoundsByParent.delete(parent);
+          } else {
+            for (let i = startIdx; i < n; i++) {
+              if (items[i].orderKind !== 0 || items[i].orderVal < bounds.minIdx) continue;
+              if (items[i].orderVal >= bounds.maxIdx) break;
+              if (focalFlags[i]) {
+                bounds.maxIdx = Math.min(bounds.maxIdx, items[i].orderVal);
+                break;
+              }
+              if (isDiscoverMoreTrailingBoundaryCell(items[i].cell, entryIds[i], false)) {
+                bounds.maxIdx = Math.min(bounds.maxIdx, items[i].orderVal);
+                break;
+              }
+              matchedCells.add(items[i].cell);
             }
-            matchedCells.add(items[i].cell);
           }
         }
       }

@@ -6,7 +6,7 @@
 // @name:ko            X (Twitter) 실용 확장 스위트
 // @name:es            X (Twitter) Suite de Mejoras
 // @namespace          https://greasyfork.org/users/1672847
-// @version            3.4.3
+// @version            3.4.4
 // @description        Practical X (Twitter) enhancement suite: HD media downloader with custom naming & multi-photo stitcher, ad blocker & multi-account sync, clean UI, profile media/likes tabs, follow filter & bio search, and rate-limit auto-retry.
 // @description:zh-CN  X (Twitter) 实用增强套件：原图/视频下载（支持自定义命名、子目录归档与多图拼图）、广告自动拉黑与跨账号同步、界面净化、主页展开媒体与恢复喜欢、关注筛选与简介搜索、限频自动重试。
 // @description:zh-TW  X (Twitter) 實用增強套件：原圖/影片下載（支援自訂命名、子資料夾歸檔與多圖拼圖）、自動廣告封鎖與跨帳號同步、介面淨化、個人檔案展開媒體與恢復喜歡、跟隨篩選與簡介搜尋、限流自動重試。
@@ -44,7 +44,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.4.3';
+  const SCRIPT_VERSION = '3.4.4';
   const pageWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
   const rawWin = pageWin && pageWin.wrappedJSObject ? pageWin.wrappedJSObject : pageWin;
   const hasExportFunction = typeof exportFunction === 'function';
@@ -9882,6 +9882,12 @@
         visibility: hidden !important;
         pointer-events: none !important;
       }
+      /* Keep a 1px invisible layout anchor on Classic X's "Discover more" header cell so
+         delayed-mounted recommended tweets always receive translateY > dividerY (never === dividerY). */
+      html.xenh-hide-discover-more [data-testid="cellInnerDiv"].xenh-discover-more-cell.xenh-discover-more-header > div {
+        height: 1px !important;
+        max-height: 1px !important;
+      }
       html:not(.xenh-follow-pump-active) li[data-index].xenh-collapsed-cell > *,
       li[data-index].xenh-blocked-tweet-cell > *,
       html.xenh-hide-inline-wtf li[data-index].xenh-inline-wtf-cell > *,
@@ -15511,6 +15517,71 @@
     return m ? m[2] : '';
   }
 
+  function parseStatusIdFromHref(href) {
+    if (typeof href !== 'string' || !href) return '';
+    try {
+      const u = new URL(href, location.origin);
+      if (
+        u.origin !== location.origin &&
+        !/^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/i.test(u.hostname)
+      ) {
+        return '';
+      }
+      const m = u.pathname.match(STATUS_PATH_RE);
+      return m && m[2] ? m[2] : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function extractPrimaryArticleStatusId(article) {
+    if (!article || typeof article.querySelector !== 'function') return '';
+    const isOwnArticleNode = (node) => !node.closest || node.closest('article') === article;
+    const header = article.querySelector('[data-testid="User-Name"]');
+    if (header && isOwnArticleNode(header)) {
+      const headerStatusLink = header.querySelector('a[href*="/status/"]');
+      if (headerStatusLink && isOwnArticleNode(headerStatusLink)) {
+        const id = parseStatusIdFromHref(headerStatusLink.getAttribute('href'));
+        if (id) return id;
+      }
+    }
+    const timeLinks = article.querySelectorAll('a[href*="/status/"]');
+    for (let i = 0; i < timeLinks.length; i++) {
+      const a = timeLinks[i];
+      if (!isOwnArticleNode(a)) continue;
+      if (
+        a.querySelector('time') &&
+        !(a.closest && a.closest('div[role="link"], blockquote, [data-testid="card.wrapper"]'))
+      ) {
+        const id = parseStatusIdFromHref(a.getAttribute('href'));
+        if (id) return id;
+      }
+    }
+    const analyticsLink = article.querySelector('[role="group"] a[href*="/status/"]');
+    if (analyticsLink && isOwnArticleNode(analyticsLink)) {
+      const id = parseStatusIdFromHref(analyticsLink.getAttribute('href'));
+      if (id) return id;
+    }
+    for (let i = 0; i < timeLinks.length; i++) {
+      const a = timeLinks[i];
+      if (!isOwnArticleNode(a)) continue;
+      const rawHref = (a.getAttribute('href') || '').split('?')[0].split('#')[0];
+      if (
+        /^\/(?:i\/web|[^/]+)\/status\/\d+(?:\/analytics)?\/?$/i.test(rawHref) &&
+        !(
+          a.closest &&
+          a.closest(
+            'div[role="link"], blockquote, [data-testid="tweetText"], [data-testid="card.wrapper"]'
+          )
+        )
+      ) {
+        const id = parseStatusIdFromHref(rawHref);
+        if (id) return id;
+      }
+    }
+    return '';
+  }
+
   // The focal (main) tweet of a status page. NOT simply "the first article": when the focal tweet
   // is a reply, its ancestor tweets are rendered above it.
   function isFocalTweetArticle(article, meta) {
@@ -15518,6 +15589,8 @@
     if (!focalId || !article) return false;
     const md = meta || getTweetMeta(article);
     if (md && md.tweetId) return md.tweetId === focalId;
+    const domId = extractPrimaryArticleStatusId(article);
+    if (domId) return domId === focalId;
     // Fallback: only the focal tweet renders the quotes / likes / reposts count links.
     return Boolean(
       article.querySelector('a[href$="/quotes"], a[href$="/likes"], a[href$="/retweets"]')
@@ -34874,9 +34947,9 @@
   const DISCOVER_MORE_ENTRY_ID_RE =
     /(?:^|[:$-])(?:tweetdetailrelatedtweets|discover[-_]?more|related[-_]?tweets|semantic[-_]?core)/i;
   const DISCOVER_MORE_NON_ITEM_ENTRY_ID_RE =
-    /^(?:cursor-|\$footer$|conversationthread-|tweet-|promoted-tweet-|impressionPlaceholder-conversationthread-)/i;
+    /^(?:cursor-|label-|\$footer$|conversationthread-|tweet-|promoted-tweet-|impressionPlaceholder-(?:conversationthread|tweet)-)/i;
   const INLINE_WTF_NON_MODULE_ENTRY_ID_RE =
-    /^(?:tweet-|promoted-tweet-|trend-|eventsummary-|frame-|\$footer$|cursor-|conversationthread-|impressionPlaceholder-tweet-|impressionPlaceholder-conversationthread-)/i;
+    /^(?:tweet-|promoted-tweet-|trend-|eventsummary-|frame-|\$footer$|cursor-|label-|conversationthread-|impressionPlaceholder-tweet-|impressionPlaceholder-conversationthread-)/i;
   const DISCOVER_MORE_HEADING_EXACT_RE =
     /^(?:发现更多|發現更多|探索更多|Discover more|もっと見つける|さらに見つける|더 찾아보기|더 알아보기|Descubrir más|Descubre más|Découvrir plus|En découvrir plus|Mehr entdecken|Descobrir mais|Descubra mais|Scopri di più|Узнать больше|Daha fazlasını keşfet|اكتشف المزيد|Temukan lebih banyak|ค้นพบเพิ่มเติม|Khám phá thêm)$/i;
   const DISCOVER_MORE_HEADING_PREFIX_RE =
@@ -34889,7 +34962,14 @@
   const markedInlineWtfCells = new Set();
   const markedInlineWtfContainers = new Set();
   const markedDiscoverMoreCells = new Set();
+  const markedDiscoverMoreHeaderCells = new Set();
   const markedDiscoverMoreContainers = new Set();
+  const confirmedDiscoverMoreTweetIds = new Set();
+  const seenNonDiscoverTweetIds = new Set();
+  const preDividerReplyTweetIds = new Set();
+  let discoverMoreRecheckCountByDivider = new WeakMap();
+  let discoverMoreRecheckRaf = 0;
+  let discoverMoreRecheckTimer = 0;
   let discoverMoreBoundaryStatusId = '';
   let discoverMoreBoundsByParent = new WeakMap(); // listParent -> { minIdx, maxIdx } (untagged fallback)
 
@@ -34963,7 +35043,21 @@
 
   function normalizeTimelineEntryId(raw) {
     if (typeof raw !== 'string' || !raw) return '';
-    return raw.replace(/^urt:server:(?:TimelineTimelineEntry|TimelineModuleItem):/i, '');
+    let s = raw.trim();
+    if (/^urt:server:/i.test(s)) {
+      // Strip `urt:server:<Type>:` and optional `<TimelineKey>:<index>:` prefix from x-web Relay IDs
+      s = s.replace(/^urt:server:[^:]+:(?:[^:]+:\d+:)?/i, '');
+    }
+    return s;
+  }
+
+  function isUsableRawEntryIdCandidate(val) {
+    return (
+      typeof val === 'string' &&
+      val.length > 0 &&
+      !/^\d+$/.test(val) &&
+      !/^client:/i.test(val)
+    );
   }
 
   function extractEntryIdFromFiberNode(cur) {
@@ -34971,7 +35065,6 @@
     const p = cur.memoizedProps;
     if (p && typeof p === 'object') {
       const cand =
-        (p.item && typeof p.item.id === 'string' && p.item.id) ||
         (p.item && typeof p.item.entry_id === 'string' && p.item.entry_id) ||
         (p.item && typeof p.item.entryId === 'string' && p.item.entryId) ||
         (typeof p.entry_id === 'string' && p.entry_id) ||
@@ -34980,13 +35073,14 @@
         (typeof p.moduleEntryId === 'string' && p.moduleEntryId) ||
         (p.entry && typeof p.entry.entry_id === 'string' && p.entry.entry_id) ||
         (p.entry && typeof p.entry.entryId === 'string' && p.entry.entryId) ||
-        (p.item && typeof p.item.__id === 'string' && p.item.__id) ||
         (p.timelineModule &&
           typeof p.timelineModule.entry_id === 'string' &&
           p.timelineModule.entry_id) ||
         (p.timelineModule &&
           typeof p.timelineModule.entryId === 'string' &&
           p.timelineModule.entryId) ||
+        (p.item && isUsableRawEntryIdCandidate(p.item.id) && p.item.id) ||
+        (p.item && isUsableRawEntryIdCandidate(p.item.__id) && p.item.__id) ||
         '';
       if (cand) return normalizeTimelineEntryId(cand);
     }
@@ -35434,6 +35528,14 @@
     return false;
   }
 
+  function isExplicitNonDiscoverEntryId(entryId) {
+    return Boolean(
+      entryId &&
+        !DISCOVER_MORE_ENTRY_ID_RE.test(entryId) &&
+        DISCOVER_MORE_NON_ITEM_ENTRY_ID_RE.test(entryId)
+    );
+  }
+
   function isDiscoverMoreHeaderCell(cell, knownEntryId) {
     if (!isElementNode(cell)) return false;
     if (cell.getElementsByTagName && cell.getElementsByTagName('article').length > 0) return false;
@@ -35446,8 +35548,9 @@
     }
     const entryId = knownEntryId !== undefined ? knownEntryId : getTimelineCellEntryId(cell);
     if (entryId) {
-      if (DISCOVER_MORE_ENTRY_ID_RE.test(entryId)) return true;
-      if (DISCOVER_MORE_NON_ITEM_ENTRY_ID_RE.test(entryId)) return false;
+      if (/^impressionPlaceholder-/i.test(entryId)) return false;
+      if (isExplicitNonDiscoverEntryId(entryId)) return false;
+      if (/^header-/i.test(entryId) && DISCOVER_MORE_ENTRY_ID_RE.test(entryId)) return true;
     }
     const rawTxt = cell.textContent || '';
     const dataIdx = cell.getAttribute ? cell.getAttribute('data-index') || '' : '';
@@ -35476,9 +35579,163 @@
     return false;
   }
 
-  function resetDiscoverMoreBoundaryState() {
-    discoverMoreBoundaryStatusId = '';
+  function hasNonArticleDiscoverMoreHeading(container, knownEntryId) {
+    if (!container || typeof container.querySelectorAll !== 'function') return false;
+    const headings = container.querySelectorAll('h1, h2, h3, [role="heading"]');
+    let resolvedEntryId = knownEntryId;
+    for (let i = 0; i < headings.length; i++) {
+      const h = headings[i];
+      if (h.closest && h.closest('article')) continue;
+      const hTxt = (h.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!hTxt || !DISCOVER_MORE_HEADING_EXACT_RE.test(hTxt)) continue;
+      const box = h.parentElement || container;
+      const boxTxt =
+        box && (!box.getElementsByTagName || box.getElementsByTagName('article').length === 0)
+          ? (box.textContent || '').replace(/\s+/g, ' ').trim()
+          : hTxt;
+      if (DISCOVER_MORE_SUBTITLE_RE.test(boxTxt)) return true;
+      if (resolvedEntryId === undefined) {
+        resolvedEntryId = getTimelineCellEntryId(container);
+      }
+      if (resolvedEntryId && DISCOVER_MORE_ENTRY_ID_RE.test(resolvedEntryId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isDiscoverMoreBundledModuleCell(cell, isFocal, knownEntryId) {
+    if (!isElementNode(cell) || isFocal) return false;
+    if (knownEntryId && isExplicitNonDiscoverEntryId(knownEntryId)) return false;
+    if (
+      cell.querySelector(
+        '[data-testid="tweetTextarea_0"], [contenteditable="true"], textarea, input'
+      )
+    ) {
+      return false;
+    }
+    return hasNonArticleDiscoverMoreHeading(cell, knownEntryId !== undefined ? knownEntryId : '');
+  }
+
+  function extractCellOuterStatusIds(cell) {
+    const ids = [];
+    if (!cell || !cell.getElementsByTagName) return ids;
+    const arts = cell.getElementsByTagName('article');
+    for (let i = 0; i < arts.length; i++) {
+      const art = arts[i];
+      if (art.parentElement && art.parentElement.closest && art.parentElement.closest('article')) {
+        continue;
+      }
+      const md = getTweetMeta(art);
+      const id = (md && md.tweetId) || extractPrimaryArticleStatusId(art);
+      if (id && !ids.includes(id)) {
+        ids.push(id);
+      }
+    }
+    return ids;
+  }
+
+  function getCachedCellOuterStatusIds(cell, idCache) {
+    if (!cell) return [];
+    if (!idCache) return extractCellOuterStatusIds(cell);
+    let ids = idCache.get(cell);
+    if (!ids) {
+      ids = extractCellOuterStatusIds(cell);
+      idCache.set(cell, ids);
+    }
+    return ids;
+  }
+
+  function recordConfirmedDiscoverMoreCell(cell, focalStatusId, idCache) {
+    const ids = getCachedCellOuterStatusIds(cell, idCache);
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      if (id && id !== focalStatusId && !seenNonDiscoverTweetIds.has(id)) {
+        confirmedDiscoverMoreTweetIds.add(id);
+      }
+    }
+  }
+
+  function recordSeenNonDiscoverCell(cell, focalStatusId, isPreDivider = false, idCache = null) {
+    const ids = getCachedCellOuterStatusIds(cell, idCache);
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      if (id && id !== focalStatusId && !confirmedDiscoverMoreTweetIds.has(id)) {
+        seenNonDiscoverTweetIds.add(id);
+        if (isPreDivider) preDividerReplyTweetIds.add(id);
+      }
+    }
+  }
+
+  function hasPreDividerReplyCellId(cell, idCache) {
+    if (preDividerReplyTweetIds.size === 0) return false;
+    const ids = getCachedCellOuterStatusIds(cell, idCache);
+    for (let i = 0; i < ids.length; i++) {
+      if (preDividerReplyTweetIds.has(ids[i])) return true;
+    }
+    return false;
+  }
+
+  function hasSeenNonDiscoverCellId(cell, idCache) {
+    if (seenNonDiscoverTweetIds.size === 0) return false;
+    const ids = getCachedCellOuterStatusIds(cell, idCache);
+    for (let i = 0; i < ids.length; i++) {
+      if (seenNonDiscoverTweetIds.has(ids[i])) return true;
+    }
+    return false;
+  }
+
+  function hasConfirmedDiscoverMoreCellId(cell, idCache) {
+    if (confirmedDiscoverMoreTweetIds.size === 0) return false;
+    const ids = getCachedCellOuterStatusIds(cell, idCache);
+    for (let i = 0; i < ids.length; i++) {
+      if (confirmedDiscoverMoreTweetIds.has(ids[i])) return true;
+    }
+    return false;
+  }
+
+  function cancelDiscoverMoreLayoutRecheck() {
+    if (discoverMoreRecheckRaf) {
+      cancelAnimationFrame(discoverMoreRecheckRaf);
+      discoverMoreRecheckRaf = 0;
+    }
+    if (discoverMoreRecheckTimer) {
+      clearTimeout(discoverMoreRecheckTimer);
+      discoverMoreRecheckTimer = 0;
+    }
+  }
+
+  function scheduleDiscoverMoreLayoutRecheck() {
+    if (!discoverMoreRecheckRaf) {
+      discoverMoreRecheckRaf = requestAnimationFrame(() => {
+        discoverMoreRecheckRaf = 0;
+        if (state.config.hideDiscoverMoreTweets && STATUS_PATH_RE.test(location.pathname || '')) {
+          try {
+            applyDiscoverMoreHiding();
+          } catch (_) {}
+        }
+      });
+    }
+    if (!discoverMoreRecheckTimer) {
+      discoverMoreRecheckTimer = setTimeout(() => {
+        discoverMoreRecheckTimer = 0;
+        if (state.config.hideDiscoverMoreTweets && STATUS_PATH_RE.test(location.pathname || '')) {
+          try {
+            applyDiscoverMoreHiding();
+          } catch (_) {}
+        }
+      }, 80);
+    }
+  }
+
+  function resetDiscoverMoreBoundaryState(nextStatusId = '') {
+    cancelDiscoverMoreLayoutRecheck();
+    discoverMoreBoundaryStatusId = typeof nextStatusId === 'string' ? nextStatusId : '';
     discoverMoreBoundsByParent = new WeakMap();
+    discoverMoreRecheckCountByDivider = new WeakMap();
+    confirmedDiscoverMoreTweetIds.clear();
+    seenNonDiscoverTweetIds.clear();
+    preDividerReplyTweetIds.clear();
   }
 
   function clearDiscoverMoreMarks() {
@@ -35489,6 +35746,12 @@
       } catch (_) {}
     }
     markedDiscoverMoreCells.clear();
+    for (const el of markedDiscoverMoreHeaderCells) {
+      try {
+        el.classList.remove('xenh-discover-more-header');
+      } catch (_) {}
+    }
+    markedDiscoverMoreHeaderCells.clear();
     for (const el of markedDiscoverMoreContainers) {
       try {
         el.removeAttribute('data-xenh-discover-more');
@@ -35498,18 +35761,20 @@
   }
 
   function isDiscoverMoreTrailingBoundaryCell(cell, entryId, isDividerCell) {
-    if (
-      entryId &&
-      !DISCOVER_MORE_ENTRY_ID_RE.test(entryId) &&
-      DISCOVER_MORE_NON_ITEM_ENTRY_ID_RE.test(entryId)
-    ) {
+    if (isExplicitNonDiscoverEntryId(entryId)) {
       return true;
     }
     if (isDividerCell) return false;
-    // On untagged frontends without Fiber entryId, stop before trailing reply cursors / footers
-    // (e.g. "Show probable spam" / "Show more replies" button cells that contain no <article>).
+    // On untagged frontends without Fiber entryId, stop before trailing reply cursors / section
+    // dividers (e.g. "Show probable spam" button cells or expanded "Probable spam" `label-0` headings).
     if (cell.getElementsByTagName && cell.getElementsByTagName('article').length === 0) {
       if (cell.querySelector('button, [role="button"], a[href]')) return true;
+      if (
+        cell.querySelector('h1, h2, h3, [role="heading"]') &&
+        !isDiscoverMoreHeaderCell(cell, entryId)
+      ) {
+        return true;
+      }
     }
     return false;
   }
@@ -35523,16 +35788,18 @@
     }
     const curStatusId = statusMatch[2] || '';
     if (curStatusId !== discoverMoreBoundaryStatusId) {
-      discoverMoreBoundaryStatusId = curStatusId;
-      discoverMoreBoundsByParent = new WeakMap();
+      resetDiscoverMoreBoundaryState(curStatusId);
     }
 
     const primary = getPrimaryColumn() || document.querySelector('main');
     if (!primary) return;
 
     const matchedCells = new Set();
+    const matchedHeaderCells = new Set();
     const matchedContainers = new Set();
+    const cellStatusIdsCache = new WeakMap();
     const groups = collectPrimaryTimelineCellGroups(primary);
+    let needsLayoutRecheck = false;
 
     for (const [parent, items] of groups.entries()) {
       const n = items.length;
@@ -35540,8 +35807,10 @@
 
       const entryIds = new Array(n);
       const focalFlags = new Array(n);
+      const explicitNonDiscoverFlags = new Array(n);
+      const hasArticleFlags = new Array(n);
+      const headerFlags = new Array(n);
       let focalIdx = -1;
-      let taggedDiscoverCount = 0;
 
       for (let i = 0; i < n; i++) {
         const cell = items[i].cell;
@@ -35550,21 +35819,30 @@
         const isFocal = hasFocalTweetInside(cell);
         focalFlags[i] = isFocal;
         if (isFocal && focalIdx < 0) focalIdx = i;
+        explicitNonDiscoverFlags[i] = !isFocal && isExplicitNonDiscoverEntryId(entryId);
+        const hasArt = Boolean(
+          cell.getElementsByTagName && cell.getElementsByTagName('article').length > 0
+        );
+        hasArticleFlags[i] = hasArt;
+        const isHeader = !isFocal && !hasArt && isDiscoverMoreHeaderCell(cell, entryId);
+        headerFlags[i] = isHeader;
+
         if (!isFocal && entryId && DISCOVER_MORE_ENTRY_ID_RE.test(entryId)) {
           matchedCells.add(cell);
-          taggedDiscoverCount++;
+          if (isHeader) matchedHeaderCells.add(cell);
+          if (hasArt) recordConfirmedDiscoverMoreCell(cell, curStatusId, cellStatusIdsCache);
+        } else if (hasArt && isDiscoverMoreBundledModuleCell(cell, isFocal, entryId)) {
+          matchedCells.add(cell);
+          recordConfirmedDiscoverMoreCell(cell, curStatusId, cellStatusIdsCache);
+        } else if (explicitNonDiscoverFlags[i] && hasArt) {
+          recordSeenNonDiscoverCell(cell, curStatusId, false, cellStatusIdsCache);
         }
       }
-
-      // If Classic X / tagged Fiber already identified Discover More cells directly via entryId,
-      // skip heuristic tail-hiding so trailing cursors (e.g. cursor-showmorethreads "显示可能的垃圾信息")
-      // and $footer are never mis-hidden.
-      if (taggedDiscoverCount > 0) continue;
 
       let dividerIdx = -1;
       const startIdx = focalIdx >= 0 ? focalIdx + 1 : 0;
       for (let i = startIdx; i < n; i++) {
-        if (isDiscoverMoreHeaderCell(items[i].cell, entryIds[i])) {
+        if (headerFlags[i]) {
           dividerIdx = i;
           break;
         }
@@ -35572,6 +35850,26 @@
 
       if (dividerIdx >= 0) {
         const dividerItem = items[dividerIdx];
+        const dividerCell = dividerItem.cell;
+        matchedCells.add(dividerCell);
+        matchedHeaderCells.add(dividerCell);
+        if (!dividerCell.classList.contains('xenh-discover-more-header')) {
+          needsLayoutRecheck = true;
+        }
+
+        // Record pre-divider reply tweet IDs so offscreen bounds never mis-hide shifted replies
+        for (let i = 0; i < dividerIdx; i++) {
+          if (focalFlags[i] || !hasArticleFlags[i] || matchedCells.has(items[i].cell)) continue;
+          if (
+            dividerItem.orderKind === 1 &&
+            items[i].orderKind === 1 &&
+            items[i].orderVal >= dividerItem.orderVal
+          ) {
+            continue;
+          }
+          recordSeenNonDiscoverCell(items[i].cell, curStatusId, true, cellStatusIdsCache);
+        }
+
         let bounds = null;
         if (dividerItem.orderKind === 0) {
           const prevBounds = discoverMoreBoundsByParent.get(parent);
@@ -35582,54 +35880,118 @@
           bounds = { minIdx: dividerItem.orderVal, maxIdx: nextMaxIdx };
           discoverMoreBoundsByParent.set(parent, bounds);
         }
+
         if (dividerItem.orderKind === 1) {
           const dividerY = dividerItem.orderVal;
+          let sawUnresolvedSameYArticle = false;
           for (let i = startIdx; i < n; i++) {
+            if (i === dividerIdx || focalFlags[i]) continue;
             const it = items[i];
             const cell = it.cell;
-            if (focalFlags[i]) continue;
-            if (isDiscoverMoreTrailingBoundaryCell(cell, entryIds[i], i === dividerIdx)) {
-              if (i > dividerIdx) break;
+            const afterDividerPos =
+              it.orderKind === 1
+                ? it.orderVal > dividerY || (it.orderVal === dividerY && i > dividerIdx)
+                : i > dividerIdx;
+            if (isDiscoverMoreTrailingBoundaryCell(cell, entryIds[i], false)) {
+              if (afterDividerPos) break;
+              continue;
+            }
+            if (explicitNonDiscoverFlags[i]) continue;
+            if (!hasArticleFlags[i]) {
+              if (headerFlags[i]) {
+                matchedCells.add(cell);
+                matchedHeaderCells.add(cell);
+              } else if (entryIds[i] && DISCOVER_MORE_ENTRY_ID_RE.test(entryIds[i])) {
+                matchedCells.add(cell);
+              }
               continue;
             }
             if (it.orderKind !== 1) {
-              if (i >= dividerIdx) matchedCells.add(cell);
+              if (i > dividerIdx && !hasSeenNonDiscoverCellId(cell, cellStatusIdsCache)) {
+                matchedCells.add(cell);
+                recordConfirmedDiscoverMoreCell(cell, curStatusId, cellStatusIdsCache);
+              }
               continue;
             }
             if (it.orderVal > dividerY) {
-              matchedCells.add(cell);
+              if (!hasSeenNonDiscoverCellId(cell, cellStatusIdsCache)) {
+                matchedCells.add(cell);
+                recordConfirmedDiscoverMoreCell(cell, curStatusId, cellStatusIdsCache);
+              }
             } else if (it.orderVal === dividerY) {
+              const alreadyMatchedThisPass = matchedCells.has(cell);
+              const cellIds = alreadyMatchedThisPass
+                ? null
+                : getCachedCellOuterStatusIds(cell, cellStatusIdsCache);
+              const isKnownNonDiscover = Boolean(
+                cellIds &&
+                  cellIds.length > 0 &&
+                  cellIds.some((tid) => seenNonDiscoverTweetIds.has(tid))
+              );
+              if (isKnownNonDiscover) continue;
+              const isConfirmedSameId = Boolean(
+                cellIds &&
+                  cellIds.length > 0 &&
+                  cellIds.some((tid) => confirmedDiscoverMoreTweetIds.has(tid))
+              );
+              const keepUnidentifiedMarkedCell = Boolean(
+                cellIds &&
+                  cellIds.length === 0 &&
+                  cell.classList.contains('xenh-discover-more-cell')
+              );
               if (
-                i === dividerIdx ||
-                (entryIds[i] && DISCOVER_MORE_ENTRY_ID_RE.test(entryIds[i])) ||
-                cell.classList.contains('xenh-discover-more-cell')
+                alreadyMatchedThisPass ||
+                isConfirmedSameId ||
+                keepUnidentifiedMarkedCell
               ) {
                 matchedCells.add(cell);
+              } else {
+                sawUnresolvedSameYArticle = true;
               }
+            }
+          }
+          if (sawUnresolvedSameYArticle) {
+            const prevTries = discoverMoreRecheckCountByDivider.get(dividerCell) || 0;
+            if (prevTries < 2) {
+              discoverMoreRecheckCountByDivider.set(dividerCell, prevTries + 1);
+              needsLayoutRecheck = true;
             }
           }
         } else {
-          for (let i = dividerIdx; i < n; i++) {
+          for (let i = dividerIdx + 1; i < n; i++) {
+            const it = items[i];
+            const cell = it.cell;
             if (focalFlags[i]) {
-              if (bounds && items[i].orderKind === 0) {
-                bounds.maxIdx = Math.min(bounds.maxIdx, items[i].orderVal);
+              if (bounds && it.orderKind === 0) {
+                bounds.maxIdx = Math.min(bounds.maxIdx, it.orderVal);
               }
               break;
             }
-            if (isDiscoverMoreTrailingBoundaryCell(items[i].cell, entryIds[i], i === dividerIdx)) {
-              if (bounds && items[i].orderKind === 0) {
-                bounds.maxIdx = Math.min(bounds.maxIdx, items[i].orderVal);
+            if (isDiscoverMoreTrailingBoundaryCell(cell, entryIds[i], false)) {
+              if (bounds && it.orderKind === 0) {
+                bounds.maxIdx = Math.min(bounds.maxIdx, it.orderVal);
               }
               break;
             }
-            if (bounds && items[i].orderKind === 0 && items[i].orderVal >= bounds.maxIdx) {
+            if (bounds && it.orderKind === 0 && it.orderVal >= bounds.maxIdx) {
               break;
             }
-            matchedCells.add(items[i].cell);
+            if (explicitNonDiscoverFlags[i]) continue;
+            if (
+              hasArticleFlags[i] ||
+              headerFlags[i] ||
+              (entryIds[i] && DISCOVER_MORE_ENTRY_ID_RE.test(entryIds[i]))
+            ) {
+              matchedCells.add(cell);
+              if (headerFlags[i]) matchedHeaderCells.add(cell);
+              if (hasArticleFlags[i]) {
+                recordConfirmedDiscoverMoreCell(cell, curStatusId, cellStatusIdsCache);
+              }
+            }
           }
         }
       } else {
-        // Fallback when divider cell scrolled out of DOM on untagged data-index virtual lists (New X)
+        // Fallback when divider cell scrolled out of DOM on untagged virtual lists
         const bounds = discoverMoreBoundsByParent.get(parent);
         if (bounds && Number.isFinite(bounds.minIdx)) {
           // If the focal tweet now sits at/after minIdx, list indices shifted — invalidate stale bounds
@@ -35640,18 +36002,73 @@
           ) {
             discoverMoreBoundsByParent.delete(parent);
           } else {
+            // Pre-adjust bounds.minIdx BEFORE marking so newly inserted replies (whether shifting
+            // a known pre-divider reply or appended directly at the former divider index) are never hidden.
             for (let i = startIdx; i < n; i++) {
-              if (items[i].orderKind !== 0 || items[i].orderVal < bounds.minIdx) continue;
-              if (items[i].orderVal >= bounds.maxIdx) break;
-              if (focalFlags[i]) {
-                bounds.maxIdx = Math.min(bounds.maxIdx, items[i].orderVal);
-                break;
+              const it = items[i];
+              if (it.orderKind !== 0 || focalFlags[i]) continue;
+              if (hasArticleFlags[i] && hasPreDividerReplyCellId(it.cell, cellStatusIdsCache)) {
+                if (it.orderVal >= bounds.minIdx) {
+                  bounds.minIdx = it.orderVal + 1;
+                }
+                continue;
               }
-              if (isDiscoverMoreTrailingBoundaryCell(items[i].cell, entryIds[i], false)) {
-                bounds.maxIdx = Math.min(bounds.maxIdx, items[i].orderVal);
-                break;
+              if (
+                it.orderVal === bounds.minIdx &&
+                !headerFlags[i] &&
+                !matchedCells.has(it.cell) &&
+                !hasConfirmedDiscoverMoreCellId(it.cell, cellStatusIdsCache)
+              ) {
+                bounds.minIdx = it.orderVal + 1;
               }
-              matchedCells.add(items[i].cell);
+            }
+            if (bounds.minIdx >= bounds.maxIdx) {
+              discoverMoreBoundsByParent.delete(parent);
+            } else {
+              for (let i = startIdx; i < n; i++) {
+                const it = items[i];
+                const cell = it.cell;
+                if (it.orderKind !== 0) continue;
+                if (it.orderVal < bounds.minIdx) {
+                  if (!focalFlags[i] && hasArticleFlags[i] && !matchedCells.has(cell)) {
+                    recordSeenNonDiscoverCell(cell, curStatusId, true, cellStatusIdsCache);
+                  }
+                  continue;
+                }
+                if (it.orderVal >= bounds.maxIdx) break;
+                if (focalFlags[i]) {
+                  bounds.maxIdx = Math.min(bounds.maxIdx, it.orderVal);
+                  break;
+                }
+                if (isDiscoverMoreTrailingBoundaryCell(cell, entryIds[i], false)) {
+                  bounds.maxIdx = Math.min(bounds.maxIdx, it.orderVal);
+                  break;
+                }
+                if (explicitNonDiscoverFlags[i] || hasSeenNonDiscoverCellId(cell, cellStatusIdsCache)) {
+                  continue;
+                }
+                if (
+                  hasArticleFlags[i] ||
+                  headerFlags[i] ||
+                  (entryIds[i] && DISCOVER_MORE_ENTRY_ID_RE.test(entryIds[i]))
+                ) {
+                  matchedCells.add(cell);
+                  if (headerFlags[i]) matchedHeaderCells.add(cell);
+                }
+              }
+            }
+          }
+        }
+
+        if (confirmedDiscoverMoreTweetIds.size > 0) {
+          for (let i = startIdx; i < n; i++) {
+            if (focalFlags[i] || explicitNonDiscoverFlags[i] || !hasArticleFlags[i]) continue;
+            const cell = items[i].cell;
+            if (
+              !matchedCells.has(cell) &&
+              hasConfirmedDiscoverMoreCellId(cell, cellStatusIdsCache)
+            ) {
+              matchedCells.add(cell);
             }
           }
         }
@@ -35659,41 +36076,47 @@
     }
 
     // Fallback for New X (Base UI) rendering "Discover more" in a separate <section> sibling after replies
-    if (matchedCells.size === 0) {
-      const sections = primary.querySelectorAll('section');
-      for (let i = 0; i < sections.length; i++) {
-        const sec = sections[i];
-        if (!isElementNode(sec)) continue;
-        if (sec.closest && sec.closest(TIMELINE_CELL_EXCLUDE_ANCESTOR_SEL)) continue;
-        if (hasFocalTweetInside(sec)) continue;
-        if (sec.querySelector('[data-testid="tweetTextarea_0"], [contenteditable="true"]')) continue;
-        const headingEl = sec.querySelector('h1, h2, h3, [role="heading"]');
-        const headingTxt = headingEl
-          ? (headingEl.textContent || '').replace(/\s+/g, ' ').trim()
-          : '';
-        if (!headingTxt || !DISCOVER_MORE_HEADING_EXACT_RE.test(headingTxt)) continue;
-        const headerBox = headingEl.parentElement || sec;
-        const headerTxt = (headerBox.textContent || '').replace(/\s+/g, ' ').trim();
-        const entryId = getTimelineCellEntryId(sec);
-        if (
-          DISCOVER_MORE_SUBTITLE_RE.test(headerTxt) ||
-          (entryId && DISCOVER_MORE_ENTRY_ID_RE.test(entryId))
-        ) {
-          matchedContainers.add(sec);
+    const sections = primary.querySelectorAll('section');
+    for (let i = 0; i < sections.length; i++) {
+      const sec = sections[i];
+      if (!isElementNode(sec)) continue;
+      if (sec.closest && sec.closest(TIMELINE_CELL_EXCLUDE_ANCESTOR_SEL)) continue;
+      if (hasFocalTweetInside(sec)) continue;
+      if (sec.querySelector('[data-testid="tweetTextarea_0"], [contenteditable="true"]')) continue;
+      let containsMatchedCell = false;
+      for (const mc of matchedCells) {
+        if (sec.contains(mc)) {
+          containsMatchedCell = true;
+          break;
         }
+      }
+      if (containsMatchedCell) continue;
+      if (hasNonArticleDiscoverMoreHeading(sec)) {
+        matchedContainers.add(sec);
       }
     }
 
     if (
       markedDiscoverMoreCells.size > 0 ||
+      markedDiscoverMoreHeaderCells.size > 0 ||
       markedDiscoverMoreContainers.size > 0 ||
       matchedCells.size > 0 ||
+      matchedHeaderCells.size > 0 ||
       matchedContainers.size > 0
     ) {
       reconcileClassSet(markedDiscoverMoreCells, matchedCells, 'xenh-discover-more-cell');
+      reconcileClassSet(
+        markedDiscoverMoreHeaderCells,
+        matchedHeaderCells,
+        'xenh-discover-more-header'
+      );
       reconcileAttrSet(markedDiscoverMoreContainers, matchedContainers, 'data-xenh-discover-more');
       for (const el of matchedCells) pauseMediaInsideElement(el);
       for (const el of matchedContainers) pauseMediaInsideElement(el);
+    }
+
+    if (needsLayoutRecheck) {
+      scheduleDiscoverMoreLayoutRecheck();
     }
   }
 

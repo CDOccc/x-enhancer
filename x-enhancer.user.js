@@ -44440,11 +44440,19 @@
   //                  pass re-runs everything, covering anything the region heuristics missed
   //                  (e.g. React swapping an <img src> without a childList mutation).
 
-  const ARTICLE_SEL = 'article:not(.xenh-plikes-card)';
+  const ARTICLE_SEL = 'article:not(.xenh-plikes-card):not(.xenh-masonry-card)';
 
   function isTweetArticle(el) {
     if (!isElementNode(el) || el.tagName !== 'ARTICLE') return false;
-    if (el.classList.contains('xenh-plikes-card') || el.hasAttribute('data-xenh-plike-id')) return false;
+    if (
+      el.classList.contains('xenh-plikes-card') ||
+      el.classList.contains('xenh-masonry-card') ||
+      el.hasAttribute('data-xenh-plike-id') ||
+      el.hasAttribute('data-xenh-mc-key') ||
+      el.hasAttribute('data-xenh-own')
+    ) {
+      return false;
+    }
     if (el.parentElement && typeof el.parentElement.closest === 'function' && el.parentElement.closest('article')) {
       return false;
     }
@@ -44452,7 +44460,7 @@
     if (tid) return tid === 'tweet';
     if (
       typeof el.closest === 'function' &&
-      el.closest('#xenh-panel-backdrop, #xenh-confirm-backdrop, #xenh-stitch-backdrop, #xenh-profile-likes-feed, aside, nav')
+      el.closest('#xenh-panel-backdrop, #xenh-confirm-backdrop, #xenh-stitch-backdrop, #xenh-profile-likes-feed, .xenh-masonry-root, #xenh-masonry-lightbox, aside, nav')
     ) {
       return false;
     }
@@ -44473,6 +44481,10 @@
     '[data-xenh-likes-tab]',
     '#xenh-profile-likes-feed',
     '#xenh-likes-img-lightbox',
+    '#xenh-masonry-media-host',
+    '.xenh-masonry-root',
+    '#xenh-masonry-lightbox',
+    '#xenh-masonry-popover',
     '#xenh-nav-entry',
     '#xenh-drawer-entry',
     '#xenh-panel-backdrop',

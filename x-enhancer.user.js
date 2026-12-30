@@ -304,6 +304,12 @@
     expandProfileMediaTabs: true, // 默认开启：摊开个人主页「媒体」中的视频/照片/直播，无内容自动隐藏
     restoreProfileLikesTab: false, // 默认关闭：在自己个人主页「转帖」右侧恢复「喜欢」标签页
     profileLikesAutoplayVideos: true, // 默认开启：喜欢页视频刷到自动播放，滚出视口立即暂停并释放缓存
+    enableMasonryFeed: false, // 默认关闭：在支持的信息流页面启用瀑布流视图（Phase 1A 试跑）
+    masonryContentMode: 'all', // all | media
+    masonryColumns: 0, // 0 = 自动，1..14 = 手动列数
+    masonryCardWidth: 360, // 260..520 px 目标卡片宽度
+    masonryCanvasMode: 'standard', // standard | maximize
+    masonryShortcutEnabled: true, // 默认开启：按 W 快速开关瀑布流视图
     hideNavControlPanelEntry: false, // 默认关闭：隐藏左侧栏「增强设置」入口（隐藏后通过油猴菜单打开）
     hideWhatsHappeningAds: false, // 默认关闭：隐藏右侧栏「有什么新鲜事」中的广告
     hideProfileVerifyUpsell: false, // 默认关闭：隐藏个人主页「你尚未通过认证」等升级认证推广卡片
@@ -426,6 +432,16 @@
         }
       } else if (k === 'stitchGapPx') {
         target.stitchGapPx = normalizeStitchGapPx(parsed[k], target.stitchGapPx);
+      } else if (k === 'masonryContentMode') {
+        if (parsed[k] === 'all' || parsed[k] === 'media') target.masonryContentMode = parsed[k];
+      } else if (k === 'masonryCanvasMode') {
+        if (parsed[k] === 'standard' || parsed[k] === 'maximize') target.masonryCanvasMode = parsed[k];
+      } else if (k === 'masonryColumns') {
+        const n = Number(parsed[k]);
+        if (Number.isFinite(n)) target.masonryColumns = Math.max(0, Math.min(14, Math.round(n)));
+      } else if (k === 'masonryCardWidth') {
+        const w = Number(parsed[k]);
+        if (Number.isFinite(w)) target.masonryCardWidth = Math.max(260, Math.min(520, Math.round(w)));
       } else if (typeof parsed[k] === typeof DEFAULT_CONFIG[k]) {
         target[k] = parsed[k];
       }
@@ -1520,6 +1536,26 @@
       });
     }
     if (
+      changedKey === 'enableMasonryFeed' ||
+      changedKey === 'masonryContentMode' ||
+      changedKey === 'masonryColumns' ||
+      changedKey === 'masonryCardWidth' ||
+      changedKey === 'masonryCanvasMode' ||
+      changedKey === 'masonryShortcutEnabled' ||
+      changedKey === 'profileLikesAutoplayVideos' ||
+      changedKey === 'language' ||
+      changedKey === 'all'
+    ) {
+      runStep('masonryConfig', () => {
+        if (state.config.enableMasonryFeed && typeof ensureVideoVolumeSyncInstalled === 'function') {
+          ensureVideoVolumeSyncInstalled();
+        }
+        if (typeof masonryFeature !== 'undefined' && masonryFeature) {
+          masonryFeature.onConfigChange(changedKey);
+        }
+      });
+    }
+    if (
       (changedKey === 'autoShowSensitiveContent' || changedKey === 'all') &&
       state.config.autoShowSensitiveContent
     ) {
@@ -2156,6 +2192,206 @@
       ja: '「いいね」閲覧中に表示中の動画を自動再生し、画面外に出ると停止・解放してメモリと通信量を節約します。',
       ko: '마음에 들어요 탐색 시 현재 동영상을 자동 재생하고 화면 밖으로 나가면 일시정지 및 해제합니다.',
       es: 'Reproduce automáticamente los videos visibles en Me gusta y los pausa/descarga al salir de pantalla.',
+    },
+    sec_masonry_feed: {
+      'zh-CN': '瀑布流阅读视图（实验试跑）',
+      'zh-TW': '瀑布流閱讀檢視（實驗試跑）',
+      en: 'Masonry Feed View (Preview)',
+      ja: 'メイソンリー表示（プレビュー）',
+      ko: '메이슨리 피드 보기 (미리보기)',
+      es: 'Vista de cuadrícula Masonry (Vista previa)',
+    },
+    set_enableMasonryFeed_t: {
+      'zh-CN': '启用瀑布流视图',
+      'zh-TW': '啟用瀑布流檢視',
+      en: 'Enable Masonry Feed view',
+      ja: 'メイソンリー表示を有効化',
+      ko: '메이슨리 피드 보기 사용',
+      es: 'Activar vista Masonry',
+    },
+    set_enableMasonryFeed_d: {
+      'zh-CN': '在宽屏上以多列瀑布流与分屏灯箱浏览内容，关闭即立即恢复原有列表。',
+      'zh-TW': '在寬螢幕上以多欄瀑布流與分屏燈箱瀏覽內容，關閉即立即恢復原有列表。',
+      en: 'Browse posts in a multi-column masonry grid with a split lightbox on wide screens. Turn off to restore the original list immediately.',
+      ja: 'ワイド画面でマルチカラムのメイソンリーと分割ライトボックスで閲覧します。オフにすると元のリストに戻ります。',
+      ko: '와이드 화면에서 다중 열 메이슨리와 분할 라이트박스로 탐색합니다. 끄면 원래 목록으로 즉시 복원됩니다.',
+      es: 'Explora publicaciones en cuadrícula multicolumna con visor dividido en pantallas anchas. Desactívalo para volver a la lista original.',
+    },
+    set_masonryShortcutEnabled_t: {
+      'zh-CN': '按 W 键快速开关瀑布流',
+      'zh-TW': '按 W 鍵快速開關瀑布流',
+      en: 'Toggle Masonry view with W key',
+      ja: 'W キーでメイソンリー表示を切替',
+      ko: 'W 키로 메이슨리 보기 전환',
+      es: 'Alternar vista Masonry con la tecla W',
+    },
+    set_masonryShortcutEnabled_d: {
+      'zh-CN': '在支持的页面按下 W 一键切换瀑布流视图，输入框与弹窗中自动忽略。',
+      'zh-TW': '在支援的頁面按下 W 一鍵切換瀑布流檢視，輸入框與彈窗中自動忽略。',
+      en: 'Press W on supported timelines to toggle Masonry view. Automatically ignored inside inputs and dialogs.',
+      ja: '対応ページで W キーを押して表示を切り替えます。入力欄やダイアログ内では自動的に無効になります。',
+      ko: '지원 페이지에서 W 키로 즉시 전환합니다. 입력창과 대화상자에서는 자동으로 무시됩니다.',
+      es: 'Pulsa W en los timelines compatibles para alternar la vista. Se ignora automáticamente en campos de texto y diálogos.',
+    },
+    masonry_mode_all: {
+      'zh-CN': '全部推文',
+      'zh-TW': '全部貼文',
+      en: 'All Posts',
+      ja: 'すべて',
+      ko: '전체 게시물',
+      es: 'Todos',
+    },
+    masonry_mode_media: {
+      'zh-CN': '仅媒体',
+      'zh-TW': '僅媒體',
+      en: 'Media Only',
+      ja: 'メディアのみ',
+      ko: '미디어만',
+      es: 'Solo multimedia',
+    },
+    masonry_cols_auto: {
+      'zh-CN': '自动列',
+      'zh-TW': '自動欄',
+      en: 'Auto',
+      ja: '自動',
+      ko: '자동',
+      es: 'Auto',
+    },
+    masonry_cols_n: {
+      'zh-CN': '{n} 列',
+      'zh-TW': '{n} 欄',
+      en: '{n} col',
+      ja: '{n} 列',
+      ko: '{n}열',
+      es: '{n} col',
+    },
+    masonry_card_width: {
+      'zh-CN': '卡片宽',
+      'zh-TW': '卡片寬',
+      en: 'Width',
+      ja: '幅',
+      ko: '너비',
+      es: 'Ancho',
+    },
+    masonry_canvas_std: {
+      'zh-CN': '标准宽屏',
+      'zh-TW': '標準寬螢幕',
+      en: 'Standard',
+      ja: '標準',
+      ko: '표준',
+      es: 'Estándar',
+    },
+    masonry_canvas_max: {
+      'zh-CN': '最大化',
+      'zh-TW': '最大化',
+      en: 'Maximize',
+      ja: '最大化',
+      ko: '최대화',
+      es: 'Maximizar',
+    },
+    masonry_enter: {
+      'zh-CN': '瀑布流',
+      'zh-TW': '瀑布流',
+      en: 'Masonry',
+      ja: 'メイソンリー',
+      ko: '메이슨리',
+      es: 'Masonry',
+    },
+    masonry_exit: {
+      'zh-CN': '退出瀑布流',
+      'zh-TW': '退出瀑布流',
+      en: 'Exit Masonry',
+      ja: '終了',
+      ko: '종료',
+      es: 'Salir',
+    },
+    masonry_tall_badge: {
+      'zh-CN': '长图',
+      'zh-TW': '長圖',
+      en: 'Tall',
+      ja: '縦長',
+      ko: '긴 이미지',
+      es: 'Larga',
+    },
+    masonry_hls_notice: {
+      'zh-CN': '流媒体视频，点击前往原帖播放',
+      'zh-TW': '串流影片，點擊前往原貼文播放',
+      en: 'Streaming video, open post to play',
+      ja: 'ストリーミング動画（元ポストで再生）',
+      ko: '스트리밍 동영상, 원문에서 재생',
+      es: 'Video en streaming, abre la publicación',
+    },
+    masonry_expand_text: {
+      'zh-CN': '展开全文',
+      'zh-TW': '展開全文',
+      en: 'Show more',
+      ja: 'もっと見る',
+      ko: '더 보기',
+      es: 'Mostrar más',
+    },
+    masonry_collapse_text: {
+      'zh-CN': '收起',
+      'zh-TW': '收起',
+      en: 'Show less',
+      ja: '折りたたむ',
+      ko: '접기',
+      es: 'Mostrar menos',
+    },
+    masonry_no_media: {
+      'zh-CN': '当前已加载的推文中暂无图片或视频。',
+      'zh-TW': '目前已載入的貼文中暫無圖片或影片。',
+      en: 'No photos or videos in the loaded posts yet.',
+      ja: '読み込み済みのポストに画像や動画はありません。',
+      ko: '불러온 게시물에 사진이나 동영상이 아직 없습니다.',
+      es: 'Aún no hay fotos ni videos en las publicaciones cargadas.',
+    },
+    masonry_lb_view_orig: {
+      'zh-CN': '查看原图',
+      'zh-TW': '檢視原圖',
+      en: 'Original',
+      ja: '原寸',
+      ko: '원본 보기',
+      es: 'Original',
+    },
+    masonry_lb_native_detail: {
+      'zh-CN': '查看原生详情 / 评论',
+      'zh-TW': '檢視原生詳情 / 留言',
+      en: 'View native post & replies',
+      ja: '元のポスト・返信を見る',
+      ko: '원본 게시물 및 답글 보기',
+      es: 'Ver publicación original y respuestas',
+    },
+    masonry_reposted_by: {
+      'zh-CN': '{name} 已转帖',
+      'zh-TW': '{name} 已轉發',
+      en: 'Reposted by {name}',
+      ja: '{name} さんがリポスト',
+      ko: '{name} 님이 재게시함',
+      es: 'Reposteado por {name}',
+    },
+    masonry_sensitive_mask: {
+      'zh-CN': '包含受限或敏感内容',
+      'zh-TW': '包含受限或敏感內容',
+      en: 'Limited or sensitive content',
+      ja: '制限またはセンシティブな内容',
+      ko: '제한되거나 민감한 콘텐츠',
+      es: 'Contenido limitado o sensible',
+    },
+    masonry_sensitive_show: {
+      'zh-CN': '显示内容',
+      'zh-TW': '顯示內容',
+      en: 'Show',
+      ja: '表示する',
+      ko: '표시',
+      es: 'Mostrar',
+    },
+    masonry_items_count: {
+      'zh-CN': '{n} 条',
+      'zh-TW': '{n} 則',
+      en: '{n} posts',
+      ja: '{n} 件',
+      ko: '{n}개',
+      es: '{n} posts',
     },
     set_enableFullListFix_t: {
       'zh-CN': '修复列表截断',
@@ -8445,6 +8681,9 @@
         clearPersistedProfileMediaCache();
         state.profileUserByHandle.clear();
         state.profileUserById.clear();
+        if (typeof masonryFeature !== 'undefined' && masonryFeature) {
+          masonryFeature.onAccountChange();
+        }
       }
       return;
     }
@@ -8492,6 +8731,9 @@
         });
         resetInlineLikesState();
         restoreAllProfileLikesTab();
+        if (typeof masonryFeature !== 'undefined' && masonryFeature) {
+          masonryFeature.onAccountChange();
+        }
       }
       clearSidebarAdNotice();
       const rec = ensureAccountSyncRecord(myUid);
@@ -8917,6 +9159,9 @@
     ],
     promoted: 'M19.498 3h-15c-1.381 0-2.5 1.12-2.5 2.5v13c0 1.38 1.119 2.5 2.5 2.5h15c1.381 0 2.5-1.12 2.5-2.5v-13c0-1.119-2.5-2.5-2.5-2.5zm-3.502 12h-2v-3.59l-5.293 5.3-1.414-1.42L12.581 10H8.996V8h7v7z',
     xLogo: 'm21.62 21.5-7.47-10.9 6.97-8.1H18.7l-5.62 6.54L8.6 2.5H2.48L9.68 13l-7.3 8.5H4.8l5.96-6.93 4.76 6.93zM7.8 4.03l10.93 15.94H16.3L5.38 4.03z',
+    masonry: 'M3 3h8v10H3V3zm10 0h8v6h-8V3zM3 15h8v6H3v-6zm10-4h8v10h-8V11z',
+    maximize: 'M4 4h6v2H6v4H4V4zm10 0h6v6h-2V6h-4V4zM4 14h2v4h4v2H4v-6zm14 4v-4h2v6h-6v-2h4z',
+    minimize: 'M10 4v6H4V8h4V4h2zm4 0h2v4h4v2h-6V4zM4 14h6v6H8v-4H4v-2zm10 0h6v2h-4v4h-2v-6z',
     miniFolder: {
       fill: 'none',
       stroke: 'currentColor',
@@ -14318,6 +14563,898 @@
         lazyFeatureStyleNodes.set(styleId, isElementNode(res) ? res : { isConnected: true });
       }
     } catch (_) {}
+  }
+
+  function buildMasonryCss() {
+    return `
+      /* =========================================================================
+       * Masonry Feed View (Phase 1A — Classic X Ultrawide Virtualized Grid)
+       * ========================================================================= */
+      html.xenh-masonry-scroll-lock,
+      html.xenh-masonry-scroll-lock body {
+        overflow: hidden !important;
+        height: 100vh !important;
+        overscroll-behavior: none !important;
+      }
+      html.xenh-masonry-scroll-lock main[role="main"] {
+        height: 100vh !important;
+        max-height: 100vh !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        overflow-anchor: none !important;
+      }
+      html.xenh-masonry-wide-std header[role="banner"] {
+        flex-grow: 0 !important;
+        flex-shrink: 0 !important;
+      }
+      html.xenh-masonry-wide-std main[role="main"] {
+        flex-grow: 1 !important;
+        flex-shrink: 1 !important;
+        align-items: stretch !important;
+        min-width: 0 !important;
+      }
+      html.xenh-masonry-wide-std main[role="main"] > div,
+      html.xenh-masonry-wide-std main[role="main"] > div > div,
+      html.xenh-masonry-wide-std main[role="main"] > div > div > div {
+        width: 100% !important;
+        max-width: none !important;
+        min-width: 0 !important;
+      }
+      html.xenh-masonry-wide-std [data-testid="primaryColumn"] {
+        max-width: none !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        border-right: none !important;
+      }
+      html.xenh-masonry-wide-std [data-testid="primaryColumn"] > div,
+      html.xenh-masonry-wide-std [data-testid="primaryColumn"] > div > div,
+      html.xenh-masonry-wide-std [data-testid="primaryColumn"] > div > div > div,
+      html.xenh-masonry-wide-std [data-testid="primaryColumn"] > div > div > div > div {
+        max-width: none !important;
+        width: 100% !important;
+        min-width: 0 !important;
+      }
+      html.xenh-masonry-wide-std [data-testid="sidebarColumn"] {
+        display: none !important;
+      }
+      html.xenh-masonry-wide-std [data-testid="primaryColumn"] [data-xenh-masonry-profile-hdr="1"] {
+        max-width: 760px !important;
+        width: 100% !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+      }
+
+      /* Maximize canvas: collapse left nav to 62px icon rail, hover expands fixed overlay without shifting grid */
+      html.xenh-masonry-wide-max header[role="banner"] {
+        width: 62px !important;
+        min-width: 62px !important;
+        max-width: 62px !important;
+        align-items: flex-start !important;
+      }
+      html.xenh-masonry-wide-max header[role="banner"] > div {
+        width: 62px !important;
+        min-width: 62px !important;
+        overflow: visible !important;
+      }
+      html.xenh-masonry-wide-max header[role="banner"] > div > div {
+        width: 62px !important;
+        left: 0 !important;
+        overflow: hidden !important;
+        z-index: 40 !important;
+        transition: width 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease !important;
+      }
+      html.xenh-masonry-wide-max header[role="banner"] > div > div:not(:hover) a[data-testid="SideNav_NewTweet_Button"] {
+        width: 46px !important;
+        min-width: 46px !important;
+        max-width: 46px !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+      }
+      html.xenh-masonry-wide-max header[role="banner"] > div > div:hover {
+        width: 275px !important;
+        overflow: visible !important;
+        background-color: var(--xenh-masonry-nav-bg, rgba(0, 0, 0, 0.94)) !important;
+        box-shadow: 8px 0 28px rgba(0, 0, 0, 0.35) !important;
+      }
+
+      /* Quick entry bar on Legacy Likes */
+      .xenh-masonry-quick-bar {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        padding: 8px 14px;
+        border-bottom: 1px solid var(--xenh-border, rgb(47, 51, 54));
+      }
+      .xenh-masonry-quick-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 9999px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: transparent;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+      }
+      .xenh-masonry-quick-btn:hover {
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
+        border-color: rgb(29, 155, 240);
+      }
+      .xenh-masonry-kbd {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 18px;
+        height: 18px;
+        padding: 0 4px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+      }
+
+      /* Masonry Root & Toolbar */
+      .xenh-masonry-root {
+        width: 100%;
+        box-sizing: border-box;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        overflow-anchor: none;
+      }
+      .xenh-masonry-toolbar {
+        position: sticky;
+        top: 53px;
+        z-index: 16;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px 14px;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: var(--xenh-masonry-bar-bg, rgba(0, 0, 0, 0.82));
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+      }
+      .xenh-masonry-tb-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .xenh-masonry-seg {
+        display: inline-flex;
+        padding: 2px;
+        border-radius: 9999px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: rgba(128, 128, 128, 0.08);
+      }
+      .xenh-masonry-seg-btn {
+        border: none;
+        background: transparent;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        font-size: 13px;
+        font-weight: 600;
+        padding: 4px 12px;
+        border-radius: 9999px;
+        cursor: pointer;
+        transition: background-color 0.15s ease, color 0.15s ease;
+      }
+      .xenh-masonry-seg-btn.is-active {
+        background: rgb(29, 155, 240);
+        color: #fff;
+      }
+      .xenh-masonry-seg-btn:not(.is-active):hover {
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-masonry-select {
+        appearance: none;
+        background: transparent;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        border-radius: 9999px;
+        padding: 5px 12px;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        outline: none;
+      }
+      .xenh-masonry-select option {
+        background: #15202b;
+        color: #e7e9ea;
+      }
+      .xenh-masonry-root.is-light .xenh-masonry-select option {
+        background: #ffffff;
+        color: #0f1419;
+      }
+      .xenh-masonry-slider-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12.5px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-masonry-slider {
+        width: 92px;
+        accent-color: rgb(29, 155, 240);
+        cursor: pointer;
+      }
+      .xenh-masonry-tb-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 12px;
+        border-radius: 9999px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: transparent;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+      }
+      .xenh-masonry-tb-btn:hover {
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
+      }
+      .xenh-masonry-tb-btn.is-active {
+        border-color: rgb(29, 155, 240);
+        color: rgb(29, 155, 240);
+      }
+      .xenh-masonry-count {
+        font-size: 12px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+
+      /* Stage & Virtualized Cards */
+      .xenh-masonry-stage-wrap {
+        padding: 14px 16px 32px;
+        box-sizing: border-box;
+        width: 100%;
+      }
+      .xenh-masonry-stage {
+        position: relative;
+        width: 100%;
+        min-height: 240px;
+        overflow-anchor: none;
+      }
+      .xenh-masonry-card {
+        position: absolute;
+        top: 0;
+        left: 0;
+        box-sizing: border-box;
+        border-radius: 14px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: var(--xenh-masonry-card-bg, rgba(255, 255, 255, 0.02));
+        overflow: hidden;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      }
+      .xenh-masonry-card:hover {
+        border-color: rgba(29, 155, 240, 0.45);
+        box-shadow: 0 6px 22px rgba(0, 0, 0, 0.18);
+      }
+      .xenh-masonry-root.is-light .xenh-masonry-card {
+        background: #ffffff;
+      }
+      .xenh-masonry-root.is-light .xenh-masonry-card:hover {
+        box-shadow: 0 6px 20px rgba(15, 20, 25, 0.08);
+      }
+
+      .xenh-mc-repost {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 12px 0;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-mc-header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px 6px;
+        min-width: 0;
+      }
+      .xenh-mc-avatar-link {
+        flex: 0 0 32px;
+        width: 32px;
+        height: 32px;
+        border-radius: 9999px;
+        overflow: hidden;
+        background: rgba(128, 128, 128, 0.2);
+      }
+      .xenh-mc-avatar {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .xenh-mc-author {
+        min-width: 0;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        line-height: 1.25;
+      }
+      .xenh-mc-name-row {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        min-width: 0;
+      }
+      .xenh-mc-name {
+        font-size: 13.5px;
+        font-weight: 700;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        text-decoration: none;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .xenh-mc-name:hover { text-decoration: underline; }
+      .xenh-mc-sub {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 12px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        min-width: 0;
+      }
+      .xenh-mc-handle {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        text-decoration: none;
+        color: inherit;
+      }
+      .xenh-mc-time {
+        flex-shrink: 0;
+        color: inherit;
+        text-decoration: none;
+      }
+      .xenh-mc-time:hover { text-decoration: underline; }
+
+      .xenh-mc-text-wrap {
+        padding: 2px 12px 8px;
+      }
+      .xenh-mc-text {
+        font-size: 13.5px;
+        line-height: 1.45;
+        word-break: break-word;
+        white-space: pre-wrap;
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-mc-text.is-clamped {
+        display: -webkit-box;
+        -webkit-line-clamp: 4;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .xenh-mc-text a {
+        color: rgb(29, 155, 240);
+        text-decoration: none;
+      }
+      .xenh-mc-text a:hover { text-decoration: underline; }
+      .xenh-mc-expand-btn {
+        margin-top: 4px;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: rgb(29, 155, 240);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .xenh-mc-expand-btn:hover { text-decoration: underline; }
+
+      /* Media Box (aspect-locked before decode) */
+      .xenh-mc-media {
+        position: relative;
+        width: 100%;
+        background: rgba(128, 128, 128, 0.12);
+        overflow: hidden;
+      }
+      .xenh-mc-media-grid {
+        display: grid;
+        gap: 2px;
+        width: 100%;
+        height: 100%;
+      }
+      .xenh-mc-media-grid.is-count-1 { grid-template-columns: 1fr; }
+      .xenh-mc-media-grid.is-count-2 { grid-template-columns: 1fr 1fr; }
+      .xenh-mc-media-grid.is-count-3 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+      .xenh-mc-media-grid.is-count-3 > :first-child { grid-row: span 2; }
+      .xenh-mc-media-grid.is-count-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+
+      .xenh-mc-media-cell {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        cursor: pointer;
+        background: rgba(0, 0, 0, 0.18);
+      }
+      .xenh-mc-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .xenh-mc-tall-fade {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 52px;
+        background: linear-gradient(to top, rgba(0, 0, 0, 0.72), transparent);
+        pointer-events: none;
+      }
+      .xenh-mc-badge {
+        position: absolute;
+        right: 8px;
+        bottom: 8px;
+        z-index: 3;
+        padding: 2px 7px;
+        border-radius: 6px;
+        background: rgba(0, 0, 0, 0.72);
+        color: #fff;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        pointer-events: none;
+      }
+      .xenh-mc-badge.is-left { right: auto; left: 8px; }
+      .xenh-mc-hls-overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        background: rgba(0, 0, 0, 0.35);
+        color: #fff;
+        text-align: center;
+        padding: 12px;
+      }
+      .xenh-mc-hls-play {
+        width: 44px;
+        height: 44px;
+        border-radius: 9999px;
+        background: rgba(29, 155, 240, 0.9);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .xenh-mc-hls-label {
+        font-size: 11.5px;
+        background: rgba(0, 0, 0, 0.7);
+        padding: 3px 8px;
+        border-radius: 9999px;
+      }
+
+      /* Inline Masonry Video */
+      .xenh-mc-video-wrap {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background: #000;
+      }
+      .xenh-masonry-video {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .xenh-mc-vposter {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        pointer-events: none;
+        transition: opacity 0.16s ease;
+      }
+      .xenh-mc-video-wrap.is-playing .xenh-mc-vposter { opacity: 0; }
+      .xenh-mc-vplay-center {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        transition: opacity 0.15s ease;
+      }
+      .xenh-mc-video-wrap.is-playing .xenh-mc-vplay-center { opacity: 0; }
+      .xenh-mc-vplay-circle {
+        width: 46px;
+        height: 46px;
+        border-radius: 9999px;
+        background: rgba(15, 20, 25, 0.72);
+        border: 2px solid rgba(255, 255, 255, 0.85);
+        color: #fff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .xenh-mc-vctrl {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 4;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 18px 8px 6px;
+        background: linear-gradient(to top, rgba(0, 0, 0, 0.78), transparent);
+        opacity: 0;
+        transition: opacity 0.15s ease;
+      }
+      .xenh-mc-video-wrap:hover .xenh-mc-vctrl,
+      .xenh-mc-video-wrap:focus-within .xenh-mc-vctrl,
+      .xenh-mc-video-wrap:not(.is-playing) .xenh-mc-vctrl {
+        opacity: 1;
+      }
+      .xenh-mc-vbtn {
+        border: none;
+        background: rgba(0, 0, 0, 0.5);
+        color: #fff;
+        width: 26px;
+        height: 26px;
+        border-radius: 9999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .xenh-mc-vbtn:hover { background: rgba(29, 155, 240, 0.85); }
+      .xenh-mc-vseek {
+        flex: 1;
+        min-width: 40px;
+        accent-color: rgb(29, 155, 240);
+        height: 4px;
+        cursor: pointer;
+      }
+      .xenh-mc-vtime {
+        font-size: 11px;
+        color: rgba(255, 255, 255, 0.9);
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+      }
+
+      /* L4 Sensitive / Visibility Mask */
+      .xenh-mc-sensitive {
+        position: relative;
+        padding: 20px 14px;
+        text-align: center;
+        background: rgba(128, 128, 128, 0.1);
+        border-top: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        border-bottom: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        font-size: 12.5px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+
+      /* L2 Quote & Link Card Summaries */
+      .xenh-mc-quote {
+        margin: 6px 12px 8px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        font-size: 12.5px;
+        cursor: pointer;
+        background: rgba(128, 128, 128, 0.05);
+      }
+      .xenh-mc-quote:hover { background: var(--xenh-hover, rgba(231, 233, 234, 0.08)); }
+      .xenh-mc-quote-hdr {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        margin-bottom: 3px;
+        font-weight: 700;
+      }
+      .xenh-mc-quote-text {
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        word-break: break-word;
+      }
+      .xenh-mc-linkcard {
+        display: block;
+        margin: 6px 12px 8px;
+        border-radius: 10px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        overflow: hidden;
+        text-decoration: none;
+        color: inherit;
+      }
+      .xenh-mc-linkcard-img {
+        width: 100%;
+        aspect-ratio: 1.91 / 1;
+        object-fit: cover;
+        display: block;
+      }
+      .xenh-mc-linkcard-body {
+        padding: 7px 10px;
+      }
+      .xenh-mc-linkcard-domain {
+        font-size: 11.5px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-mc-linkcard-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+
+      /* Card Action Bar */
+      .xenh-mc-actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 8px;
+        border-top: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        gap: 4px;
+      }
+      .xenh-mc-act-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+      }
+      .xenh-mc-act {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 5px 7px;
+        border-radius: 9999px;
+        border: none;
+        background: transparent;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        font-size: 12px;
+        cursor: pointer;
+        transition: background-color 0.14s ease, color 0.14s ease;
+      }
+      .xenh-mc-act:hover {
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-mc-act.is-liked { color: rgb(249, 24, 128); }
+      .xenh-mc-act.is-liked:hover { background: rgba(249, 24, 128, 0.12); color: rgb(249, 24, 128); }
+      .xenh-mc-act.is-bookmarked { color: rgb(29, 155, 240); }
+      .xenh-mc-act.is-bookmarked:hover { background: rgba(29, 155, 240, 0.12); color: rgb(29, 155, 240); }
+      .xenh-mc-act.is-done { color: rgb(0, 186, 124); }
+
+      /* Masonry Footer */
+      .xenh-masonry-footer {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 20px 16px 36px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        font-size: 13.5px;
+      }
+
+      /* Pinterest Split Lightbox */
+      #xenh-masonry-lightbox {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483640;
+        background: rgba(0, 0, 0, 0.86);
+        backdrop-filter: blur(8px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        box-sizing: border-box;
+        font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      .xenh-mlb-shell {
+        display: flex;
+        width: min(1420px, 96vw);
+        height: min(92vh, 960px);
+        border-radius: 18px;
+        overflow: hidden;
+        background: var(--xenh-mlb-bg, #0f1419);
+        color: var(--xenh-text, #e7e9ea);
+        border: 1px solid var(--xenh-border, rgba(255, 255, 255, 0.14));
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      }
+      .xenh-mlb-stage {
+        position: relative;
+        flex: 1 1 auto;
+        min-width: 0;
+        background: #000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .xenh-mlb-img {
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+        display: block;
+        user-select: none;
+      }
+      .xenh-mlb-video {
+        max-width: 100%;
+        max-height: 100%;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        background: #000;
+      }
+      .xenh-mlb-nav {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        z-index: 5;
+        width: 42px;
+        height: 42px;
+        border-radius: 9999px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: rgba(15, 20, 25, 0.72);
+        color: #fff;
+        font-size: 24px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+      }
+      .xenh-mlb-nav:hover { background: rgba(29, 155, 240, 0.85); }
+      .xenh-mlb-nav.is-prev { left: 14px; }
+      .xenh-mlb-nav.is-next { right: 14px; }
+      .xenh-mlb-topbar {
+        position: absolute;
+        top: 12px;
+        left: 14px;
+        right: 14px;
+        z-index: 5;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        pointer-events: none;
+      }
+      .xenh-mlb-pill {
+        pointer-events: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 11px;
+        border-radius: 9999px;
+        background: rgba(15, 20, 25, 0.76);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .xenh-mlb-pill:hover { background: rgba(29, 155, 240, 0.85); }
+      .xenh-mlb-pill.is-static { cursor: default; }
+      .xenh-mlb-pill.is-static:hover { background: rgba(15, 20, 25, 0.76); }
+
+      .xenh-mlb-side {
+        flex: 0 0 360px;
+        width: 360px;
+        display: flex;
+        flex-direction: column;
+        border-left: 1px solid var(--xenh-border, rgba(255, 255, 255, 0.14));
+        background: var(--xenh-mlb-bg, #0f1419);
+      }
+      .xenh-mlb-side-hdr {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--xenh-border, rgba(255, 255, 255, 0.14));
+        gap: 8px;
+      }
+      .xenh-mlb-close {
+        width: 34px;
+        height: 34px;
+        border-radius: 9999px;
+        border: none;
+        background: transparent;
+        color: var(--xenh-text, #e7e9ea);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+      }
+      .xenh-mlb-close:hover { background: var(--xenh-hover, rgba(231, 233, 234, 0.12)); }
+      .xenh-mlb-side-body {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .xenh-mlb-fulltext {
+        font-size: 14.5px;
+        line-height: 1.55;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .xenh-mlb-fulltext a {
+        color: rgb(29, 155, 240);
+        text-decoration: none;
+      }
+      .xenh-mlb-fulltext a:hover { text-decoration: underline; }
+      .xenh-mlb-meta {
+        font-size: 12.5px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-mlb-side-foot {
+        padding: 12px 14px;
+        border-top: 1px solid var(--xenh-border, rgba(255, 255, 255, 0.14));
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .xenh-mlb-act-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .xenh-mlb-native-btn {
+        width: 100%;
+        padding: 9px 14px;
+        border-radius: 9999px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: transparent;
+        color: var(--xenh-text, #e7e9ea);
+        font-size: 13.5px;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+      }
+      .xenh-mlb-native-btn:hover {
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
+        border-color: rgb(29, 155, 240);
+      }
+
+      @media (max-width: 920px) {
+        .xenh-mlb-shell {
+          flex-direction: column;
+          width: 96vw;
+          height: 94vh;
+        }
+        .xenh-mlb-stage { flex: 1 1 58%; }
+        .xenh-mlb-side {
+          flex: 0 0 auto;
+          width: 100%;
+          max-height: 42%;
+          border-left: none;
+          border-top: 1px solid var(--xenh-border, rgba(255, 255, 255, 0.14));
+        }
+      }
+    `;
+  }
+
+  function ensureMasonryStyles() {
+    ensureLazyFeatureStyle('xenh-styles-masonry', buildMasonryCss);
   }
 
   function ensureProfileLikesStyles() {
@@ -27105,7 +28242,11 @@
     if (!el || el.tagName !== 'VIDEO') return false;
     return (
       el.classList.contains('xenh-plikes-video') ||
-      Boolean(el.closest && el.closest('#xenh-profile-likes-feed'))
+      el.classList.contains('xenh-masonry-video') ||
+      Boolean(
+        el.closest &&
+          el.closest('#xenh-profile-likes-feed, .xenh-masonry-root, #xenh-masonry-lightbox')
+      )
     );
   }
 
@@ -27183,9 +28324,9 @@
   function syncAllInlineLikesVideos(vol, excludeVideo) {
     const v = normalizeVideoVolume(vol);
     if (v === null) return;
-    const feed = document.getElementById('xenh-profile-likes-feed');
-    if (!feed) return;
-    const videos = feed.querySelectorAll('video.xenh-plikes-video');
+    const videos = document.querySelectorAll(
+      '#xenh-profile-likes-feed video.xenh-plikes-video, .xenh-masonry-root video.xenh-masonry-video, #xenh-masonry-lightbox video.xenh-masonry-video'
+    );
     for (const vid of videos) {
       if (vid === excludeVideo || isGifVideoElement(vid)) continue;
       setVideoVolumeSilently(vid, v);
@@ -28722,12 +29863,18 @@
         const ar = Array.isArray(m.video_info && m.video_info.aspect_ratio)
           ? m.video_info.aspect_ratio
           : null;
-        // If only HLS (.m3u8) exists with no MP4 variant, render as poster photo instead of a broken
-        // video player that would save a JPEG poster with a `.mp4` extension.
+        // If only HLS (.m3u8) exists with no MP4 variant, render as poster photo for legacy Likes
+        // while preserving hlsOnly/hlsUrl metadata so Masonry can show a video badge & native detail entry.
+        const hlsVariant = variants.find(
+          (v) => v && v.url && /mpegurl|\.m3u8/i.test(String(v.content_type || '') + ' ' + String(v.url))
+        );
         if (!bestMp4) {
           const posterUrl = upgradeTwitterImageUrl(baseUrl, 'large') || baseUrl;
           out.push({
             type: 'photo',
+            origMediaType: type,
+            hlsOnly: true,
+            hlsUrl: hlsVariant ? String(hlsVariant.url) : '',
             poster: upgradeTwitterImageUrl(baseUrl, 'medium') || baseUrl,
             displayUrl: posterUrl,
             origUrl: upgradeTwitterImageUrl(baseUrl, 'orig') || baseUrl,
@@ -28735,6 +29882,7 @@
             height: origH || (ar ? Number(ar[1]) || 0 : 0),
             focusPos,
             ext: 'jpg',
+            durationMs: Number(m.video_info && m.video_info.duration_millis) || 0,
             alt: '',
           });
           continue;
@@ -28778,6 +29926,8 @@
   }
 
   function parseSingleTweetModel(rawTweet, depth = 0) {
+    const rawVisWrapper =
+      rawTweet && rawTweet.__typename === 'TweetWithVisibilityResults' ? rawTweet : null;
     const tw = unwrapTweetResultObj(rawTweet);
     if (!tw || (!tw.legacy && !tw.details && !tw.rest_id)) return null;
     const legacy = tw.legacy && typeof tw.legacy === 'object' ? tw.legacy : {};
@@ -28788,6 +29938,16 @@
     const uLegacy = (userObj && userObj.legacy) || {};
     const uCore = (userObj && userObj.core) || {};
     const uVerif = (userObj && userObj.verification) || {};
+
+    const visibility = {
+      limited: Boolean(rawVisWrapper && (rawVisWrapper.tweetInterstitial || rawVisWrapper.limitedActionResults)),
+      sensitive: Boolean(legacy.possibly_sensitive || tw.possibly_sensitive),
+      interstitialText: String(
+        rawVisWrapper?.tweetInterstitial?.text?.text ||
+          rawVisWrapper?.softInterventionPivot?.text?.text ||
+          ''
+      ),
+    };
 
     let retweetedBy = '';
     const retweetedRaw =
@@ -28914,6 +30074,8 @@
             : true,
       retweeted: Boolean(persp.retweeted ?? legacy.retweeted),
       bookmarked: Boolean(persp.bookmarked ?? legacy.bookmarked),
+      isNoteTweet: Boolean(noteRes && noteRes.text),
+      visibility,
       tweetPath: screenName ? `/${screenName}/status/${tweetId}` : `/i/web/status/${tweetId}`,
     };
   }
@@ -31524,6 +32686,17 @@
     const feedEl = ensureInlineLikesFeedMounted(primary, tablist);
     if (!feedEl) return;
 
+    if (typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isActiveForLikes()) {
+      masonryFeature.syncLikes({ route, hostEl: feedEl, tablist, anchorLink });
+      return;
+    }
+    if (typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isMounted()) {
+      masonryFeature.deactivate({ restoreWindowScroll: true });
+    }
+    if (typeof masonryFeature !== 'undefined' && masonryFeature && !isNewXWebFrontend()) {
+      ensureMasonryStyles();
+    }
+
     const il = state.inlineLikes;
     const onSpaNavigate = (targetPath) => {
       navigateProfileMediaSpa(targetPath, tablist, anchorLink, route ? route.handle : '', {
@@ -31543,6 +32716,9 @@
       footer.className = 'xenh-plikes-footer';
       feedEl.appendChild(listEl);
       feedEl.appendChild(footer);
+    }
+    if (typeof masonryFeature !== 'undefined' && masonryFeature && !isNewXWebFrontend()) {
+      masonryFeature.renderLegacyQuickToggleBar(feedEl);
     }
 
     // Sync tweet cards incrementally (append only new items; rebuild on reset)
@@ -31671,6 +32847,9 @@
 
   function deactivateInlineLikesView(tablist, { keepSectionHidden = false } = {}) {
     wasInlineLikesActive = false;
+    if (typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isMounted()) {
+      masonryFeature.deactivate({ restoreWindowScroll: !keepSectionHidden });
+    }
     if (!inlineLikesViewMounted) return;
     disconnectInlineLikesObserver();
     disconnectInlineLikesVideoObserver();
@@ -32427,14 +33606,24 @@
         tablist.classList.contains('xenh-likes-view-active')
       ) {
         const existingFeed = document.getElementById('xenh-profile-likes-feed');
-        const existingList = existingFeed && existingFeed.querySelector('.xenh-plikes-list');
-        if (
-          existingFeed &&
-          existingFeed.isConnected &&
-          existingList &&
-          existingList.children.length === il.items.length
-        ) {
-          return;
+        const wantMasonry = Boolean(
+          typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isActiveForLikes()
+        );
+        if (wantMasonry) {
+          if (existingFeed && existingFeed.isConnected && masonryFeature.isFreshLikesSync(route)) {
+            return;
+          }
+        } else {
+          const existingList = existingFeed && existingFeed.querySelector('.xenh-plikes-list');
+          if (
+            existingFeed &&
+            existingFeed.isConnected &&
+            existingList &&
+            (!masonryFeature || !masonryFeature.isMounted()) &&
+            existingList.children.length === il.items.length
+          ) {
+            return;
+          }
         }
       }
 
@@ -32460,6 +33649,3345 @@
       deactivateInlineLikesView(tablist);
     }
   }
+
+  // =========================================================================
+  // 6B. Masonry Feed Subsystem (Strict Core / Adapter / View Architecture)
+  // =========================================================================
+
+  // ---- Core Layer (Pure JS: ZERO window / DOM / React / GraphQL deps) -----
+  function createFeedStore() {
+    let feedKey = '';
+    let accountUid = '';
+    let version = 0;
+    let entries = [];
+    let mediaEntries = [];
+    const entryByKey = new Map();
+    const entryOrderByKey = new Map();
+    const mediaOrderByKey = new Map();
+    const tweetsById = new Map();
+    const viewerById = new Map();
+    const listeners = new Set();
+    let meta = {
+      bottomCursor: '',
+      reachedEnd: false,
+      loading: false,
+      error: '',
+      errorKind: '',
+    };
+
+    const emit = (ev) => {
+      for (const fn of listeners) {
+        try {
+          fn(ev);
+        } catch (_) {}
+      }
+    };
+
+    const reset = ({ feedKey: nextKey = '', accountUid: nextUid = '' } = {}) => {
+      feedKey = String(nextKey || '');
+      accountUid = String(nextUid || '');
+      entries = [];
+      mediaEntries = [];
+      entryByKey.clear();
+      entryOrderByKey.clear();
+      mediaOrderByKey.clear();
+      tweetsById.clear();
+      viewerById.clear();
+      meta = { bottomCursor: '', reachedEnd: false, loading: false, error: '', errorKind: '' };
+      version++;
+      emit({ type: 'reset', version, feedKey, accountUid });
+    };
+
+    const syncSnapshot = ({
+      feedKey: nextKey,
+      accountUid: nextUid,
+      normalizedEntries = [],
+      tweets = [],
+      viewers = [],
+      bottomCursor = '',
+      reachedEnd = false,
+      loading = false,
+      error = '',
+      errorKind = '',
+      mode = 'append',
+    } = {}) => {
+      const k = String(nextKey || '');
+      const u = String(nextUid || '');
+      const acctChanged = u !== accountUid;
+      const switched = k !== feedKey || acctChanged || mode === 'replace';
+      let structuralChange = false;
+      let appendedKeys = [];
+
+      if (switched) {
+        feedKey = k;
+        accountUid = u;
+        entries = [];
+        mediaEntries = [];
+        entryByKey.clear();
+        entryOrderByKey.clear();
+        mediaOrderByKey.clear();
+        if (acctChanged) {
+          tweetsById.clear();
+          viewerById.clear();
+        }
+        structuralChange = true;
+      }
+
+      for (const tw of tweets) {
+        if (tw && tw.id) tweetsById.set(tw.id, tw);
+      }
+
+      for (const v of viewers) {
+        if (!v || !v.id) continue;
+        const existing = viewerById.get(v.id);
+        if (!existing) {
+          viewerById.set(v.id, {
+            favorited: typeof v.favorited === 'boolean' ? v.favorited : null,
+            bookmarked: typeof v.bookmarked === 'boolean' ? v.bookmarked : null,
+            retweeted: typeof v.retweeted === 'boolean' ? v.retweeted : null,
+            favoriteCount: typeof v.favoriteCount === 'number' ? v.favoriteCount : null,
+            bookmarkCount: typeof v.bookmarkCount === 'number' ? v.bookmarkCount : null,
+            actionVersion: 0,
+          });
+        } else if (existing.actionVersion === 0) {
+          if (typeof v.favorited === 'boolean') existing.favorited = v.favorited;
+          if (typeof v.bookmarked === 'boolean') existing.bookmarked = v.bookmarked;
+          if (typeof v.retweeted === 'boolean') existing.retweeted = v.retweeted;
+          if (typeof v.favoriteCount === 'number') existing.favoriteCount = v.favoriteCount;
+          if (typeof v.bookmarkCount === 'number') existing.bookmarkCount = v.bookmarkCount;
+        }
+      }
+
+      for (const entry of normalizedEntries) {
+        if (!entry || !entry.key || entry.promoted) continue;
+        if (entryByKey.has(entry.key)) continue;
+        entryByKey.set(entry.key, entry);
+        entryOrderByKey.set(entry.key, entries.length);
+        entries.push(entry);
+        appendedKeys.push(entry.key);
+        const tw = entry.tweetId ? tweetsById.get(entry.tweetId) : null;
+        if (tw && Array.isArray(tw.media) && tw.media.length > 0) {
+          mediaOrderByKey.set(entry.key, mediaEntries.length);
+          mediaEntries.push(entry);
+        }
+        structuralChange = true;
+      }
+
+      const nextMeta = {
+        bottomCursor: String(bottomCursor || ''),
+        reachedEnd: Boolean(reachedEnd),
+        loading: Boolean(loading),
+        error: String(error || ''),
+        errorKind: String(errorKind || ''),
+      };
+      const metaChanged =
+        meta.bottomCursor !== nextMeta.bottomCursor ||
+        meta.reachedEnd !== nextMeta.reachedEnd ||
+        meta.loading !== nextMeta.loading ||
+        meta.error !== nextMeta.error ||
+        meta.errorKind !== nextMeta.errorKind;
+      meta = nextMeta;
+
+      if (structuralChange || metaChanged) {
+        version++;
+        emit({
+          type: switched ? 'replace' : structuralChange ? 'append' : 'meta',
+          version,
+          appendedKeys,
+          meta,
+        });
+      }
+      return { version, switched, appendedCount: appendedKeys.length, metaChanged };
+    };
+
+    const setViewerState = (tweetId, patch, { expectedVersion } = {}) => {
+      const id = String(tweetId || '');
+      if (!id || !patch || typeof patch !== 'object') return { ok: false, version: 0 };
+      const cur = viewerById.get(id) || {
+        favorited: null,
+        bookmarked: null,
+        retweeted: null,
+        favoriteCount: null,
+        bookmarkCount: null,
+        actionVersion: 0,
+      };
+      if (expectedVersion !== undefined && cur.actionVersion !== expectedVersion) {
+        return { ok: false, version: cur.actionVersion, current: { ...cur } };
+      }
+      const prev = { ...cur };
+      const next = {
+        ...cur,
+        ...patch,
+        actionVersion: cur.actionVersion + 1,
+      };
+      viewerById.set(id, next);
+      emit({ type: 'viewer', tweetId: id, viewer: next, prev });
+      return { ok: true, version: next.actionVersion, prev, next };
+    };
+
+    const getEntries = (contentMode) => (contentMode === 'media' ? mediaEntries : entries);
+
+    const findNearestMediaAnchorKey = (entryKey) => {
+      if (!entryKey || mediaEntries.length === 0) return mediaEntries[0] ? mediaEntries[0].key : '';
+      if (mediaOrderByKey.has(entryKey)) return entryKey;
+      const idx = entryOrderByKey.get(entryKey);
+      if (idx === undefined) return mediaEntries[0].key;
+      for (let i = idx + 1; i < entries.length; i++) {
+        if (mediaOrderByKey.has(entries[i].key)) return entries[i].key;
+      }
+      for (let i = idx - 1; i >= 0; i--) {
+        if (mediaOrderByKey.has(entries[i].key)) return entries[i].key;
+      }
+      return mediaEntries[0].key;
+    };
+
+    return {
+      reset,
+      syncSnapshot,
+      setViewerState,
+      getFeedKey: () => feedKey,
+      getAccountUid: () => accountUid,
+      getVersion: () => version,
+      getMeta: () => ({ ...meta }),
+      getEntries,
+      getAllCount: () => entries.length,
+      getMediaCount: () => mediaEntries.length,
+      getEntry: (k) => entryByKey.get(k) || null,
+      getTweet: (id) => tweetsById.get(id) || null,
+      getViewer: (id) => viewerById.get(id) || null,
+      getMediaOrderIndex: (k) => (mediaOrderByKey.has(k) ? mediaOrderByKey.get(k) : -1),
+      findNearestMediaAnchorKey,
+      subscribe: (fn) => {
+        if (typeof fn === 'function') listeners.add(fn);
+        return () => listeners.delete(fn);
+      },
+      dispose: () => {
+        listeners.clear();
+        entries = [];
+        mediaEntries = [];
+        entryByKey.clear();
+        entryOrderByKey.clear();
+        mediaOrderByKey.clear();
+        tweetsById.clear();
+        viewerById.clear();
+      },
+    };
+  }
+
+  function createMasonryLayoutEngine() {
+    const DEFAULT_GAP = 14;
+    const TALL_IMAGE_MAX_RATIO = 1.8;
+
+    let columns = [];
+    let colBottoms = [];
+    const itemByKey = new Map();
+    const heightCache = new Map();
+    const MAX_HEIGHT_CACHE = 4000;
+
+    let layoutEpoch = 0;
+    let containerWidth = 0;
+    let columnCount = 1;
+    let colWidth = 360;
+    let gap = DEFAULT_GAP;
+    let contentMode = 'all';
+    let totalHeight = 0;
+    let shortestColumnBottom = 0;
+
+    const makeCacheKey = (key, cw, mode, expanded, rev = 0) =>
+      `${key}|${Math.round(cw)}|${mode}|${expanded ? 1 : 0}|${rev}`;
+
+    const setCachedHeight = (cacheKey, h) => {
+      if (heightCache.size >= MAX_HEIGHT_CACHE) {
+        const firstKey = heightCache.keys().next().value;
+        if (firstKey !== undefined) heightCache.delete(firstKey);
+      }
+      heightCache.set(cacheKey, h);
+    };
+
+    const computeAutoColumns = (availWidth, targetWidth, mode) => {
+      const w = Math.max(240, Number(availWidth) || 600);
+      const tw = Math.max(240, Math.min(540, Number(targetWidth) || 360));
+      const raw = Math.max(1, Math.floor((w + DEFAULT_GAP) / (tw + DEFAULT_GAP)));
+      const maxAuto = mode === 'media' ? 14 : 8;
+      return Math.max(1, Math.min(maxAuto, raw));
+    };
+
+    const computeMediaBoxMetrics = (tweet, cw) => {
+      const media = tweet && Array.isArray(tweet.media) ? tweet.media : [];
+      if (media.length === 0) return { height: 0, ratio: 0, isTall: false };
+      if (media.length === 1) {
+        const m = media[0];
+        const mw = Number(m.width) || 0;
+        const mh = Number(m.height) || 0;
+        let hw = mw > 0 && mh > 0 ? mh / mw : 0.75;
+        const isVideo = m.type === 'video' || m.type === 'animated_gif' || m.hlsOnly;
+        const isTall = !isVideo && hw > TALL_IMAGE_MAX_RATIO;
+        if (isVideo) {
+          hw = Math.max(0.48, Math.min(1.75, hw));
+        } else {
+          hw = Math.max(0.42, Math.min(TALL_IMAGE_MAX_RATIO, hw));
+        }
+        return { height: Math.round(cw * hw), ratio: hw, isTall };
+      }
+      if (media.length === 2) return { height: Math.round(cw * 0.65), ratio: 0.65, isTall: false };
+      if (media.length === 3) return { height: Math.round(cw * 0.78), ratio: 0.78, isTall: false };
+      return { height: Math.round(cw * 0.9), ratio: 0.9, isTall: false };
+    };
+
+    const estimateCardHeight = (entry, tweet, cw, mode, expanded) => {
+      if (!tweet) return 140;
+      const mediaMetrics = computeMediaBoxMetrics(tweet, cw);
+      if (mode === 'media') {
+        return Math.max(120, mediaMetrics.height + 44 + 40);
+      }
+      let h = 48 + 42; // compact header + action bar
+      if (entry.repostedBy) h += 20;
+      const textLen = tweet.displayTextLength || (tweet.text ? tweet.text.length : 0);
+      if (textLen > 0) {
+        const charsPerLine = Math.max(14, Math.floor((cw - 24) / 11));
+        const lines = Math.ceil(textLen / charsPerLine);
+        const clampedLines = expanded ? Math.min(28, lines) : Math.min(4, lines);
+        h += clampedLines * 20 + 14;
+      }
+      if (mediaMetrics.height > 0) h += mediaMetrics.height;
+      if (tweet.quoted) h += 96;
+      else if (tweet.card) h += tweet.card.imgUrl ? Math.round((cw - 24) * 0.52) + 56 : 58;
+      return Math.max(112, Math.round(h));
+    };
+
+    const pickShortestColumn = () => {
+      let best = 0;
+      let bestY = colBottoms[0] || 0;
+      for (let c = 1; c < columnCount; c++) {
+        if (colBottoms[c] < bestY) {
+          bestY = colBottoms[c];
+          best = c;
+        }
+      }
+      return best;
+    };
+
+    const recomputeBounds = () => {
+      let maxB = 0;
+      let minB = Infinity;
+      for (let c = 0; c < columnCount; c++) {
+        const b = colBottoms[c] || 0;
+        if (b > maxB) maxB = b;
+        if (b < minB) minB = b;
+      }
+      totalHeight = maxB;
+      shortestColumnBottom = minB === Infinity ? 0 : minB;
+    };
+
+    const placeOneEntry = (entry, tweet, expandedKeys) => {
+      if (!entry || itemByKey.has(entry.key)) return null;
+      const expanded = Boolean(expandedKeys && expandedKeys.has(entry.key));
+      const cKey = makeCacheKey(entry.key, colWidth, contentMode, expanded, 0);
+      const cachedH = heightCache.get(cKey);
+      const h =
+        typeof cachedH === 'number' && cachedH > 40
+          ? cachedH
+          : estimateCardHeight(entry, tweet, colWidth, contentMode, expanded);
+      const col = pickShortestColumn();
+      const colArr = columns[col];
+      const top = colArr.length > 0 ? colBottoms[col] + gap : 0;
+      const item = {
+        key: entry.key,
+        col,
+        idxInCol: colArr.length,
+        x: Math.round(col * (colWidth + gap)),
+        top,
+        width: colWidth,
+        height: h,
+        bottom: top + h,
+        measured: typeof cachedH === 'number' && cachedH > 40,
+      };
+      colArr.push(item);
+      colBottoms[col] = item.bottom;
+      itemByKey.set(entry.key, item);
+      return item;
+    };
+
+    const layoutAll = ({
+      entries = [],
+      getTweet,
+      containerWidth: nextContainerW,
+      columnCount: nextCols,
+      gap: nextGap = DEFAULT_GAP,
+      contentMode: nextMode = 'all',
+      expandedKeys,
+    }) => {
+      layoutEpoch++;
+      gap = Math.max(8, Number(nextGap) || DEFAULT_GAP);
+      containerWidth = Math.max(260, Math.floor(Number(nextContainerW) || 600));
+      columnCount = Math.max(1, Math.min(14, Math.floor(Number(nextCols) || 1)));
+      colWidth = Math.max(180, Math.floor((containerWidth - gap * (columnCount - 1)) / columnCount));
+      contentMode = nextMode === 'media' ? 'media' : 'all';
+
+      columns = Array.from({ length: columnCount }, () => []);
+      colBottoms = new Array(columnCount).fill(0);
+      itemByKey.clear();
+
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        const tw = entry && entry.tweetId && getTweet ? getTweet(entry.tweetId) : null;
+        placeOneEntry(entry, tw, expandedKeys);
+      }
+      recomputeBounds();
+      return {
+        layoutEpoch,
+        columnCount,
+        colWidth,
+        totalHeight,
+        shortestColumnBottom,
+      };
+    };
+
+    const appendEntries = ({ entries = [], getTweet, expandedKeys }) => {
+      let added = 0;
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        if (!entry || itemByKey.has(entry.key)) continue;
+        const tw = entry.tweetId && getTweet ? getTweet(entry.tweetId) : null;
+        if (placeOneEntry(entry, tw, expandedKeys)) added++;
+      }
+      if (added > 0) recomputeBounds();
+      return { added, totalHeight, shortestColumnBottom };
+    };
+
+    const applyMeasuredHeights = (measuredMap, expandedKeys) => {
+      if (!measuredMap || measuredMap.size === 0) {
+        return { changedItems: [], totalHeight, shortestColumnBottom };
+      }
+      const dirtyFromByCol = new Map();
+      for (const [key, rawH] of measuredMap.entries()) {
+        const item = itemByKey.get(key);
+        if (!item) continue;
+        const nextH = Math.max(60, Math.round(Number(rawH) || 0));
+        const expanded = Boolean(expandedKeys && expandedKeys.has(key));
+        const cKey = makeCacheKey(key, colWidth, contentMode, expanded, 0);
+        setCachedHeight(cKey, nextH);
+        if (Math.abs(nextH - item.height) < 1 && item.measured) continue;
+        item.height = nextH;
+        item.measured = true;
+        const prevDirty = dirtyFromByCol.get(item.col);
+        if (prevDirty === undefined || item.idxInCol < prevDirty) {
+          dirtyFromByCol.set(item.col, item.idxInCol);
+        }
+      }
+      if (dirtyFromByCol.size === 0) {
+        return { changedItems: [], totalHeight, shortestColumnBottom };
+      }
+      const changedItems = [];
+      for (const [col, startIdx] of dirtyFromByCol.entries()) {
+        const colArr = columns[col];
+        let y = startIdx > 0 ? colArr[startIdx - 1].bottom + gap : 0;
+        for (let i = startIdx; i < colArr.length; i++) {
+          const it = colArr[i];
+          const prevTop = it.top;
+          it.top = y;
+          it.bottom = y + it.height;
+          y = it.bottom + gap;
+          if (i === startIdx || it.top !== prevTop) {
+            changedItems.push(it);
+          }
+        }
+        colBottoms[col] = colArr.length > 0 ? colArr[colArr.length - 1].bottom : 0;
+      }
+      recomputeBounds();
+      return { changedItems, totalHeight, shortestColumnBottom };
+    };
+
+    const queryVisible = (viewTop, viewBottom, overscanTop = 700, overscanBottom = 1100) => {
+      const minY = viewTop - overscanTop;
+      const maxY = viewBottom + overscanBottom;
+      const out = [];
+      for (let c = 0; c < columnCount; c++) {
+        const colArr = columns[c];
+        const len = colArr.length;
+        if (len === 0) continue;
+        let lo = 0;
+        let hi = len - 1;
+        let first = len;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (colArr[mid].bottom >= minY) {
+            first = mid;
+            hi = mid - 1;
+          } else {
+            lo = mid + 1;
+          }
+        }
+        for (let i = first; i < len; i++) {
+          const it = colArr[i];
+          if (it.top > maxY) break;
+          out.push(it);
+        }
+      }
+      return out;
+    };
+
+    const captureAnchor = (viewTop, stickyInset = 0) => {
+      const refY = Math.max(0, viewTop + stickyInset);
+      let best = null;
+      let bestDist = Infinity;
+      for (let c = 0; c < columnCount; c++) {
+        const colArr = columns[c];
+        if (colArr.length === 0) continue;
+        let lo = 0;
+        let hi = colArr.length - 1;
+        let idx = colArr.length - 1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (colArr[mid].bottom >= refY) {
+            idx = mid;
+            hi = mid - 1;
+          } else {
+            lo = mid + 1;
+          }
+        }
+        const cand = colArr[idx];
+        if (!cand) continue;
+        const dist = Math.abs(cand.top - refY);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = cand;
+        }
+      }
+      if (!best) return null;
+      return {
+        entryKey: best.key,
+        offsetInView: best.top - refY,
+        col: best.col,
+      };
+    };
+
+    const resolveAnchorScrollTop = (anchor, stickyInset = 0) => {
+      if (!anchor || !anchor.entryKey) return null;
+      const item = itemByKey.get(anchor.entryKey);
+      if (!item) return null;
+      return Math.max(0, Math.round(item.top - anchor.offsetInView - stickyInset));
+    };
+
+    return {
+      computeAutoColumns,
+      computeMediaBoxMetrics,
+      layoutAll,
+      appendEntries,
+      applyMeasuredHeights,
+      queryVisible,
+      captureAnchor,
+      resolveAnchorScrollTop,
+      getItem: (key) => itemByKey.get(key) || null,
+      getState: () => ({
+        layoutEpoch,
+        containerWidth,
+        columnCount,
+        colWidth,
+        gap,
+        contentMode,
+        totalHeight,
+        shortestColumnBottom,
+        itemCount: itemByKey.size,
+      }),
+      clearHeightCache: () => heightCache.clear(),
+    };
+  }
+
+  // ---- Adapter Layer (ScrollAdapter + Likes Data/Action Bridge) -----------
+  function markMasonryOwn(el) {
+    if (!el || el.nodeType !== 1) return el;
+    el.setAttribute('data-xenh-own', '1');
+    el._xenhOwn = true;
+    return el;
+  }
+
+  function formatMasonryClock(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${r < 10 ? '0' : ''}${r}`;
+  }
+
+  function createElementScrollAdapter({ getScroller, getStage, onScroll, onResize }) {
+    let attached = false;
+    let scroller = null;
+    let ro = null;
+    let stageOffsetTop = 0;
+    let viewportHeight = 900;
+    let lastScrollTop = 0;
+    let lastScrollTs = 0;
+    let velocityPxPerMs = 0;
+    let prevWindowScrollY = 0;
+    let entryHref = '';
+    let scrollRaf = 0;
+
+    const measureStageOffset = () => {
+      if (!scroller || !scroller.isConnected) return;
+      viewportHeight = scroller.clientHeight || window.innerHeight || 900;
+      const stageEl = typeof getStage === 'function' ? getStage() : null;
+      if (stageEl && stageEl.isConnected) {
+        const scRect = scroller.getBoundingClientRect();
+        const stRect = stageEl.getBoundingClientRect();
+        stageOffsetTop = Math.max(0, Math.round(stRect.top - scRect.top + scroller.scrollTop));
+      } else {
+        stageOffsetTop = 0;
+      }
+    };
+
+    const getSnapshot = () => {
+      if (!scroller || !scroller.isConnected) {
+        return { scrollTop: 0, localTop: 0, localBottom: viewportHeight, viewportHeight, velocity: 0, stageOffsetTop };
+      }
+      const st = scroller.scrollTop || 0;
+      const localTop = Math.max(0, st - stageOffsetTop);
+      return {
+        scrollTop: st,
+        localTop,
+        localBottom: localTop + viewportHeight,
+        viewportHeight,
+        velocity: velocityPxPerMs,
+        stageOffsetTop,
+      };
+    };
+
+    const onScrollerScroll = () => {
+      if (!scroller) return;
+      const now = performance.now();
+      const st = scroller.scrollTop || 0;
+      const dt = Math.max(1, now - (lastScrollTs || now));
+      const instVel = Math.abs(st - lastScrollTop) / dt;
+      velocityPxPerMs = dt > 220 ? instVel : velocityPxPerMs * 0.55 + instVel * 0.45;
+      lastScrollTop = st;
+      lastScrollTs = now;
+      if (!scrollRaf) {
+        scrollRaf = requestAnimationFrame(() => {
+          scrollRaf = 0;
+          if (!attached) return;
+          if (typeof onScroll === 'function') onScroll(getSnapshot());
+        });
+      }
+    };
+
+    const onWindowResize = () => {
+      if (!attached) return;
+      measureStageOffset();
+      if (typeof onResize === 'function') onResize(getSnapshot());
+    };
+
+    const attach = () => {
+      const nextScroller = typeof getScroller === 'function' ? getScroller() : null;
+      if (!nextScroller || !nextScroller.isConnected) return false;
+      if (attached && scroller === nextScroller) {
+        measureStageOffset();
+        return true;
+      }
+      if (attached) detach({ restoreWindowScroll: false });
+      scroller = nextScroller;
+      prevWindowScrollY = window.scrollY || 0;
+      entryHref = location.href;
+      document.documentElement.classList.add('xenh-masonry-scroll-lock');
+      attached = true;
+      lastScrollTop = scroller.scrollTop || 0;
+      lastScrollTs = performance.now();
+      velocityPxPerMs = 0;
+      measureStageOffset();
+
+      scroller.addEventListener('scroll', onScrollerScroll, { passive: true });
+      window.addEventListener('resize', onWindowResize, { passive: true });
+      if (typeof ResizeObserver === 'function') {
+        ro = new ResizeObserver(() => {
+          if (!attached) return;
+          measureStageOffset();
+          if (typeof onResize === 'function') onResize(getSnapshot());
+        });
+        ro.observe(scroller);
+        const stageEl = typeof getStage === 'function' ? getStage() : null;
+        if (stageEl && stageEl.parentElement) ro.observe(stageEl.parentElement);
+      }
+      return true;
+    };
+
+    const detach = ({ restoreWindowScroll = true } = {}) => {
+      if (!attached) return;
+      attached = false;
+      if (scrollRaf) {
+        cancelAnimationFrame(scrollRaf);
+        scrollRaf = 0;
+      }
+      if (scroller) {
+        scroller.removeEventListener('scroll', onScrollerScroll);
+        try {
+          scroller.scrollTop = 0;
+        } catch (_) {}
+      }
+      window.removeEventListener('resize', onWindowResize);
+      if (ro) {
+        try {
+          ro.disconnect();
+        } catch (_) {}
+        ro = null;
+      }
+      document.documentElement.classList.remove('xenh-masonry-scroll-lock');
+      const savedY = prevWindowScrollY;
+      const sameHref = location.href === entryHref;
+      scroller = null;
+      if (restoreWindowScroll && sameHref && savedY > 0) {
+        requestAnimationFrame(() => {
+          try {
+            window.scrollTo(0, savedY);
+          } catch (_) {}
+        });
+      }
+    };
+
+    const setLocalScrollTop = (localTop) => {
+      if (!scroller || !scroller.isConnected) return;
+      measureStageOffset();
+      scroller.scrollTop = Math.max(0, Math.round(stageOffsetTop + localTop));
+      lastScrollTop = scroller.scrollTop;
+      velocityPxPerMs = 0;
+    };
+
+    const ensureConnected = () => {
+      if (!attached) return attach();
+      if (!scroller || !scroller.isConnected) return attach();
+      return true;
+    };
+
+    return {
+      attach,
+      detach,
+      ensureConnected,
+      measureStageOffset,
+      getSnapshot,
+      setLocalScrollTop,
+      getScrollerEl: () => scroller,
+      isAttached: () => attached,
+    };
+  }
+
+  function normalizeLegacyTweetToMasonry(model, keyPrefix = 'likes') {
+    if (!model || !model.tweetId) return null;
+    const tweetId = String(model.tweetId);
+    const key = `${keyPrefix}:${tweetId}`;
+    const rawText = String(model.rawText || '');
+    let cleanText = rawText;
+    if (model.stripUrls && model.stripUrls.size > 0) {
+      for (const u of model.stripUrls) cleanText = cleanText.split(u).join('');
+    }
+    cleanText = cleanText.trim();
+
+    const entry = {
+      key,
+      sortIndex: tweetId,
+      kind: 'tweet',
+      tweetId,
+      repostedBy: String(model.retweetedBy || ''),
+      promoted: false,
+      visibility: model.visibility || { limited: false, sensitive: false, interstitialText: '' },
+    };
+
+    const tweet = {
+      id: tweetId,
+      authorId: String(model.authorUid || ''),
+      authorName: String(model.name || ''),
+      authorHandle: String(model.screenName || ''),
+      avatar: String(model.avatar || ''),
+      verified: Boolean(model.verified),
+      verifiedType: String(model.verifiedType || ''),
+      createdAt: model.createdAt,
+      inReplyToScreenName: String(model.inReplyToScreenName || ''),
+      text: cleanText,
+      displayTextLength: cleanText.length,
+      rawText,
+      entities: model.entities || {},
+      stripUrls: model.stripUrls || new Set(),
+      media: Array.isArray(model.media) ? model.media : [],
+      quoted: model.quotedTweet
+        ? {
+            id: String(model.quotedTweet.tweetId || ''),
+            authorName: String(model.quotedTweet.name || ''),
+            authorHandle: String(model.quotedTweet.screenName || ''),
+            text: String(model.quotedTweet.rawText || '').trim(),
+            tweetPath: String(model.quotedTweet.tweetPath || ''),
+          }
+        : null,
+      card: model.card || null,
+      isNoteTweet: Boolean(model.isNoteTweet),
+      visibility: entry.visibility,
+      tweetPath: String(model.tweetPath || `/i/web/status/${tweetId}`),
+      replyCount: Number(model.replyCount) || 0,
+      retweetCount: Number(model.retweetCount) || 0,
+      viewsCount: Number(model.viewsCount) || 0,
+    };
+
+    const viewer = {
+      id: tweetId,
+      favorited: typeof model.favorited === 'boolean' ? model.favorited : null,
+      bookmarked: typeof model.bookmarked === 'boolean' ? model.bookmarked : null,
+      retweeted: typeof model.retweeted === 'boolean' ? model.retweeted : null,
+      favoriteCount: typeof model.favoriteCount === 'number' ? model.favoriteCount : null,
+      bookmarkCount: null,
+    };
+
+    return { entry, tweet, viewer };
+  }
+
+  function createMasonryActions({ store, getSpaContext }) {
+    const syncLegacyLikesItem = (tweetId, patch) => {
+      const items = state.inlineLikes && state.inlineLikes.items;
+      if (!Array.isArray(items)) return;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i] && items[i].tweetId === tweetId) {
+          if (typeof patch.favorited === 'boolean') items[i].favorited = patch.favorited;
+          if (typeof patch.favoriteCount === 'number') items[i].favoriteCount = patch.favoriteCount;
+          if (typeof patch.bookmarked === 'boolean') items[i].bookmarked = patch.bookmarked;
+          break;
+        }
+      }
+    };
+
+    const toggleLike = async (tweetId) => {
+      const myUid = getLoggedInUserId();
+      if (!myUid || !tweetId) return;
+      const cur = store.getViewer(tweetId);
+      const prevLiked = Boolean(cur && cur.favorited);
+      const prevCount = Number(cur && cur.favoriteCount) || 0;
+      const nextLiked = !prevLiked;
+      const nextCount = Math.max(0, prevCount + (nextLiked ? 1 : -1));
+      const optimistic = store.setViewerState(tweetId, {
+        favorited: nextLiked,
+        favoriteCount: nextCount,
+      });
+      if (!optimistic.ok) return;
+      syncLegacyLikesItem(tweetId, { favorited: nextLiked, favoriteCount: nextCount });
+
+      const opName = nextLiked ? 'FavoriteTweet' : 'UnfavoriteTweet';
+      const meta = state.likesQueryMeta && state.likesQueryMeta[opName];
+      const useCaptured = Boolean(meta && meta.queryId && meta.base);
+      const qid = useCaptured ? meta.queryId : resolveLikesQueryId(opName);
+      const reqOpName = useCaptured && meta.opName ? meta.opName : opName;
+      const base = useCaptured ? meta.base : `${location.origin}/i/api/graphql`;
+      let ok = false;
+      try {
+        if (qid) {
+          const res = await xApi(`${base}/${qid}/${reqOpName}`, {
+            method: 'POST',
+            contentType: 'application/json',
+            body: JSON.stringify({ variables: { tweet_id: tweetId }, queryId: qid }),
+            expectedAccountUid: myUid,
+          });
+          ok = Boolean(res.ok && !hasGraphqlErrors(res.data));
+        }
+        if (!ok) {
+          const restEp = nextLiked
+            ? `${location.origin}/i/api/1.1/favorites/create.json`
+            : `${location.origin}/i/api/1.1/favorites/destroy.json`;
+          const res2 = await xApi(restEp, {
+            method: 'POST',
+            contentType: 'application/x-www-form-urlencoded',
+            body: `id=${encodeURIComponent(tweetId)}`,
+            expectedAccountUid: myUid,
+          });
+          ok = Boolean(res2.ok);
+        }
+      } catch (_) {
+        ok = false;
+      }
+
+      if (!ok) {
+        store.setViewerState(
+          tweetId,
+          { favorited: prevLiked, favoriteCount: prevCount },
+          { expectedVersion: optimistic.version }
+        );
+        syncLegacyLikesItem(tweetId, { favorited: prevLiked, favoriteCount: prevCount });
+        showToast(nextLiked ? t('likes_like_fail') : t('likes_unlike_fail'));
+      }
+    };
+
+    const toggleBookmark = async (tweetId) => {
+      const myUid = getLoggedInUserId();
+      if (!myUid || !tweetId) return;
+      const cur = store.getViewer(tweetId);
+      const prevBm = Boolean(cur && cur.bookmarked);
+      const nextBm = !prevBm;
+      const optimistic = store.setViewerState(tweetId, { bookmarked: nextBm });
+      if (!optimistic.ok) return;
+      syncLegacyLikesItem(tweetId, { bookmarked: nextBm });
+
+      const opName = nextBm ? 'CreateBookmark' : 'DeleteBookmark';
+      const meta = state.likesQueryMeta && state.likesQueryMeta[opName];
+      const useCaptured = Boolean(meta && meta.queryId && meta.base);
+      const qid = useCaptured ? meta.queryId : resolveLikesQueryId(opName);
+      const reqOpName = useCaptured && meta.opName ? meta.opName : opName;
+      const base = useCaptured ? meta.base : `${location.origin}/i/api/graphql`;
+      let ok = false;
+      try {
+        if (qid) {
+          const res = await xApi(`${base}/${qid}/${reqOpName}`, {
+            method: 'POST',
+            contentType: 'application/json',
+            body: JSON.stringify({ variables: { tweet_id: tweetId }, queryId: qid }),
+            expectedAccountUid: myUid,
+          });
+          ok = Boolean(res.ok && !hasGraphqlErrors(res.data));
+        }
+      } catch (_) {
+        ok = false;
+      }
+      if (!ok) {
+        store.setViewerState(tweetId, { bookmarked: prevBm }, { expectedVersion: optimistic.version });
+        syncLegacyLikesItem(tweetId, { bookmarked: prevBm });
+        showToast(nextBm ? t('likes_bm_add_fail') : t('likes_bm_del_fail'));
+      } else {
+        showToast(nextBm ? t('likes_bm_added') : t('likes_bm_removed'));
+      }
+    };
+
+    const buildDownloadBundle = (tweet, singleMediaIdx = -1) => {
+      if (!tweet || !Array.isArray(tweet.media) || tweet.media.length === 0) return null;
+      const allItems = tweet.media
+        .filter((m) => m && m.origUrl)
+        .map((m, mi) => ({
+          url: m.origUrl,
+          ext: m.ext || (m.type === 'photo' ? 'jpg' : 'mp4'),
+          kind: m.type === 'photo' ? 'photo' : m.type === 'animated_gif' ? 'gif' : 'video',
+          slotIndex: mi + 1,
+          width: m.width || 0,
+          height: m.height || 0,
+        }));
+      if (allItems.length === 0) return null;
+      const items =
+        singleMediaIdx >= 0 && allItems[singleMediaIdx] ? [allItems[singleMediaIdx]] : allItems;
+      return {
+        items,
+        allItems,
+        totalCount: allItems.length,
+        currentIndex: singleMediaIdx >= 0 ? singleMediaIdx + 1 : 0,
+        tweetUrl: `https://x.com${tweet.tweetPath}`,
+        info: {
+          screenName: tweet.authorHandle,
+          name: tweet.authorName,
+          tweetId: tweet.id,
+          createdAt: tweet.createdAt,
+          text: tweet.rawText,
+        },
+      };
+    };
+
+    const navigateSpa = (targetPath) => {
+      if (!targetPath) return;
+      const ctx = typeof getSpaContext === 'function' ? getSpaContext() : null;
+      if (ctx && typeof ctx.onNavigate === 'function') {
+        ctx.onNavigate(targetPath);
+        return;
+      }
+      navigateProfileMediaSpa(
+        targetPath,
+        ctx ? ctx.tablist : null,
+        ctx ? ctx.anchorLink : null,
+        ctx ? ctx.handle : '',
+        { lockScroll: false }
+      );
+    };
+
+    return {
+      toggleLike,
+      toggleBookmark,
+      buildDownloadBundle,
+      navigateSpa,
+      copyTweetLink: async (tweet) => {
+        if (!tweet) return false;
+        const ok = await copyText(`https://x.com${tweet.tweetPath}`);
+        showToast(ok ? t('copied_tweet_link') : t('copy_perm_fail'));
+        return ok;
+      },
+    };
+  }
+
+  // ---- View Layer (MediaPlaybackController, Card, Lightbox, Toolbar, VirtualView) ----
+  function createMediaPlaybackController({ getAutoplayEnabled }) {
+    const MAX_WARM_VIDEOS = 3;
+    const FAST_SCROLL_VELOCITY = 1.8;
+
+    const registered = new Map(); // video -> { src, isGif, wrap, entryKey, priority, lastActiveAt, userPaused, savedTime }
+    const warmSet = new Set();
+    let playingVideo = null;
+    let manualVideo = null;
+    let lightboxVideo = null;
+    let hoveredVideo = null;
+    let settleTimer = 0;
+    let fastScrolling = false;
+
+    const detachSource = (video, { force = false } = {}) => {
+      const st = registered.get(video);
+      if (!st) return;
+      if (!force && isVideoProtectedFromRelease(video)) return;
+      try {
+        if (video.currentTime > 0.2) st.savedTime = video.currentTime;
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      } catch (_) {}
+      warmSet.delete(video);
+      if (playingVideo === video) playingVideo = null;
+      if (manualVideo === video) manualVideo = null;
+      if (st.wrap) st.wrap.classList.remove('is-playing');
+    };
+
+    const evictIfOverBudget = (keepVideo) => {
+      while (warmSet.size >= MAX_WARM_VIDEOS) {
+        let victim = null;
+        let victimTs = Infinity;
+        for (const v of warmSet) {
+          if (v === keepVideo || v === lightboxVideo || v === playingVideo) continue;
+          if (isVideoProtectedFromRelease(v)) continue;
+          const st = registered.get(v);
+          const ts = st ? st.lastActiveAt || 0 : 0;
+          if (!victim || ts < victimTs) {
+            victim = v;
+            victimTs = ts;
+          }
+        }
+        if (!victim) break;
+        detachSource(victim, { force: false });
+      }
+    };
+
+    const attachSource = (video) => {
+      const st = registered.get(video);
+      if (!st || !st.src || !video.isConnected) return false;
+      st.lastActiveAt = Date.now();
+      if (warmSet.has(video) && video.getAttribute('src') === st.src) return true;
+      evictIfOverBudget(video);
+      try {
+        video.setAttribute('src', st.src);
+        video.preload = 'metadata';
+        warmSet.add(video);
+        if (st.savedTime > 0.2) {
+          video.addEventListener(
+            'loadedmetadata',
+            () => {
+              try {
+                if (st.savedTime < (video.duration || Infinity)) video.currentTime = st.savedTime;
+              } catch (_) {}
+            },
+            { once: true }
+          );
+        }
+        return true;
+      } catch (_) {
+        return false;
+      }
+    };
+
+    const pauseVideo = (video, { byUser = false } = {}) => {
+      if (!video) return;
+      const st = registered.get(video);
+      if (st && byUser) st.userPaused = true;
+      try {
+        video.pause();
+      } catch (_) {}
+      if (playingVideo === video) playingVideo = null;
+      if (byUser && manualVideo === video) manualVideo = null;
+      if (st && st.wrap) st.wrap.classList.remove('is-playing');
+    };
+
+    const pauseAll = ({ except = null } = {}) => {
+      for (const v of warmSet) {
+        if (v === except) continue;
+        if (isVideoProtectedFromRelease(v)) continue;
+        pauseVideo(v, { byUser: false });
+      }
+      if (playingVideo && playingVideo !== except) playingVideo = null;
+    };
+
+    const playVideo = (video, { source = 'auto' } = {}) => {
+      const st = registered.get(video);
+      if (!st || !video.isConnected) return;
+      if (lightboxVideo && video !== lightboxVideo) return;
+      if (document.hidden) return;
+      if (!attachSource(video)) return;
+
+      pauseAll({ except: video });
+      st.lastActiveAt = Date.now();
+      if (source === 'manual') {
+        st.userPaused = false;
+        manualVideo = video;
+      } else if (source === 'lightbox') {
+        st.userPaused = false;
+        lightboxVideo = video;
+      }
+
+      if (!st.isGif) {
+        applySyncedVolumeToLikesVideo(video);
+        video.muted = Boolean(videoVolumeSync.sessionMuted) || isZeroVideoVolume(video.volume);
+      } else {
+        video.muted = true;
+      }
+
+      playingVideo = video;
+      try {
+        const p = video.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            if (!video.muted) {
+              video.muted = true;
+              try {
+                video.play().catch(() => {});
+              } catch (_) {}
+            }
+          });
+        }
+      } catch (_) {}
+    };
+
+    const pickAutoplayCandidate = () => {
+      if (document.hidden || lightboxVideo || fastScrolling) return null;
+      if (typeof getAutoplayEnabled === 'function' && !getAutoplayEnabled()) return null;
+      if (manualVideo && manualVideo.isConnected && !manualVideo.paused) return manualVideo;
+
+      if (hoveredVideo && hoveredVideo.isConnected) {
+        const hst = registered.get(hoveredVideo);
+        if (hst && !hst.userPaused) return hoveredVideo;
+      }
+
+      const vh = window.innerHeight || 900;
+      const vw = window.innerWidth || 1280;
+      const cx = vw * 0.5;
+      const cy = vh * 0.45;
+      let best = null;
+      let bestScore = -Infinity;
+
+      for (const [v, st] of registered.entries()) {
+        if (!v.isConnected || st.userPaused) continue;
+        const r = v.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        const visH = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
+        const ratio = visH / r.height;
+        if (ratio < 0.55) continue;
+        const dx = Math.abs(r.left + r.width * 0.5 - cx) / vw;
+        const dy = Math.abs(r.top + r.height * 0.5 - cy) / vh;
+        // Hysteresis bonus for currently playing video to avoid flapping
+        const hyst = v === playingVideo ? 0.25 : 0;
+        const score = ratio - dy * 0.65 - dx * 0.2 + hyst;
+        if (score > bestScore) {
+          bestScore = score;
+          best = v;
+        }
+      }
+      return best;
+    };
+
+    const scheduleEvaluate = ({ velocity = 0, immediate = false } = {}) => {
+      fastScrolling = velocity > FAST_SCROLL_VELOCITY;
+      if (fastScrolling && playingVideo && playingVideo !== manualVideo && playingVideo !== lightboxVideo) {
+        pauseVideo(playingVideo, { byUser: false });
+      }
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(
+        () => {
+          settleTimer = 0;
+          fastScrolling = false;
+          const cand = pickAutoplayCandidate();
+          if (cand && cand !== playingVideo) {
+            playVideo(cand, { source: 'auto' });
+          } else if (!cand && playingVideo && playingVideo !== lightboxVideo && playingVideo !== manualVideo) {
+            pauseVideo(playingVideo, { byUser: false });
+          }
+        },
+        immediate ? 20 : 140
+      );
+    };
+
+    const register = (video, opts) => {
+      if (!video) return;
+      registered.set(video, {
+        src: String(opts.src || ''),
+        isGif: Boolean(opts.isGif),
+        wrap: opts.wrap || null,
+        entryKey: String(opts.entryKey || ''),
+        lastActiveAt: 0,
+        userPaused: false,
+        savedTime: 0,
+      });
+    };
+
+    const unregister = (video) => {
+      if (!video) return;
+      if (hoveredVideo === video) hoveredVideo = null;
+      if (lightboxVideo === video) lightboxVideo = null;
+      detachSource(video, { force: true });
+      registered.delete(video);
+    };
+
+    const setHover = (video, isHovering) => {
+      if (isHovering) {
+        hoveredVideo = video;
+        scheduleEvaluate({ immediate: true });
+      } else if (hoveredVideo === video) {
+        hoveredVideo = null;
+      }
+    };
+
+    const acquireLightbox = (video) => {
+      pauseAll({ except: video });
+      lightboxVideo = video;
+      if (video) playVideo(video, { source: 'lightbox' });
+    };
+
+    const releaseLightbox = (video) => {
+      if (video && lightboxVideo === video) {
+        unregister(video);
+        lightboxVideo = null;
+      } else if (!video) {
+        lightboxVideo = null;
+      }
+      scheduleEvaluate({ immediate: true });
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) pauseAll();
+      else scheduleEvaluate({ immediate: true });
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return {
+      register,
+      unregister,
+      playVideo,
+      pauseVideo,
+      pauseAll,
+      setHover,
+      acquireLightbox,
+      releaseLightbox,
+      scheduleEvaluate,
+      getStats: () => ({
+        registered: registered.size,
+        warm: warmSet.size,
+        playing: playingVideo ? 1 : 0,
+      }),
+      dispose: () => {
+        if (settleTimer) {
+          clearTimeout(settleTimer);
+          settleTimer = 0;
+        }
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        for (const v of Array.from(registered.keys())) {
+          detachSource(v, { force: true });
+        }
+        registered.clear();
+        warmSet.clear();
+        playingVideo = null;
+        manualVideo = null;
+        lightboxVideo = null;
+        hoveredVideo = null;
+      },
+    };
+  }
+
+  function createMasonryCardRenderer({
+    store,
+    layout,
+    media,
+    actions,
+    expandedKeys,
+    revealedSensitiveKeys,
+    onOpenLightbox,
+    onToggleExpand,
+    onPinChange,
+  }) {
+    const syncActionButtons = (cardEl, tweetId) => {
+      const v = store.getViewer(tweetId);
+      const likeBtn = cardEl.querySelector('[data-xenh-mc-act="like"]');
+      if (likeBtn) {
+        const liked = Boolean(v && v.favorited);
+        likeBtn.classList.toggle('is-liked', liked);
+        likeBtn.setAttribute('aria-label', liked ? t('likes_unlike') : t('likes_like'));
+        const ico = likeBtn.querySelector('.xenh-mc-act-ico');
+        if (ico) ico.replaceChildren(createSvgIcon(liked ? ICONS.heartFilled : ICONS.heart, '16px'));
+        const cnt = likeBtn.querySelector('.xenh-mc-act-cnt');
+        if (cnt) cnt.textContent = v && v.favoriteCount !== null ? formatCompactNumber(v.favoriteCount) : '';
+      }
+      const bmBtn = cardEl.querySelector('[data-xenh-mc-act="bookmark"]');
+      if (bmBtn) {
+        const bm = Boolean(v && v.bookmarked);
+        bmBtn.classList.toggle('is-bookmarked', bm);
+        bmBtn.setAttribute('aria-label', bm ? t('likes_bm_del') : t('likes_bm_add'));
+        const ico = bmBtn.querySelector('.xenh-mc-act-ico');
+        if (ico) ico.replaceChildren(createSvgIcon(bm ? ICONS.bookmarkFilled : ICONS.bookmark, '16px'));
+      }
+    };
+
+    const buildVideoElement = (m, entryKey, tweet, mediaIndex) => {
+      const isGif = m.type === 'animated_gif';
+      const playUrl =
+        (state.config.forceMaxMediaQuality ? m.videoUrl : m.balancedVideoUrl || m.videoUrl) || '';
+      const wrap = markMasonryOwn(document.createElement('div'));
+      wrap.className = 'xenh-mc-video-wrap';
+
+      const video = document.createElement('video');
+      video.className = 'xenh-masonry-video';
+      video.playsInline = true;
+      video.controls = false;
+      video.preload = 'none';
+      video.loop = true;
+      if (m.poster) video.poster = m.poster;
+      if (isGif) {
+        video.muted = true;
+        video.setAttribute('data-xenh-gif', '1');
+      } else {
+        applySyncedVolumeToLikesVideo(video);
+        video.muted = Boolean(videoVolumeSync.sessionMuted) || isZeroVideoVolume(video.volume);
+      }
+      wrap.appendChild(video);
+
+      if (m.poster) {
+        const poster = document.createElement('img');
+        poster.className = 'xenh-mc-vposter';
+        poster.src = m.poster;
+        poster.alt = '';
+        poster.loading = 'lazy';
+        poster.decoding = 'async';
+        wrap.appendChild(poster);
+      }
+
+      const center = document.createElement('div');
+      center.className = 'xenh-mc-vplay-center';
+      const circle = document.createElement('div');
+      circle.className = 'xenh-mc-vplay-circle';
+      circle.appendChild(createSvgIcon(ICONS.play, '22px'));
+      center.appendChild(circle);
+      wrap.appendChild(center);
+
+      if (isGif) {
+        const gifBadge = document.createElement('span');
+        gifBadge.className = 'xenh-mc-badge is-left';
+        gifBadge.textContent = 'GIF';
+        wrap.appendChild(gifBadge);
+      }
+
+      const ctrl = document.createElement('div');
+      ctrl.className = 'xenh-mc-vctrl';
+      ctrl.addEventListener('click', (e) => e.stopPropagation());
+
+      const playBtn = document.createElement('button');
+      playBtn.type = 'button';
+      playBtn.className = 'xenh-mc-vbtn';
+      playBtn.appendChild(createSvgIcon(ICONS.play, '13px'));
+      playBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (video.paused) media.playVideo(video, { source: 'manual' });
+        else media.pauseVideo(video, { byUser: true });
+      });
+      ctrl.appendChild(playBtn);
+
+      let seek = null;
+      let timeLbl = null;
+      if (!isGif) {
+        seek = document.createElement('input');
+        seek.type = 'range';
+        seek.className = 'xenh-mc-vseek';
+        seek.min = '0';
+        seek.max = '1000';
+        seek.value = '0';
+        seek.addEventListener('pointerdown', () => onPinChange && onPinChange(entryKey, 'seek', true));
+        seek.addEventListener('pointerup', () => onPinChange && onPinChange(entryKey, 'seek', false));
+        seek.addEventListener('pointercancel', () => onPinChange && onPinChange(entryKey, 'seek', false));
+        seek.addEventListener('input', () => {
+          if (video.duration > 0) video.currentTime = (Number(seek.value) / 1000) * video.duration;
+        });
+        ctrl.appendChild(seek);
+
+        timeLbl = document.createElement('span');
+        timeLbl.className = 'xenh-mc-vtime';
+        timeLbl.textContent = m.durationMs > 0 ? formatMasonryClock(m.durationMs / 1000) : '0:00';
+        ctrl.appendChild(timeLbl);
+
+        const muteBtn = document.createElement('button');
+        muteBtn.type = 'button';
+        muteBtn.className = 'xenh-mc-vbtn';
+        const syncMuteIcon = () => {
+          const muted = video.muted || isZeroVideoVolume(video.volume);
+          muteBtn.replaceChildren(createSvgIcon(muted ? ICONS.volumeMuted : ICONS.volumeHigh, '13px'));
+        };
+        syncMuteIcon();
+        video._xenhSyncVolumeUi = syncMuteIcon;
+        muteBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const nextMuted = !(video.muted || isZeroVideoVolume(video.volume));
+          video.muted = nextMuted;
+          videoVolumeSync.sessionMuted = nextMuted;
+          videoVolumeSync.userExplicitMute = nextMuted;
+          if (!nextMuted && isZeroVideoVolume(video.volume)) {
+            video.volume = videoVolumeSync.lastNonZeroVolume || 0.5;
+          }
+          syncMuteIcon();
+        });
+        ctrl.appendChild(muteBtn);
+      }
+
+      const lbBtn = document.createElement('button');
+      lbBtn.type = 'button';
+      lbBtn.className = 'xenh-mc-vbtn';
+      lbBtn.setAttribute('aria-label', t('masonry_lb_view_orig'));
+      lbBtn.appendChild(createSvgIcon(ICONS.maximize, '13px'));
+      lbBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (typeof onOpenLightbox === 'function') onOpenLightbox(entryKey, mediaIndex);
+      });
+      ctrl.appendChild(lbBtn);
+      wrap.appendChild(ctrl);
+
+      const syncPlayState = () => {
+        const playing = !video.paused && !video.ended;
+        wrap.classList.toggle('is-playing', playing);
+        playBtn.replaceChildren(createSvgIcon(playing ? ICONS.pause : ICONS.play, '13px'));
+      };
+      video.addEventListener('play', syncPlayState);
+      video.addEventListener('playing', syncPlayState);
+      video.addEventListener('pause', syncPlayState);
+      video.addEventListener('timeupdate', () => {
+        if (seek && video.duration > 0) {
+          seek.value = String(Math.round((video.currentTime / video.duration) * 1000));
+        }
+        if (timeLbl && video.duration > 0) {
+          timeLbl.textContent = formatMasonryClock(Math.max(0, video.duration - video.currentTime));
+        }
+      });
+
+      wrap.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('.xenh-mc-vctrl')) return;
+        e.stopPropagation();
+        if (video.paused) media.playVideo(video, { source: 'manual' });
+        else media.pauseVideo(video, { byUser: true });
+      });
+      wrap.addEventListener('mouseenter', () => media.setHover(video, true));
+      wrap.addEventListener('mouseleave', () => media.setHover(video, false));
+
+      media.register(video, { src: playUrl, isGif, wrap, entryKey });
+      return { wrap, video };
+    };
+
+    const renderCard = ({ entry, tweet, colWidth, contentMode }) => {
+      const card = markMasonryOwn(document.createElement('article'));
+      card.className = 'xenh-masonry-card';
+      card.setAttribute('data-xenh-mc-key', entry.key);
+      card.setAttribute('data-xenh-mc-tid', tweet.id);
+      card.style.width = `${colWidth}px`;
+      const ownedVideos = [];
+
+      const onFocusIn = () => onPinChange && onPinChange(entry.key, 'focus', true);
+      const onFocusOut = (ev) => {
+        if (!card.contains(ev.relatedTarget)) {
+          onPinChange && onPinChange(entry.key, 'focus', false);
+        }
+      };
+      card.addEventListener('focusin', onFocusIn);
+      card.addEventListener('focusout', onFocusOut);
+
+      if (contentMode !== 'media' && entry.repostedBy) {
+        const rep = document.createElement('div');
+        rep.className = 'xenh-mc-repost';
+        rep.appendChild(createSvgIcon(ICONS.retweet, '13px'));
+        const repTxt = document.createElement('span');
+        repTxt.textContent = t('masonry_reposted_by', { name: entry.repostedBy });
+        rep.appendChild(repTxt);
+        card.appendChild(rep);
+      }
+
+      // Header
+      const hdr = document.createElement('div');
+      hdr.className = 'xenh-mc-header';
+      const authorPath = tweet.authorHandle ? `/${tweet.authorHandle}` : tweet.tweetPath;
+
+      const avLink = document.createElement('a');
+      avLink.className = 'xenh-mc-avatar-link';
+      avLink.href = authorPath;
+      avLink.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        actions.navigateSpa(authorPath);
+      });
+      if (tweet.avatar) {
+        const av = document.createElement('img');
+        av.className = 'xenh-mc-avatar';
+        av.src = tweet.avatar;
+        av.alt = tweet.authorName;
+        av.loading = 'lazy';
+        av.decoding = 'async';
+        avLink.appendChild(av);
+      }
+      hdr.appendChild(avLink);
+
+      const authorCol = document.createElement('div');
+      authorCol.className = 'xenh-mc-author';
+      const nameRow = document.createElement('div');
+      nameRow.className = 'xenh-mc-name-row';
+      const nameA = document.createElement('a');
+      nameA.className = 'xenh-mc-name';
+      nameA.href = authorPath;
+      nameA.textContent = tweet.authorName || tweet.authorHandle;
+      nameA.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        actions.navigateSpa(authorPath);
+      });
+      nameRow.appendChild(nameA);
+      if (tweet.verified) {
+        const vSvg = createSvgIcon(ICONS.verified, '14px');
+        vSvg.style.color = tweet.verifiedType === 'Business' ? 'rgb(226, 183, 25)' : 'rgb(29, 155, 240)';
+        vSvg.style.flexShrink = '0';
+        nameRow.appendChild(vSvg);
+      }
+      authorCol.appendChild(nameRow);
+
+      const subRow = document.createElement('div');
+      subRow.className = 'xenh-mc-sub';
+      if (tweet.authorHandle) {
+        const hA = document.createElement('a');
+        hA.className = 'xenh-mc-handle';
+        hA.href = authorPath;
+        hA.textContent = `@${tweet.authorHandle}`;
+        hA.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          actions.navigateSpa(authorPath);
+        });
+        subRow.appendChild(hA);
+      }
+      if (tweet.createdAt) {
+        const rt = formatTweetRelativeTime(tweet.createdAt);
+        if (rt && rt.shortText) {
+          const dot = document.createElement('span');
+          dot.textContent = '·';
+          subRow.appendChild(dot);
+          const tm = document.createElement('a');
+          tm.className = 'xenh-mc-time';
+          tm.href = tweet.tweetPath;
+          tm.textContent = rt.shortText;
+          if (rt.fullText) tm.title = rt.fullText;
+          tm.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            actions.navigateSpa(tweet.tweetPath);
+          });
+          subRow.appendChild(tm);
+        }
+      }
+      authorCol.appendChild(subRow);
+      hdr.appendChild(authorCol);
+      card.appendChild(hdr);
+
+      // L4 Visibility / Sensitive Mask Guard
+      const needsMask =
+        (tweet.visibility && tweet.visibility.limited && !revealedSensitiveKeys.has(entry.key)) ||
+        (tweet.visibility &&
+          tweet.visibility.sensitive &&
+          !state.config.autoShowSensitiveContent &&
+          !revealedSensitiveKeys.has(entry.key));
+
+      if (needsMask) {
+        const mask = document.createElement('div');
+        mask.className = 'xenh-mc-sensitive';
+        const msg = document.createElement('div');
+        msg.textContent =
+          (tweet.visibility && tweet.visibility.interstitialText) || t('masonry_sensitive_mask');
+        mask.appendChild(msg);
+        const showBtn = document.createElement('button');
+        showBtn.type = 'button';
+        showBtn.className = 'xenh-masonry-tb-btn';
+        showBtn.textContent = t('masonry_sensitive_show');
+        showBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          revealedSensitiveKeys.add(entry.key);
+          if (typeof onToggleExpand === 'function') onToggleExpand(entry.key, { remount: true });
+        });
+        mask.appendChild(showBtn);
+        card.appendChild(mask);
+      } else {
+        // Text (in All mode)
+        if (contentMode !== 'media' && tweet.text) {
+          const textWrap = document.createElement('div');
+          textWrap.className = 'xenh-mc-text-wrap';
+          const textEl = document.createElement('div');
+          const isExp = expandedKeys.has(entry.key);
+          textEl.className = `xenh-mc-text${isExp ? '' : ' is-clamped'}`;
+          appendRichTweetText(
+            textEl,
+            { rawText: tweet.rawText, stripUrls: tweet.stripUrls, entities: tweet.entities },
+            actions.navigateSpa
+          );
+          textWrap.appendChild(textEl);
+          if (tweet.displayTextLength > 130 || tweet.isNoteTweet || (tweet.text.match(/\n/g) || []).length >= 4) {
+            const expBtn = document.createElement('button');
+            expBtn.type = 'button';
+            expBtn.className = 'xenh-mc-expand-btn';
+            expBtn.textContent = isExp ? t('masonry_collapse_text') : t('masonry_expand_text');
+            expBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              if (expandedKeys.has(entry.key)) expandedKeys.delete(entry.key);
+              else expandedKeys.add(entry.key);
+              const nowExp = expandedKeys.has(entry.key);
+              textEl.classList.toggle('is-clamped', !nowExp);
+              expBtn.textContent = nowExp ? t('masonry_collapse_text') : t('masonry_expand_text');
+              if (typeof onToggleExpand === 'function') onToggleExpand(entry.key, { remount: false });
+            });
+            textWrap.appendChild(expBtn);
+          }
+          card.appendChild(textWrap);
+        }
+
+        // Media Grid (aspect-locked before load)
+        if (tweet.media.length > 0) {
+          const metrics = layout.computeMediaBoxMetrics(tweet, colWidth);
+          const mediaBox = document.createElement('div');
+          mediaBox.className = 'xenh-mc-media';
+          mediaBox.style.height = `${metrics.height}px`;
+
+          const count = Math.min(4, tweet.media.length);
+          const grid = document.createElement('div');
+          grid.className = `xenh-mc-media-grid is-count-${count}`;
+
+          for (let mi = 0; mi < count; mi++) {
+            const m = tweet.media[mi];
+            const cell = document.createElement('div');
+            cell.className = 'xenh-mc-media-cell';
+            if ((m.type === 'video' || m.type === 'animated_gif') && m.videoUrl) {
+              const { wrap, video } = buildVideoElement(m, entry.key, tweet, mi);
+              ownedVideos.push(video);
+              cell.appendChild(wrap);
+            } else {
+              const img = document.createElement('img');
+              img.className = 'xenh-mc-img';
+              img.src = colWidth > 430 ? m.displayUrl || m.poster : m.poster || m.displayUrl;
+              img.alt = m.alt || '';
+              img.loading = 'lazy';
+              img.decoding = 'async';
+              if (m.focusPos) img.style.objectPosition = m.focusPos;
+              cell.appendChild(img);
+
+              if (m.hlsOnly) {
+                const hlsOv = document.createElement('div');
+                hlsOv.className = 'xenh-mc-hls-overlay';
+                const pCircle = document.createElement('div');
+                pCircle.className = 'xenh-mc-hls-play';
+                pCircle.appendChild(createSvgIcon(ICONS.play, '20px'));
+                const pLbl = document.createElement('div');
+                pLbl.className = 'xenh-mc-hls-label';
+                pLbl.textContent = t('masonry_hls_notice');
+                hlsOv.appendChild(pCircle);
+                hlsOv.appendChild(pLbl);
+                cell.appendChild(hlsOv);
+                cell.addEventListener('click', (e) => {
+                  e.stopPropagation();
+                  actions.navigateSpa(tweet.tweetPath);
+                });
+              } else {
+                if (count === 1 && metrics.isTall) {
+                  const fade = document.createElement('div');
+                  fade.className = 'xenh-mc-tall-fade';
+                  cell.appendChild(fade);
+                  const badge = document.createElement('span');
+                  badge.className = 'xenh-mc-badge';
+                  badge.textContent = t('masonry_tall_badge');
+                  cell.appendChild(badge);
+                }
+                const mediaIdx = mi;
+                cell.addEventListener('click', (e) => {
+                  e.stopPropagation();
+                  if (typeof onOpenLightbox === 'function') onOpenLightbox(entry.key, mediaIdx);
+                });
+              }
+            }
+            grid.appendChild(cell);
+          }
+
+          mediaBox.appendChild(grid);
+          card.appendChild(mediaBox);
+        }
+
+        // L2 Quoted Tweet or Link Card (All mode)
+        if (contentMode !== 'media' && tweet.quoted) {
+          const q = document.createElement('div');
+          q.className = 'xenh-mc-quote';
+          q.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (tweet.quoted.tweetPath) actions.navigateSpa(tweet.quoted.tweetPath);
+          });
+          const qHdr = document.createElement('div');
+          qHdr.className = 'xenh-mc-quote-hdr';
+          qHdr.textContent = `${tweet.quoted.authorName || ''} ${tweet.quoted.authorHandle ? `@${tweet.quoted.authorHandle}` : ''}`.trim();
+          const qTxt = document.createElement('div');
+          qTxt.className = 'xenh-mc-quote-text';
+          qTxt.textContent = tweet.quoted.text;
+          q.appendChild(qHdr);
+          if (tweet.quoted.text) q.appendChild(qTxt);
+          card.appendChild(q);
+        } else if (contentMode !== 'media' && tweet.card) {
+          const lc = document.createElement('a');
+          lc.className = 'xenh-mc-linkcard';
+          lc.href = isSafeHttpUrl(tweet.card.url) ? tweet.card.url : '#';
+          lc.target = '_blank';
+          lc.rel = 'noopener noreferrer';
+          if (tweet.card.imgUrl) {
+            const limg = document.createElement('img');
+            limg.className = 'xenh-mc-linkcard-img';
+            limg.src = tweet.card.imgUrl;
+            limg.alt = '';
+            limg.loading = 'lazy';
+            limg.decoding = 'async';
+            lc.appendChild(limg);
+          }
+          const lbody = document.createElement('div');
+          lbody.className = 'xenh-mc-linkcard-body';
+          if (tweet.card.domain) {
+            const ld = document.createElement('div');
+            ld.className = 'xenh-mc-linkcard-domain';
+            ld.textContent = tweet.card.domain;
+            lbody.appendChild(ld);
+          }
+          const lt = document.createElement('div');
+          lt.className = 'xenh-mc-linkcard-title';
+          lt.textContent = tweet.card.title;
+          lbody.appendChild(lt);
+          lc.appendChild(lbody);
+          card.appendChild(lc);
+        }
+      }
+
+      // Action Bar (entity-driven)
+      const actBar = document.createElement('div');
+      actBar.className = 'xenh-mc-actions';
+      const leftActs = document.createElement('div');
+      leftActs.className = 'xenh-mc-act-group';
+      const rightActs = document.createElement('div');
+      rightActs.className = 'xenh-mc-act-group';
+
+      const likeBtn = document.createElement('button');
+      likeBtn.type = 'button';
+      likeBtn.className = 'xenh-mc-act';
+      likeBtn.setAttribute('data-xenh-mc-act', 'like');
+      const likeIco = document.createElement('span');
+      likeIco.className = 'xenh-mc-act-ico';
+      const likeCnt = document.createElement('span');
+      likeCnt.className = 'xenh-mc-act-cnt';
+      likeBtn.appendChild(likeIco);
+      likeBtn.appendChild(likeCnt);
+      likeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        actions.toggleLike(tweet.id);
+      });
+      leftActs.appendChild(likeBtn);
+
+      const bmBtn = document.createElement('button');
+      bmBtn.type = 'button';
+      bmBtn.className = 'xenh-mc-act';
+      bmBtn.setAttribute('data-xenh-mc-act', 'bookmark');
+      const bmIco = document.createElement('span');
+      bmIco.className = 'xenh-mc-act-ico';
+      bmBtn.appendChild(bmIco);
+      bmBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        actions.toggleBookmark(tweet.id);
+      });
+      leftActs.appendChild(bmBtn);
+
+      if (state.config.enableCopyBtn) {
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'xenh-mc-act';
+        copyBtn.setAttribute('aria-label', t('copy_tweet_link'));
+        copyBtn.setAttribute('data-xenh-tip', t('copy_tweet_link'));
+        copyBtn.appendChild(createSvgIcon(ICONS.link, '15.5px'));
+        copyBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const ok = await actions.copyTweetLink(tweet);
+          if (ok) {
+            copyBtn.classList.add('is-done');
+            copyBtn.replaceChildren(createSvgIcon(ICONS.check, '15.5px'));
+            setTimeout(() => {
+              copyBtn.classList.remove('is-done');
+              copyBtn.replaceChildren(createSvgIcon(ICONS.link, '15.5px'));
+            }, 1400);
+          }
+        });
+        rightActs.appendChild(copyBtn);
+      }
+
+      if (state.config.enableMediaDownloadBtn && tweet.media.length > 0) {
+        const bundle = actions.buildDownloadBundle(tweet, -1);
+        if (bundle) {
+          const dlBtn = document.createElement('button');
+          dlBtn.type = 'button';
+          dlBtn.className = 'xenh-mc-act';
+          applyDownloadButtonIdleState(dlBtn, bundle, '15.5px');
+          dlBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (dlBtn._xenhSuppressNextClick) {
+              dlBtn._xenhSuppressNextClick = false;
+              return;
+            }
+            dlBtn._xenhCapsuleSuppressedUntilLeave = true;
+            hideHoverTooltip();
+            hideDownloadCapsule(true);
+            if (dlBtn.classList.contains('xenh-busy')) return;
+            runMediaDownload(dlBtn, bundle, '15.5px');
+          });
+          attachDownloadButtonStitchTriggers(dlBtn, { getBundle: () => bundle, svgWidth: '15.5px' });
+          rightActs.appendChild(dlBtn);
+        }
+      }
+
+      const detailBtn = document.createElement('button');
+      detailBtn.type = 'button';
+      detailBtn.className = 'xenh-mc-act';
+      detailBtn.setAttribute('aria-label', t('masonry_lb_native_detail'));
+      detailBtn.setAttribute('data-xenh-tip', t('masonry_lb_native_detail'));
+      detailBtn.appendChild(createSvgIcon(ICONS.externalLink, '15px'));
+      detailBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        actions.navigateSpa(tweet.tweetPath);
+      });
+      rightActs.appendChild(detailBtn);
+
+      actBar.appendChild(leftActs);
+      actBar.appendChild(rightActs);
+      card.appendChild(actBar);
+      syncActionButtons(card, tweet.id);
+
+      return {
+        el: card,
+        tweetId: tweet.id,
+        syncViewer: () => syncActionButtons(card, tweet.id),
+        destroy: () => {
+          for (const v of ownedVideos) media.unregister(v);
+          card.removeEventListener('focusin', onFocusIn);
+          card.removeEventListener('focusout', onFocusOut);
+          onPinChange && onPinChange(entry.key, 'focus', false);
+          onPinChange && onPinChange(entry.key, 'seek', false);
+          card.remove();
+        },
+      };
+    };
+
+    return { renderCard };
+  }
+
+  function createSplitLightbox({ store, media, actions, onCloseNavigate }) {
+    let overlay = null;
+    let openedEntryKey = '';
+    let currentEntryKey = '';
+    let currentMediaIdx = 0;
+    let loadSeq = 0;
+    let activeVideo = null;
+    let unsubStore = null;
+    let keyHandler = null;
+    let origLoaded = false;
+
+    const getMediaEntries = () => store.getEntries('media');
+
+    const getCurrentContext = () => {
+      const entry = store.getEntry(currentEntryKey);
+      const tweet = entry && entry.tweetId ? store.getTweet(entry.tweetId) : null;
+      const list = tweet && Array.isArray(tweet.media) ? tweet.media : [];
+      const m = list[currentMediaIdx] || list[0] || null;
+      return { entry, tweet, list, m };
+    };
+
+    const canStep = (dir) => {
+      const { list } = getCurrentContext();
+      if (dir < 0 && currentMediaIdx > 0) return true;
+      if (dir > 0 && currentMediaIdx < list.length - 1) return true;
+      const mEntries = getMediaEntries();
+      const idx = store.getMediaOrderIndex(currentEntryKey);
+      if (idx < 0) return false;
+      return dir < 0 ? idx > 0 : idx < mEntries.length - 1;
+    };
+
+    const step = (dir) => {
+      const { list } = getCurrentContext();
+      if (dir < 0 && currentMediaIdx > 0) {
+        currentMediaIdx--;
+        origLoaded = false;
+        renderSession();
+        return;
+      }
+      if (dir > 0 && currentMediaIdx < list.length - 1) {
+        currentMediaIdx++;
+        origLoaded = false;
+        renderSession();
+        return;
+      }
+      const mEntries = getMediaEntries();
+      const idx = store.getMediaOrderIndex(currentEntryKey);
+      const nextIdx = idx + (dir > 0 ? 1 : -1);
+      if (nextIdx >= 0 && nextIdx < mEntries.length) {
+        const nextEntry = mEntries[nextIdx];
+        const nextTw = nextEntry && nextEntry.tweetId ? store.getTweet(nextEntry.tweetId) : null;
+        if (!nextTw || !nextTw.media.length) return;
+        currentEntryKey = nextEntry.key;
+        currentMediaIdx = dir > 0 ? 0 : nextTw.media.length - 1;
+        origLoaded = false;
+        renderSession();
+      }
+    };
+
+    const preloadNeighbor = (dir) => {
+      const { list } = getCurrentContext();
+      let targetMedia = null;
+      if (dir > 0 && currentMediaIdx + 1 < list.length) {
+        targetMedia = list[currentMediaIdx + 1];
+      } else if (dir < 0 && currentMediaIdx - 1 >= 0) {
+        targetMedia = list[currentMediaIdx - 1];
+      } else {
+        const mEntries = getMediaEntries();
+        const idx = store.getMediaOrderIndex(currentEntryKey);
+        const nextEntry = mEntries[idx + (dir > 0 ? 1 : -1)];
+        const nextTw = nextEntry && nextEntry.tweetId ? store.getTweet(nextEntry.tweetId) : null;
+        if (nextTw && nextTw.media.length) {
+          targetMedia = dir > 0 ? nextTw.media[0] : nextTw.media[nextTw.media.length - 1];
+        }
+      }
+      if (targetMedia && targetMedia.type === 'photo' && (targetMedia.displayUrl || targetMedia.poster)) {
+        const pre = new Image();
+        pre.decoding = 'async';
+        pre.src = targetMedia.displayUrl || targetMedia.poster;
+      }
+    };
+
+    const syncSidebarViewer = () => {
+      if (!overlay) return;
+      const { tweet } = getCurrentContext();
+      if (!tweet) return;
+      const v = store.getViewer(tweet.id);
+      const likeBtn = overlay.querySelector('[data-xenh-mlb-act="like"]');
+      if (likeBtn) {
+        const liked = Boolean(v && v.favorited);
+        likeBtn.classList.toggle('is-liked', liked);
+        const ico = likeBtn.querySelector('.xenh-mc-act-ico');
+        if (ico) ico.replaceChildren(createSvgIcon(liked ? ICONS.heartFilled : ICONS.heart, '18px'));
+        const cnt = likeBtn.querySelector('.xenh-mc-act-cnt');
+        if (cnt) cnt.textContent = v && v.favoriteCount !== null ? formatCompactNumber(v.favoriteCount) : '';
+      }
+      const bmBtn = overlay.querySelector('[data-xenh-mlb-act="bookmark"]');
+      if (bmBtn) {
+        const bm = Boolean(v && v.bookmarked);
+        bmBtn.classList.toggle('is-bookmarked', bm);
+        const ico = bmBtn.querySelector('.xenh-mc-act-ico');
+        if (ico) ico.replaceChildren(createSvgIcon(bm ? ICONS.bookmarkFilled : ICONS.bookmark, '18px'));
+      }
+    };
+
+    const close = ({ immediate = false, navigateBack = true } = {}) => {
+      if (!overlay) return;
+      if (activeVideo) {
+        media.releaseLightbox(activeVideo);
+        activeVideo = null;
+      } else {
+        media.releaseLightbox(null);
+      }
+      if (keyHandler) {
+        window.removeEventListener('keydown', keyHandler, true);
+        keyHandler = null;
+      }
+      if (unsubStore) {
+        unsubStore();
+        unsubStore = null;
+      }
+      const targetOverlay = overlay;
+      overlay = null;
+      const crossed = openedEntryKey && currentEntryKey && openedEntryKey !== currentEntryKey;
+      const destKey = currentEntryKey;
+      dismissOverlayWithMotion(targetOverlay, { immediate, durationMs: 130 });
+      if (navigateBack && crossed && typeof onCloseNavigate === 'function') {
+        onCloseNavigate(destKey);
+      }
+    };
+
+    const renderSession = () => {
+      if (!overlay) return;
+      const { tweet, list, m } = getCurrentContext();
+      if (!tweet || !m) {
+        close({ immediate: true, navigateBack: false });
+        return;
+      }
+      const seq = ++loadSeq;
+      if (activeVideo) {
+        media.releaseLightbox(activeVideo);
+        activeVideo = null;
+      }
+
+      const stage = overlay.querySelector('.xenh-mlb-stage');
+      const sideHdr = overlay.querySelector('.xenh-mlb-side-hdr-author');
+      const sideBody = overlay.querySelector('.xenh-mlb-side-body');
+      const sideFoot = overlay.querySelector('.xenh-mlb-side-foot');
+      if (!stage || !sideHdr || !sideBody || !sideFoot) return;
+
+      stage.replaceChildren();
+
+      // Top overlay bar (counter + Original button)
+      const topbar = document.createElement('div');
+      topbar.className = 'xenh-mlb-topbar';
+      const mEntries = getMediaEntries();
+      const orderIdx = store.getMediaOrderIndex(currentEntryKey);
+      const counter = document.createElement('span');
+      counter.className = 'xenh-mlb-pill is-static';
+      counter.textContent =
+        list.length > 1
+          ? `${currentMediaIdx + 1} / ${list.length} · #${orderIdx + 1}/${mEntries.length}`
+          : `#${Math.max(1, orderIdx + 1)} / ${Math.max(1, mEntries.length)}`;
+      topbar.appendChild(counter);
+
+      if (m.type === 'photo' && !m.hlsOnly && m.origUrl && !origLoaded) {
+        const origBtn = document.createElement('button');
+        origBtn.type = 'button';
+        origBtn.className = 'xenh-mlb-pill';
+        origBtn.textContent = t('masonry_lb_view_orig');
+        origBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          origLoaded = true;
+          const mainImg = stage.querySelector('.xenh-mlb-img');
+          if (mainImg) mainImg.src = m.origUrl;
+          origBtn.remove();
+        });
+        topbar.appendChild(origBtn);
+      }
+      stage.appendChild(topbar);
+
+      // Media element
+      if ((m.type === 'video' || m.type === 'animated_gif') && m.videoUrl) {
+        const video = document.createElement('video');
+        video.className = 'xenh-mlb-video xenh-masonry-video';
+        video.controls = true;
+        video.playsInline = true;
+        video.loop = true;
+        if (m.poster) video.poster = m.poster;
+        const playUrl = state.config.forceMaxMediaQuality ? m.videoUrl : m.balancedVideoUrl || m.videoUrl;
+        if (m.type === 'animated_gif') {
+          video.muted = true;
+          video.setAttribute('data-xenh-gif', '1');
+        } else {
+          applySyncedVolumeToLikesVideo(video);
+          video.muted = Boolean(videoVolumeSync.sessionMuted) || isZeroVideoVolume(video.volume);
+        }
+        stage.appendChild(video);
+        activeVideo = video;
+        media.register(video, {
+          src: playUrl,
+          isGif: m.type === 'animated_gif',
+          wrap: stage,
+          entryKey: currentEntryKey,
+        });
+        media.acquireLightbox(video);
+      } else {
+        media.acquireLightbox(null);
+        const img = document.createElement('img');
+        img.className = 'xenh-mlb-img';
+        img.alt = m.alt || '';
+        img.decoding = 'async';
+        // Instant-open: paint cached thumbnail first, then swap to high-res displayUrl cleanly
+        const fastSrc = origLoaded ? m.origUrl : m.poster || m.displayUrl || m.origUrl;
+        img.src = fastSrc;
+        stage.appendChild(img);
+
+        const targetHi = origLoaded ? m.origUrl : m.displayUrl || m.origUrl;
+        if (targetHi && targetHi !== fastSrc) {
+          const loader = new Image();
+          loader.decoding = 'async';
+          loader.onload = () => {
+            if (seq !== loadSeq || !overlay || !img.isConnected) return;
+            img.src = targetHi;
+          };
+          loader.src = targetHi;
+        }
+      }
+
+      if (canStep(-1)) {
+        const prev = document.createElement('button');
+        prev.type = 'button';
+        prev.className = 'xenh-mlb-nav is-prev';
+        prev.setAttribute('aria-label', t('likes_prev_img'));
+        prev.textContent = '‹';
+        prev.addEventListener('click', (e) => {
+          e.stopPropagation();
+          step(-1);
+        });
+        stage.appendChild(prev);
+      }
+      if (canStep(1)) {
+        const next = document.createElement('button');
+        next.type = 'button';
+        next.className = 'xenh-mlb-nav is-next';
+        next.setAttribute('aria-label', t('likes_next_img'));
+        next.textContent = '›';
+        next.addEventListener('click', (e) => {
+          e.stopPropagation();
+          step(1);
+        });
+        stage.appendChild(next);
+      }
+
+      // Right sidebar header (author)
+      sideHdr.replaceChildren();
+      const authorPath = tweet.authorHandle ? `/${tweet.authorHandle}` : tweet.tweetPath;
+      const avA = document.createElement('a');
+      avA.className = 'xenh-mc-avatar-link';
+      avA.href = authorPath;
+      avA.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        close({ immediate: true, navigateBack: false });
+        actions.navigateSpa(authorPath);
+      });
+      if (tweet.avatar) {
+        const av = document.createElement('img');
+        av.className = 'xenh-mc-avatar';
+        av.src = tweet.avatar;
+        av.alt = tweet.authorName;
+        avA.appendChild(av);
+      }
+      sideHdr.appendChild(avA);
+      const aInfo = document.createElement('div');
+      aInfo.className = 'xenh-mc-author';
+      const nRow = document.createElement('div');
+      nRow.className = 'xenh-mc-name-row';
+      const nLink = document.createElement('a');
+      nLink.className = 'xenh-mc-name';
+      nLink.href = authorPath;
+      nLink.textContent = tweet.authorName || tweet.authorHandle;
+      nLink.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        close({ immediate: true, navigateBack: false });
+        actions.navigateSpa(authorPath);
+      });
+      nRow.appendChild(nLink);
+      aInfo.appendChild(nRow);
+      if (tweet.authorHandle) {
+        const hDiv = document.createElement('div');
+        hDiv.className = 'xenh-mc-sub';
+        hDiv.textContent = `@${tweet.authorHandle}`;
+        aInfo.appendChild(hDiv);
+      }
+      sideHdr.appendChild(aInfo);
+
+      // Right sidebar body (full text + timestamp + quote)
+      sideBody.replaceChildren();
+      if (tweet.text) {
+        const txt = document.createElement('div');
+        txt.className = 'xenh-mlb-fulltext';
+        appendRichTweetText(
+          txt,
+          { rawText: tweet.rawText, stripUrls: tweet.stripUrls, entities: tweet.entities },
+          (path) => {
+            close({ immediate: true, navigateBack: false });
+            actions.navigateSpa(path);
+          }
+        );
+        sideBody.appendChild(txt);
+      }
+      if (tweet.createdAt) {
+        const rt = formatTweetRelativeTime(tweet.createdAt);
+        if (rt && (rt.fullText || rt.shortText)) {
+          const metaDiv = document.createElement('div');
+          metaDiv.className = 'xenh-mlb-meta';
+          metaDiv.textContent = rt.fullText || rt.shortText;
+          sideBody.appendChild(metaDiv);
+        }
+      }
+      if (tweet.quoted) {
+        const q = document.createElement('div');
+        q.className = 'xenh-mc-quote';
+        q.style.margin = '0';
+        q.addEventListener('click', () => {
+          if (tweet.quoted.tweetPath) {
+            close({ immediate: true, navigateBack: false });
+            actions.navigateSpa(tweet.quoted.tweetPath);
+          }
+        });
+        const qh = document.createElement('div');
+        qh.className = 'xenh-mc-quote-hdr';
+        qh.textContent = `${tweet.quoted.authorName || ''} ${tweet.quoted.authorHandle ? `@${tweet.quoted.authorHandle}` : ''}`.trim();
+        const qt = document.createElement('div');
+        qt.className = 'xenh-mc-quote-text';
+        qt.textContent = tweet.quoted.text;
+        q.appendChild(qh);
+        if (tweet.quoted.text) q.appendChild(qt);
+        sideBody.appendChild(q);
+      }
+
+      // Right sidebar footer (Like, Bookmark, Copy, Download/Stitch, Native Detail)
+      sideFoot.replaceChildren();
+      const actRow = document.createElement('div');
+      actRow.className = 'xenh-mlb-act-row';
+
+      const leftG = document.createElement('div');
+      leftG.className = 'xenh-mc-act-group';
+      const rightG = document.createElement('div');
+      rightG.className = 'xenh-mc-act-group';
+
+      const likeBtn = document.createElement('button');
+      likeBtn.type = 'button';
+      likeBtn.className = 'xenh-mc-act';
+      likeBtn.setAttribute('data-xenh-mlb-act', 'like');
+      const lIco = document.createElement('span');
+      lIco.className = 'xenh-mc-act-ico';
+      const lCnt = document.createElement('span');
+      lCnt.className = 'xenh-mc-act-cnt';
+      likeBtn.appendChild(lIco);
+      likeBtn.appendChild(lCnt);
+      likeBtn.addEventListener('click', () => actions.toggleLike(tweet.id));
+      leftG.appendChild(likeBtn);
+
+      const bmBtn = document.createElement('button');
+      bmBtn.type = 'button';
+      bmBtn.className = 'xenh-mc-act';
+      bmBtn.setAttribute('data-xenh-mlb-act', 'bookmark');
+      const bIco = document.createElement('span');
+      bIco.className = 'xenh-mc-act-ico';
+      bmBtn.appendChild(bIco);
+      bmBtn.addEventListener('click', () => actions.toggleBookmark(tweet.id));
+      leftG.appendChild(bmBtn);
+
+      const cpBtn = document.createElement('button');
+      cpBtn.type = 'button';
+      cpBtn.className = 'xenh-mc-act';
+      cpBtn.setAttribute('aria-label', t('copy_tweet_link'));
+      cpBtn.setAttribute('data-xenh-tip', t('copy_tweet_link'));
+      cpBtn.appendChild(createSvgIcon(ICONS.link, '17px'));
+      cpBtn.addEventListener('click', () => actions.copyTweetLink(tweet));
+      rightG.appendChild(cpBtn);
+
+      if (state.config.enableMediaDownloadBtn) {
+        const bundle = actions.buildDownloadBundle(tweet, currentMediaIdx);
+        if (bundle) {
+          const dlBtn = document.createElement('button');
+          dlBtn.type = 'button';
+          dlBtn.className = 'xenh-mc-act';
+          applyDownloadButtonIdleState(dlBtn, bundle, '17px');
+          dlBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (dlBtn._xenhSuppressNextClick) {
+              dlBtn._xenhSuppressNextClick = false;
+              return;
+            }
+            dlBtn._xenhCapsuleSuppressedUntilLeave = true;
+            hideHoverTooltip();
+            hideDownloadCapsule(true);
+            if (dlBtn.classList.contains('xenh-busy')) return;
+            runMediaDownload(dlBtn, bundle, '17px');
+          });
+          attachDownloadButtonStitchTriggers(dlBtn, { getBundle: () => bundle, svgWidth: '17px' });
+          rightG.appendChild(dlBtn);
+        }
+      }
+
+      actRow.appendChild(leftG);
+      actRow.appendChild(rightG);
+      sideFoot.appendChild(actRow);
+
+      const nativeBtn = document.createElement('button');
+      nativeBtn.type = 'button';
+      nativeBtn.className = 'xenh-mlb-native-btn';
+      nativeBtn.appendChild(createSvgIcon(ICONS.externalLink, '15px'));
+      const nbTxt = document.createElement('span');
+      nbTxt.textContent = t('masonry_lb_native_detail');
+      nativeBtn.appendChild(nbTxt);
+      nativeBtn.addEventListener('click', () => {
+        close({ immediate: true, navigateBack: false });
+        actions.navigateSpa(tweet.tweetPath);
+      });
+      sideFoot.appendChild(nativeBtn);
+
+      syncSidebarViewer();
+      // Idle neighbor prefetching
+      setTimeout(() => {
+        if (seq !== loadSeq || !overlay) return;
+        preloadNeighbor(1);
+        preloadNeighbor(-1);
+      }, 120);
+    };
+
+    const open = (entryKey, mediaIdx = 0) => {
+      close({ immediate: true, navigateBack: false });
+      const entry = store.getEntry(entryKey);
+      const tweet = entry && entry.tweetId ? store.getTweet(entry.tweetId) : null;
+      if (!tweet || !tweet.media.length) return;
+
+      openedEntryKey = entryKey;
+      currentEntryKey = entryKey;
+      currentMediaIdx = Math.max(0, Math.min(mediaIdx, tweet.media.length - 1));
+      origLoaded = false;
+
+      const theme = getThemePalette();
+      overlay = markMasonryOwn(document.createElement('div'));
+      overlay.id = 'xenh-masonry-lightbox';
+      overlay.className = 'xenh-backdrop-lightbox';
+      overlay.style.setProperty('--xenh-mlb-bg', theme.mode === 'light' ? '#ffffff' : theme.bg || '#0f1419');
+      overlay.style.setProperty('--xenh-text', theme.text);
+      overlay.style.setProperty('--xenh-muted', theme.muted);
+      overlay.style.setProperty('--xenh-border', theme.border);
+      overlay.style.setProperty('--xenh-hover', theme.hover);
+
+      const shell = document.createElement('div');
+      shell.className = 'xenh-mlb-shell';
+      shell.addEventListener('click', (e) => e.stopPropagation());
+
+      const stage = document.createElement('div');
+      stage.className = 'xenh-mlb-stage';
+      shell.appendChild(stage);
+
+      const side = document.createElement('aside');
+      side.className = 'xenh-mlb-side';
+
+      const sideHdr = document.createElement('div');
+      sideHdr.className = 'xenh-mlb-side-hdr';
+      const sideHdrAuthor = document.createElement('div');
+      sideHdrAuthor.className = 'xenh-mlb-side-hdr-author';
+      sideHdrAuthor.style.cssText = 'display:flex;align-items:center;gap:8px;min-width:0;flex:1;';
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'xenh-mlb-close';
+      closeBtn.setAttribute('aria-label', t('likes_close_preview'));
+      closeBtn.appendChild(createSvgIcon(ICONS.close, '18px'));
+      closeBtn.addEventListener('click', () => close());
+      sideHdr.appendChild(sideHdrAuthor);
+      sideHdr.appendChild(closeBtn);
+      side.appendChild(sideHdr);
+
+      const sideBody = document.createElement('div');
+      sideBody.className = 'xenh-mlb-side-body';
+      side.appendChild(sideBody);
+
+      const sideFoot = document.createElement('div');
+      sideFoot.className = 'xenh-mlb-side-foot';
+      side.appendChild(sideFoot);
+
+      shell.appendChild(side);
+      overlay.appendChild(shell);
+      overlay.addEventListener('click', () => close());
+
+      keyHandler = (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (document.getElementById('xenh-stitch-backdrop') || document.getElementById('xenh-confirm-backdrop')) {
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          close();
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          e.stopPropagation();
+          step(-1);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          e.stopPropagation();
+          step(1);
+        }
+      };
+      window.addEventListener('keydown', keyHandler, true);
+
+      unsubStore = store.subscribe((ev) => {
+        if (ev && ev.type === 'viewer') syncSidebarViewer();
+      });
+
+      document.body.appendChild(overlay);
+      renderSession();
+    };
+
+    return {
+      open,
+      close,
+      isOpen: () => Boolean(overlay && overlay.isConnected),
+    };
+  }
+
+  function createMasonryToolbar({ getPrefs, getStats, onPrefsChange, onExit }) {
+    const bar = markMasonryOwn(document.createElement('div'));
+    bar.className = 'xenh-masonry-toolbar';
+
+    const left = document.createElement('div');
+    left.className = 'xenh-masonry-tb-group';
+
+    const seg = document.createElement('div');
+    seg.className = 'xenh-masonry-seg';
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'xenh-masonry-seg-btn';
+    const mediaBtn = document.createElement('button');
+    mediaBtn.type = 'button';
+    mediaBtn.className = 'xenh-masonry-seg-btn';
+    allBtn.addEventListener('click', () => onPrefsChange({ masonryContentMode: 'all' }));
+    mediaBtn.addEventListener('click', () => onPrefsChange({ masonryContentMode: 'media' }));
+    seg.appendChild(allBtn);
+    seg.appendChild(mediaBtn);
+    left.appendChild(seg);
+
+    const colSelect = document.createElement('select');
+    colSelect.className = 'xenh-masonry-select';
+    const colOpts = [0, 1, 2, 3, 4, 5, 6, 8, 10, 12];
+    for (const c of colOpts) {
+      const opt = document.createElement('option');
+      opt.value = String(c);
+      colSelect.appendChild(opt);
+    }
+    colSelect.addEventListener('change', () => {
+      onPrefsChange({ masonryColumns: Number(colSelect.value) || 0 });
+    });
+    left.appendChild(colSelect);
+
+    const widthWrap = document.createElement('label');
+    widthWrap.className = 'xenh-masonry-slider-wrap';
+    const widthLbl = document.createElement('span');
+    const widthInput = document.createElement('input');
+    widthInput.type = 'range';
+    widthInput.className = 'xenh-masonry-slider';
+    widthInput.min = '260';
+    widthInput.max = '520';
+    widthInput.step = '10';
+    const widthVal = document.createElement('span');
+    widthInput.addEventListener('input', () => {
+      const v = Number(widthInput.value) || 360;
+      widthVal.textContent = `${v}px`;
+      onPrefsChange({ masonryCardWidth: v, transient: true });
+    });
+    widthInput.addEventListener('change', () => {
+      const v = Number(widthInput.value) || 360;
+      onPrefsChange({ masonryCardWidth: v, transient: false });
+    });
+    widthWrap.appendChild(widthLbl);
+    widthWrap.appendChild(widthInput);
+    widthWrap.appendChild(widthVal);
+    left.appendChild(widthWrap);
+
+    const right = document.createElement('div');
+    right.className = 'xenh-masonry-tb-group';
+
+    const countSpan = document.createElement('span');
+    countSpan.className = 'xenh-masonry-count';
+    right.appendChild(countSpan);
+
+    const canvasBtn = document.createElement('button');
+    canvasBtn.type = 'button';
+    canvasBtn.className = 'xenh-masonry-tb-btn';
+    canvasBtn.addEventListener('click', () => {
+      const cur = getPrefs().masonryCanvasMode;
+      onPrefsChange({ masonryCanvasMode: cur === 'maximize' ? 'standard' : 'maximize' });
+    });
+    right.appendChild(canvasBtn);
+
+    const exitBtn = document.createElement('button');
+    exitBtn.type = 'button';
+    exitBtn.className = 'xenh-masonry-tb-btn';
+    exitBtn.addEventListener('click', () => onExit && onExit());
+    right.appendChild(exitBtn);
+
+    bar.appendChild(left);
+    bar.appendChild(right);
+
+    const sync = () => {
+      const p = getPrefs();
+      const s = getStats();
+      allBtn.textContent = t('masonry_mode_all');
+      mediaBtn.textContent = t('masonry_mode_media');
+      allBtn.classList.toggle('is-active', p.masonryContentMode !== 'media');
+      mediaBtn.classList.toggle('is-active', p.masonryContentMode === 'media');
+
+      for (const opt of colSelect.options) {
+        const n = Number(opt.value);
+        opt.textContent = n === 0 ? `${t('masonry_cols_auto')} (${s.activeColumns})` : t('masonry_cols_n', { n });
+      }
+      colSelect.value = String(p.masonryColumns || 0);
+
+      widthLbl.textContent = t('masonry_card_width');
+      widthInput.value = String(p.masonryCardWidth || 360);
+      widthVal.textContent = `${p.masonryCardWidth || 360}px`;
+      widthWrap.style.display = p.masonryColumns > 0 ? 'none' : 'inline-flex';
+
+      countSpan.textContent = t('masonry_items_count', { n: s.visibleTotal });
+
+      const isMax = p.masonryCanvasMode === 'maximize';
+      canvasBtn.classList.toggle('is-active', isMax);
+      canvasBtn.replaceChildren(
+        createSvgIcon(isMax ? ICONS.minimize : ICONS.maximize, '14px'),
+        document.createTextNode(isMax ? t('masonry_canvas_std') : t('masonry_canvas_max'))
+      );
+
+      exitBtn.replaceChildren(
+        createSvgIcon(ICONS.close, '14px'),
+        document.createTextNode(t('masonry_exit'))
+      );
+      if (state.config.masonryShortcutEnabled) {
+        const kbd = document.createElement('span');
+        kbd.className = 'xenh-masonry-kbd';
+        kbd.textContent = 'W';
+        exitBtn.appendChild(kbd);
+      }
+    };
+
+    sync();
+    return { el: bar, sync };
+  }
+
+  function createVirtualMasonryView({
+    store,
+    layout,
+    media,
+    actions,
+    onRequestNextPage,
+    onRetry,
+    onPrefsChange,
+    onExit,
+  }) {
+    let hostEl = null;
+    let rootEl = null;
+    let stageWrap = null;
+    let stageEl = null;
+    let footerEl = null;
+    let toolbar = null;
+    let lightbox = null;
+    let scrollAdapter = null;
+    let cardRo = null;
+    let unsubStore = null;
+    let selectionListener = null;
+
+    const mountedCards = new Map(); // entryKey -> { el, tweetId, syncViewer, destroy }
+    const pinnedReasons = new Map(); // entryKey -> Set<reason>
+    const expandedKeys = new Set();
+    const revealedSensitiveKeys = new Set();
+    const pendingMeasures = new Map();
+    let measureRaf = 0;
+    let renderRaf = 0;
+    let lastLayoutWidth = 0;
+    let lastLayoutCols = 0;
+    let lastContentMode = '';
+    let lastCardWidthPref = 0;
+    let lastRenderedStoreVersion = -1;
+    let markedProfileHdr = null;
+
+    const getPrefs = () => ({
+      masonryContentMode: state.config.masonryContentMode || 'all',
+      masonryColumns: Number(state.config.masonryColumns) || 0,
+      masonryCardWidth: Number(state.config.masonryCardWidth) || 360,
+      masonryCanvasMode: state.config.masonryCanvasMode || 'standard',
+    });
+
+    const isPinned = (key) => {
+      const s = pinnedReasons.get(key);
+      return Boolean(s && s.size > 0);
+    };
+
+    const setPin = (key, reason, active) => {
+      if (!key) return;
+      let s = pinnedReasons.get(key);
+      if (active) {
+        if (!s) {
+          s = new Set();
+          pinnedReasons.set(key, s);
+        }
+        s.add(reason);
+      } else if (s) {
+        s.delete(reason);
+        if (s.size === 0) pinnedReasons.delete(key);
+      }
+    };
+
+    const applyCanvasClasses = () => {
+      const prefs = getPrefs();
+      const root = document.documentElement;
+      root.classList.add('xenh-masonry-wide-std');
+      root.classList.toggle('xenh-masonry-wide-max', prefs.masonryCanvasMode === 'maximize');
+
+      // Protect Profile Header from stretching across 3440px+ ultrawide screens
+      if (markedProfileHdr && !markedProfileHdr.isConnected) markedProfileHdr = null;
+      if (!markedProfileHdr && hostEl && hostEl.parentElement) {
+        const sibs = hostEl.parentElement.children;
+        for (let i = 0; i < sibs.length; i++) {
+          const el = sibs[i];
+          if (
+            el !== hostEl &&
+            el.querySelector &&
+            el.querySelector('a[href$="/header_photo"], [data-testid="UserName"]')
+          ) {
+            el.setAttribute('data-xenh-masonry-profile-hdr', '1');
+            markedProfileHdr = el;
+            break;
+          }
+        }
+      }
+    };
+
+    const clearCanvasClasses = () => {
+      document.documentElement.classList.remove('xenh-masonry-wide-std', 'xenh-masonry-wide-max');
+      if (markedProfileHdr) {
+        markedProfileHdr.removeAttribute('data-xenh-masonry-profile-hdr');
+        markedProfileHdr = null;
+      }
+    };
+
+    const syncThemeVars = () => {
+      if (!rootEl) return;
+      const theme = getThemePalette();
+      rootEl.classList.toggle('is-light', theme.mode === 'light');
+      rootEl.style.setProperty(
+        '--xenh-masonry-bar-bg',
+        theme.mode === 'light'
+          ? 'rgba(255, 255, 255, 0.88)'
+          : theme.mode === 'dim'
+            ? 'rgba(21, 32, 43, 0.88)'
+            : 'rgba(0, 0, 0, 0.85)'
+      );
+      rootEl.style.setProperty(
+        '--xenh-masonry-card-bg',
+        theme.mode === 'light'
+          ? '#ffffff'
+          : theme.mode === 'dim'
+            ? 'rgba(255, 255, 255, 0.035)'
+            : 'rgba(255, 255, 255, 0.025)'
+      );
+      document.documentElement.style.setProperty(
+        '--xenh-masonry-nav-bg',
+        theme.mode === 'light'
+          ? 'rgba(255, 255, 255, 0.96)'
+          : theme.mode === 'dim'
+            ? 'rgba(21, 32, 43, 0.96)'
+            : 'rgba(0, 0, 0, 0.95)'
+      );
+    };
+
+    const flushMeasuredHeights = () => {
+      measureRaf = 0;
+      if (!stageEl || pendingMeasures.size === 0) return;
+      const batch = new Map(pendingMeasures);
+      pendingMeasures.clear();
+      const res = layout.applyMeasuredHeights(batch, expandedKeys);
+      if (res.changedItems.length > 0) {
+        for (const it of res.changedItems) {
+          const mounted = mountedCards.get(it.key);
+          if (mounted && mounted.el) {
+            mounted.el.style.transform = `translate3d(${it.x}px, ${it.top}px, 0)`;
+          }
+        }
+        stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
+        maybePrefetchNextPage();
+      }
+    };
+
+    const queueMeasure = (key, height) => {
+      if (!key || !(height > 40)) return;
+      pendingMeasures.set(key, height);
+      if (!measureRaf) {
+        measureRaf = requestAnimationFrame(flushMeasuredHeights);
+      }
+    };
+
+    const maybePrefetchNextPage = () => {
+      if (document.hidden || !scrollAdapter) return;
+      const meta = store.getMeta();
+      if (meta.loading || meta.reachedEnd || meta.error || !meta.bottomCursor) return;
+      const snap = scrollAdapter.getSnapshot();
+      const lState = layout.getState();
+      const remainingPx = lState.shortestColumnBottom - snap.localBottom;
+      const prefetchDistance = Math.max(
+        snap.viewportHeight,
+        Math.min(snap.viewportHeight * 3, snap.velocity * 900 + 500)
+      );
+      if (remainingPx <= prefetchDistance) {
+        if (typeof onRequestNextPage === 'function') onRequestNextPage();
+      }
+    };
+
+    const syncFooter = () => {
+      if (!footerEl) return;
+      const meta = store.getMeta();
+      const prefs = getPrefs();
+      const list = store.getEntries(prefs.masonryContentMode);
+      const sig = `${meta.loading ? 1 : 0}|${meta.error}|${meta.reachedEnd ? 1 : 0}|${meta.bottomCursor}|${list.length}|${prefs.masonryContentMode}|${getActiveLocale()}`;
+      if (footerEl._xenhSig === sig) return;
+      footerEl._xenhSig = sig;
+      footerEl.replaceChildren();
+
+      if (meta.loading) {
+        const sp = document.createElement('div');
+        sp.className = 'xenh-plikes-spinner';
+        footerEl.appendChild(sp);
+        const txt = document.createElement('div');
+        txt.textContent = t('likes_loading');
+        footerEl.appendChild(txt);
+      } else if (meta.error) {
+        const err = document.createElement('div');
+        err.textContent = meta.error;
+        footerEl.appendChild(err);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'xenh-masonry-tb-btn';
+        btn.textContent = t('retry_btn');
+        btn.addEventListener('click', () => onRetry && onRetry());
+        footerEl.appendChild(btn);
+      } else if (list.length === 0) {
+        const empty = document.createElement('div');
+        empty.textContent =
+          prefs.masonryContentMode === 'media' && store.getAllCount() > 0
+            ? t('masonry_no_media')
+            : t('likes_empty');
+        footerEl.appendChild(empty);
+      } else if (meta.reachedEnd) {
+        const end = document.createElement('div');
+        end.textContent = t('likes_end');
+        footerEl.appendChild(end);
+      } else if (meta.bottomCursor) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'xenh-masonry-tb-btn';
+        more.textContent = t('likes_load_more');
+        more.addEventListener('click', () => onRequestNextPage && onRequestNextPage());
+        footerEl.appendChild(more);
+      }
+    };
+
+    const cardRenderer = createMasonryCardRenderer({
+      store,
+      layout,
+      media,
+      actions,
+      expandedKeys,
+      revealedSensitiveKeys,
+      onOpenLightbox: (entryKey, mediaIdx) => {
+        if (lightbox) lightbox.open(entryKey, mediaIdx);
+      },
+      onToggleExpand: (entryKey, { remount } = {}) => {
+        if (remount) {
+          const cur = mountedCards.get(entryKey);
+          if (cur) {
+            if (cardRo) cardRo.unobserve(cur.el);
+            cur.destroy();
+            mountedCards.delete(entryKey);
+          }
+          scheduleWindowRender();
+        } else {
+          const cur = mountedCards.get(entryKey);
+          if (cur && cur.el) queueMeasure(entryKey, cur.el.offsetHeight);
+        }
+      },
+      onPinChange: setPin,
+    });
+
+    const renderVisibleWindow = () => {
+      renderRaf = 0;
+      if (!stageEl || !scrollAdapter) return;
+      scrollAdapter.ensureConnected();
+      const snap = scrollAdapter.getSnapshot();
+      const prefs = getPrefs();
+      const lState = layout.getState();
+
+      const visible = layout.queryVisible(snap.localTop, snap.localBottom, 700, 1200);
+      const wantKeys = new Set();
+      for (let i = 0; i < visible.length; i++) wantKeys.add(visible[i].key);
+      for (const key of pinnedReasons.keys()) {
+        if (isPinned(key) && layout.getItem(key)) wantKeys.add(key);
+      }
+
+      // Unmount cards outside window (except pinned)
+      for (const [key, mounted] of Array.from(mountedCards.entries())) {
+        if (wantKeys.has(key)) continue;
+        if (cardRo) cardRo.unobserve(mounted.el);
+        mounted.destroy();
+        mountedCards.delete(key);
+      }
+
+      // Mount newly visible cards & sync positions
+      const frag = document.createDocumentFragment();
+      for (const key of wantKeys) {
+        const item = layout.getItem(key);
+        if (!item) continue;
+        const existing = mountedCards.get(key);
+        if (existing) {
+          existing.el.style.width = `${lState.colWidth}px`;
+          existing.el.style.transform = `translate3d(${item.x}px, ${item.top}px, 0)`;
+          continue;
+        }
+        const entry = store.getEntry(key);
+        const tweet = entry && entry.tweetId ? store.getTweet(entry.tweetId) : null;
+        if (!entry || !tweet) continue;
+        const rendered = cardRenderer.renderCard({
+          entry,
+          tweet,
+          colWidth: lState.colWidth,
+          contentMode: prefs.masonryContentMode,
+        });
+        rendered.el.style.transform = `translate3d(${item.x}px, ${item.top}px, 0)`;
+        mountedCards.set(key, rendered);
+        frag.appendChild(rendered.el);
+        if (cardRo) cardRo.observe(rendered.el);
+      }
+      if (frag.childNodes.length > 0) stageEl.appendChild(frag);
+
+      media.scheduleEvaluate({ velocity: snap.velocity });
+      maybePrefetchNextPage();
+    };
+
+    const scheduleWindowRender = () => {
+      if (!renderRaf) renderRaf = requestAnimationFrame(renderVisibleWindow);
+    };
+
+    const unmountAllCards = () => {
+      for (const mounted of mountedCards.values()) {
+        if (cardRo) cardRo.unobserve(mounted.el);
+        mounted.destroy();
+      }
+      mountedCards.clear();
+      pendingMeasures.clear();
+    };
+
+    const reflowLayout = ({ force = false, preserveAnchor = true, prevContentMode = '' } = {}) => {
+      if (!stageEl || !stageWrap || !scrollAdapter) return;
+      const prefs = getPrefs();
+      const availW = Math.max(280, Math.floor(stageEl.clientWidth || stageWrap.clientWidth - 32 || 600));
+      const targetCols =
+        prefs.masonryColumns > 0
+          ? prefs.masonryColumns
+          : layout.computeAutoColumns(availW, prefs.masonryCardWidth, prefs.masonryContentMode);
+      const needsFullReflow =
+        force ||
+        Math.abs(availW - lastLayoutWidth) >= 2 ||
+        targetCols !== lastLayoutCols ||
+        prefs.masonryContentMode !== lastContentMode ||
+        prefs.masonryCardWidth !== lastCardWidthPref;
+
+      const entries = store.getEntries(prefs.masonryContentMode);
+      const stickyInset = toolbar ? toolbar.el.offsetHeight || 48 : 48;
+
+      if (needsFullReflow) {
+        let anchor = preserveAnchor ? layout.captureAnchor(scrollAdapter.getSnapshot().localTop, stickyInset) : null;
+        if (anchor && prevContentMode === 'all' && prefs.masonryContentMode === 'media') {
+          const mediaKey = store.findNearestMediaAnchorKey(anchor.entryKey);
+          if (mediaKey) anchor = { ...anchor, entryKey: mediaKey, offsetInView: 0 };
+        }
+        const widthChanged = Math.abs(availW - lastLayoutWidth) >= 2 || targetCols !== lastLayoutCols;
+        const modeChanged = prefs.masonryContentMode !== lastContentMode;
+        if (modeChanged) unmountAllCards();
+
+        const res = layout.layoutAll({
+          entries,
+          getTweet: store.getTweet,
+          containerWidth: availW,
+          columnCount: targetCols,
+          contentMode: prefs.masonryContentMode,
+          expandedKeys,
+        });
+        lastLayoutWidth = availW;
+        lastLayoutCols = targetCols;
+        lastContentMode = prefs.masonryContentMode;
+        lastCardWidthPref = prefs.masonryCardWidth;
+        stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
+
+        if (widthChanged && !modeChanged) {
+          for (const mounted of mountedCards.values()) {
+            mounted.el.style.width = `${res.colWidth}px`;
+            queueMeasure(mounted.el.getAttribute('data-xenh-mc-key'), mounted.el.offsetHeight);
+          }
+        }
+        if (anchor) {
+          const nextLocalTop = layout.resolveAnchorScrollTop(anchor, stickyInset);
+          if (nextLocalTop !== null) scrollAdapter.setLocalScrollTop(nextLocalTop);
+        }
+      } else {
+        const res = layout.appendEntries({
+          entries,
+          getTweet: store.getTweet,
+          expandedKeys,
+        });
+        stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
+      }
+
+      if (toolbar) toolbar.sync();
+      syncFooter();
+      scheduleWindowRender();
+    };
+
+    const scrollToEntryKey = (entryKey) => {
+      const it = layout.getItem(entryKey);
+      if (!it || !scrollAdapter) return;
+      const stickyInset = toolbar ? toolbar.el.offsetHeight || 48 : 48;
+      scrollAdapter.setLocalScrollTop(Math.max(0, it.top - stickyInset - 12));
+      scheduleWindowRender();
+    };
+
+    const mount = (nextHostEl) => {
+      if (!nextHostEl) return;
+      if (rootEl && rootEl.isConnected && hostEl === nextHostEl) {
+        applyCanvasClasses();
+        syncThemeVars();
+        scrollAdapter && scrollAdapter.ensureConnected();
+        return;
+      }
+      dispose({ restoreWindowScroll: false });
+      hostEl = nextHostEl;
+      ensureMasonryStyles();
+      applyCanvasClasses();
+
+      rootEl = markMasonryOwn(document.createElement('div'));
+      rootEl.className = 'xenh-masonry-root';
+      syncThemeVars();
+
+      toolbar = createMasonryToolbar({
+        getPrefs,
+        getStats: () => ({
+          activeColumns: layout.getState().columnCount || 1,
+          visibleTotal: store.getEntries(getPrefs().masonryContentMode).length,
+        }),
+        onPrefsChange: (patch) => {
+          const prevMode = getPrefs().masonryContentMode;
+          if (typeof onPrefsChange === 'function') onPrefsChange(patch);
+          applyCanvasClasses();
+          scrollAdapter && scrollAdapter.measureStageOffset();
+          reflowLayout({ force: true, preserveAnchor: true, prevContentMode: prevMode });
+        },
+        onExit,
+      });
+      rootEl.appendChild(toolbar.el);
+
+      stageWrap = markMasonryOwn(document.createElement('div'));
+      stageWrap.className = 'xenh-masonry-stage-wrap';
+      stageEl = markMasonryOwn(document.createElement('div'));
+      stageEl.className = 'xenh-masonry-stage';
+      stageWrap.appendChild(stageEl);
+      rootEl.appendChild(stageWrap);
+
+      footerEl = markMasonryOwn(document.createElement('div'));
+      footerEl.className = 'xenh-masonry-footer';
+      rootEl.appendChild(footerEl);
+
+      hostEl.replaceChildren(rootEl);
+
+      lightbox = createSplitLightbox({
+        store,
+        media,
+        actions,
+        onCloseNavigate: scrollToEntryKey,
+      });
+
+      if (typeof ResizeObserver === 'function') {
+        cardRo = new ResizeObserver((roEntries) => {
+          for (let i = 0; i < roEntries.length; i++) {
+            const el = roEntries[i].target;
+            const k = el && el.getAttribute('data-xenh-mc-key');
+            if (!k) continue;
+            const h = Math.round(el.offsetHeight || roEntries[i].contentRect.height || 0);
+            if (h > 40) queueMeasure(k, h);
+          }
+        });
+      }
+
+      scrollAdapter = createElementScrollAdapter({
+        getScroller: () => document.querySelector('main[role="main"]'),
+        getStage: () => stageEl,
+        onScroll: () => scheduleWindowRender(),
+        onResize: () => reflowLayout({ force: false, preserveAnchor: true }),
+      });
+      scrollAdapter.attach();
+
+      selectionListener = () => {
+        try {
+          const sel = window.getSelection();
+          const anchorNode = sel && !sel.isCollapsed ? sel.anchorNode : null;
+          const cardEl =
+            anchorNode && anchorNode.nodeType === 1
+              ? anchorNode.closest('.xenh-masonry-card')
+              : anchorNode && anchorNode.parentElement
+                ? anchorNode.parentElement.closest('.xenh-masonry-card')
+                : null;
+          const selKey = cardEl ? cardEl.getAttribute('data-xenh-mc-key') : '';
+          for (const k of Array.from(pinnedReasons.keys())) {
+            if (k !== selKey) setPin(k, 'selection', false);
+          }
+          if (selKey) setPin(selKey, 'selection', true);
+        } catch (_) {}
+      };
+      document.addEventListener('selectionchange', selectionListener);
+
+      unsubStore = store.subscribe((ev) => {
+        if (!ev) return;
+        if (ev.type === 'viewer') {
+          for (const m of mountedCards.values()) {
+            if (m.tweetId === ev.tweetId) m.syncViewer();
+          }
+          return;
+        }
+        if (ev.type === 'reset' || ev.type === 'replace') {
+          unmountAllCards();
+          lastRenderedStoreVersion = store.getVersion();
+          reflowLayout({ force: true, preserveAnchor: false });
+        } else if (ev.type === 'append') {
+          lastRenderedStoreVersion = store.getVersion();
+          reflowLayout({ force: false, preserveAnchor: false });
+        } else if (ev.type === 'meta') {
+          lastRenderedStoreVersion = store.getVersion();
+          syncFooter();
+          toolbar && toolbar.sync();
+        }
+      });
+
+      lastRenderedStoreVersion = store.getVersion();
+      reflowLayout({ force: true, preserveAnchor: false });
+    };
+
+    const dispose = ({ restoreWindowScroll = true } = {}) => {
+      if (renderRaf) {
+        cancelAnimationFrame(renderRaf);
+        renderRaf = 0;
+      }
+      if (measureRaf) {
+        cancelAnimationFrame(measureRaf);
+        measureRaf = 0;
+      }
+      if (lightbox) {
+        lightbox.close({ immediate: true, navigateBack: false });
+        lightbox = null;
+      }
+      if (selectionListener) {
+        document.removeEventListener('selectionchange', selectionListener);
+        selectionListener = null;
+      }
+      if (unsubStore) {
+        unsubStore();
+        unsubStore = null;
+      }
+      unmountAllCards();
+      if (cardRo) {
+        try {
+          cardRo.disconnect();
+        } catch (_) {}
+        cardRo = null;
+      }
+      if (scrollAdapter) {
+        scrollAdapter.detach({ restoreWindowScroll });
+        scrollAdapter = null;
+      }
+      clearCanvasClasses();
+      pinnedReasons.clear();
+      if (rootEl) {
+        rootEl.remove();
+        rootEl = null;
+      }
+      hostEl = null;
+      stageWrap = null;
+      stageEl = null;
+      footerEl = null;
+      toolbar = null;
+      lastLayoutWidth = 0;
+      lastLayoutCols = 0;
+      lastRenderedStoreVersion = -1;
+    };
+
+    return {
+      mount,
+      dispose,
+      reflowLayout,
+      syncThemeVars,
+      syncToolbar: () => toolbar && toolbar.sync(),
+      isMounted: () => Boolean(rootEl && rootEl.isConnected),
+      getRenderedStoreVersion: () => lastRenderedStoreVersion,
+      getDebugStats: () => ({
+        mountedCards: mountedCards.size,
+        pinnedCount: pinnedReasons.size,
+        layout: layout.getState(),
+        media: media.getStats(),
+        scroll: scrollAdapter ? scrollAdapter.getSnapshot() : null,
+      }),
+    };
+  }
+
+  // ---- Top-level DI Feature Coordinator -----------------------------------
+  function createMasonryFeature() {
+    const store = createFeedStore();
+    const layout = createMasonryLayoutEngine();
+    const media = createMediaPlaybackController({
+      getAutoplayEnabled: () => Boolean(state.config.profileLikesAutoplayVideos),
+    });
+
+    let activeLikesCtx = null; // { route, hostEl, tablist, anchorLink }
+    let lastLikesSig = '';
+    let lastChordKey = '';
+    let lastChordAt = 0;
+
+    const actions = createMasonryActions({
+      store,
+      getSpaContext: () =>
+        activeLikesCtx
+          ? {
+              tablist: activeLikesCtx.tablist,
+              anchorLink: activeLikesCtx.anchorLink,
+              handle: activeLikesCtx.route ? activeLikesCtx.route.handle : '',
+            }
+          : null,
+    });
+
+    const view = createVirtualMasonryView({
+      store,
+      layout,
+      media,
+      actions,
+      onRequestNextPage: () => {
+        if (activeLikesCtx && activeLikesCtx.route) {
+          fetchProfileLikesPage(activeLikesCtx.route, { reset: false });
+        }
+      },
+      onRetry: () => {
+        if (activeLikesCtx && activeLikesCtx.route) {
+          const il = state.inlineLikes;
+          fetchProfileLikesPage(activeLikesCtx.route, { reset: il.items.length === 0 });
+        }
+      },
+      onPrefsChange: (patch) => {
+        if (!patch || typeof patch !== 'object') return;
+        let changed = false;
+        if (patch.masonryContentMode === 'all' || patch.masonryContentMode === 'media') {
+          state.config.masonryContentMode = patch.masonryContentMode;
+          changed = true;
+        }
+        if (typeof patch.masonryColumns === 'number') {
+          state.config.masonryColumns = Math.max(0, Math.min(14, Math.round(patch.masonryColumns)));
+          changed = true;
+        }
+        if (typeof patch.masonryCardWidth === 'number') {
+          state.config.masonryCardWidth = Math.max(260, Math.min(520, Math.round(patch.masonryCardWidth)));
+          changed = true;
+        }
+        if (patch.masonryCanvasMode === 'standard' || patch.masonryCanvasMode === 'maximize') {
+          state.config.masonryCanvasMode = patch.masonryCanvasMode;
+          changed = true;
+        }
+        if (changed && !patch.transient) {
+          saveConfig(state.config);
+        }
+      },
+      onExit: () => {
+        setMasonryEnabled(false);
+      },
+    });
+
+    const isSupportedFrontend = () => !isNewXWebFrontend();
+
+    const isActiveForLikes = () =>
+      Boolean(isSupportedFrontend() && state.config.enableMasonryFeed && isInlineLikesViewRequested());
+
+    const setMasonryEnabled = (nextEnabled) => {
+      const val = Boolean(nextEnabled);
+      if (Boolean(state.config.enableMasonryFeed) === val) return;
+      state.config.enableMasonryFeed = val;
+      saveConfig(state.config);
+      onConfigChanged('enableMasonryFeed');
+    };
+
+    const syncLikes = ({ route, hostEl, tablist, anchorLink }) => {
+      if (!hostEl) return;
+      activeLikesCtx = { route, hostEl, tablist, anchorLink };
+      const il = state.inlineLikes;
+      const myUid = String(il.accountUid || getLoggedInUserId() || '');
+      const feedKey = `likes:${route ? route.handle : ''}:${myUid}`;
+
+      // Tear down legacy Likes DOM/observers/videos before mounting Masonry (preserving il.items!)
+      disconnectInlineLikesObserver();
+      disconnectInlineLikesVideoObserver();
+      closeInlineLikesImageLightbox(true);
+      closeInlineLikesShareMenu();
+
+      const firstId = il.items[0] ? il.items[0].tweetId : '';
+      const lastId = il.items.length > 0 ? il.items[il.items.length - 1].tweetId : '';
+      const sig = `${feedKey}|${il.items.length}|${firstId}|${lastId}|${il.loading ? 1 : 0}|${il.error}|${il.reachedEnd ? 1 : 0}|${il.bottomCursor}`;
+
+      if (!view.isMounted()) {
+        view.mount(hostEl);
+      }
+
+      if (sig !== lastLikesSig || store.getFeedKey() !== feedKey) {
+        lastLikesSig = sig;
+        const normalizedEntries = [];
+        const tweets = [];
+        const viewers = [];
+        for (let i = 0; i < il.items.length; i++) {
+          const norm = normalizeLegacyTweetToMasonry(il.items[i], 'likes');
+          if (!norm) continue;
+          normalizedEntries.push(norm.entry);
+          tweets.push(norm.tweet);
+          viewers.push(norm.viewer);
+        }
+        const needReplace =
+          store.getFeedKey() !== feedKey ||
+          store.getAccountUid() !== myUid ||
+          il.items.length < store.getAllCount();
+        store.syncSnapshot({
+          feedKey,
+          accountUid: myUid,
+          normalizedEntries,
+          tweets,
+          viewers,
+          bottomCursor: il.bottomCursor,
+          reachedEnd: il.reachedEnd,
+          loading: il.loading,
+          error: il.error,
+          errorKind: il.errorKind,
+          mode: needReplace ? 'replace' : 'append',
+        });
+      }
+    };
+
+    const deactivate = ({ restoreWindowScroll = true } = {}) => {
+      if (view.isMounted()) {
+        view.dispose({ restoreWindowScroll });
+      }
+      media.pauseAll();
+      activeLikesCtx = null;
+      lastLikesSig = '';
+    };
+
+    const isFreshLikesSync = (route) => {
+      if (!view.isMounted()) return false;
+      const il = state.inlineLikes;
+      const myUid = String(il.accountUid || getLoggedInUserId() || '');
+      const feedKey = `likes:${route ? route.handle : ''}:${myUid}`;
+      const firstId = il.items[0] ? il.items[0].tweetId : '';
+      const lastId = il.items.length > 0 ? il.items[il.items.length - 1].tweetId : '';
+      const sig = `${feedKey}|${il.items.length}|${firstId}|${lastId}|${il.loading ? 1 : 0}|${il.error}|${il.reachedEnd ? 1 : 0}|${il.bottomCursor}`;
+      return sig === lastLikesSig && view.getRenderedStoreVersion() === store.getVersion();
+    };
+
+    const onAccountChange = () => {
+      deactivate({ restoreWindowScroll: false });
+      store.reset({ feedKey: '', accountUid: getLoggedInUserId() || '' });
+      layout.clearHeightCache();
+    };
+
+    const onRouteChange = () => {
+      if (!isActiveForLikes()) {
+        deactivate({ restoreWindowScroll: false });
+      }
+    };
+
+    const onConfigChange = (changedKey) => {
+      if (changedKey === 'enableMasonryFeed' || changedKey === 'all') {
+        if (!state.config.enableMasonryFeed) {
+          deactivate({ restoreWindowScroll: true });
+        }
+        if (isInlineLikesViewRequested()) {
+          const r = parseProfileRoute();
+          if (r) renderInlineLikesFeed(r);
+        }
+      } else if (
+        changedKey === 'masonryContentMode' ||
+        changedKey === 'masonryColumns' ||
+        changedKey === 'masonryCardWidth' ||
+        changedKey === 'masonryCanvasMode'
+      ) {
+        if (view.isMounted()) {
+          view.reflowLayout({ force: true, preserveAnchor: true });
+        }
+      } else if (changedKey === 'masonryShortcutEnabled' || changedKey === 'language') {
+        if (view.isMounted()) view.syncToolbar();
+      } else if (changedKey === 'profileLikesAutoplayVideos') {
+        if (!state.config.profileLikesAutoplayVideos) media.pauseAll();
+        else if (view.isMounted()) media.scheduleEvaluate({ immediate: true });
+      }
+    };
+
+    const handleGlobalKeydown = (e) => {
+      if (!state.config.masonryShortcutEnabled || !isSupportedFrontend()) return;
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target;
+      if (
+        target &&
+        target.nodeType === 1 &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          (target.closest && target.closest('[contenteditable="true"], [role="textbox"]')))
+      ) {
+        return;
+      }
+      const key = String(e.key || '').toLowerCase();
+      if (key === 'g' || key === 'a') {
+        lastChordKey = key;
+        lastChordAt = Date.now();
+        return;
+      }
+      if (key !== 'w') return;
+      if (lastChordKey && Date.now() - lastChordAt < 900) return;
+      if (
+        state.panelOpen ||
+        document.querySelector(
+          '[role="dialog"], #xenh-panel-backdrop, #xenh-stitch-backdrop, #xenh-confirm-backdrop, #xenh-masonry-lightbox'
+        )
+      ) {
+        return;
+      }
+      if (!isInlineLikesViewRequested()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setMasonryEnabled(!state.config.enableMasonryFeed);
+    };
+
+    const renderLegacyQuickToggleBar = (feedEl) => {
+      if (!feedEl || !isSupportedFrontend()) return;
+      let bar = feedEl.querySelector('.xenh-masonry-quick-bar');
+      if (!bar) {
+        bar = markMasonryOwn(document.createElement('div'));
+        bar.className = 'xenh-masonry-quick-bar';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'xenh-masonry-quick-btn';
+        btn.addEventListener('click', () => setMasonryEnabled(true));
+        bar.appendChild(btn);
+        feedEl.insertBefore(bar, feedEl.firstChild);
+      }
+      const btn = bar.querySelector('.xenh-masonry-quick-btn');
+      if (btn) {
+        btn.replaceChildren(
+          createSvgIcon(ICONS.masonry, '14px'),
+          document.createTextNode(t('masonry_enter'))
+        );
+        if (state.config.masonryShortcutEnabled) {
+          const kbd = document.createElement('span');
+          kbd.className = 'xenh-masonry-kbd';
+          kbd.textContent = 'W';
+          btn.appendChild(kbd);
+        }
+      }
+    };
+
+    return {
+      isActiveForLikes,
+      isMounted: () => view.isMounted(),
+      isFreshLikesSync,
+      syncLikes,
+      deactivate,
+      setMasonryEnabled,
+      onAccountChange,
+      onRouteChange,
+      onConfigChange,
+      handleGlobalKeydown,
+      renderLegacyQuickToggleBar,
+      getDebugStats: () => ({
+        active: view.isMounted(),
+        store: {
+          feedKey: store.getFeedKey(),
+          allCount: store.getAllCount(),
+          mediaCount: store.getMediaCount(),
+          version: store.getVersion(),
+          meta: store.getMeta(),
+        },
+        view: view.getDebugStats(),
+      }),
+    };
+  }
+
+  const masonryFeature = createMasonryFeature();
 
   // =========================================================================
   // 7. Extensible Control Panel (Declarative Tab & Setting Registry)
@@ -32617,6 +37145,23 @@
               key: 'profileLikesAutoplayVideos',
               titleKey: 'set_profileLikesAutoplayVideos_t',
               descKey: 'set_profileLikesAutoplayVideos_d',
+            },
+          ],
+        },
+        {
+          titleKey: 'sec_masonry_feed',
+          items: [
+            {
+              type: 'toggle',
+              key: 'enableMasonryFeed',
+              titleKey: 'set_enableMasonryFeed_t',
+              descKey: 'set_enableMasonryFeed_d',
+            },
+            {
+              type: 'toggle',
+              key: 'masonryShortcutEnabled',
+              titleKey: 'set_masonryShortcutEnabled_t',
+              descKey: 'set_masonryShortcutEnabled_d',
             },
           ],
         },
@@ -39018,6 +43563,9 @@
     if (!isInlineLikesViewRequested()) {
       deactivateInlineLikesView(null, { keepSectionHidden: false });
     }
+    if (typeof masonryFeature !== 'undefined' && masonryFeature) {
+      masonryFeature.onRouteChange();
+    }
     const followRoute = parseFollowRoute();
     handleFollowRouteTransition(followRoute);
     if (followRoute) {
@@ -39211,8 +43759,8 @@
     safeInitStep(syncRootConfigClasses);
     safeInitStep(installTooltipDelegation);
     safeInitStep(installFollowClickTracker);
-    // Lazy-mount volume sync listeners only when the inline Likes feature is enabled
-    if (state.config.restoreProfileLikesTab) {
+    // Lazy-mount volume sync listeners only when the inline Likes or Masonry feature is enabled
+    if (state.config.restoreProfileLikesTab || state.config.enableMasonryFeed) {
       safeInitStep(ensureVideoVolumeSyncInstalled);
     }
 
@@ -39250,6 +43798,12 @@
       },
       true
     );
+
+    window.addEventListener('keydown', (e) => {
+      if (typeof masonryFeature !== 'undefined' && masonryFeature) {
+        masonryFeature.handleGlobalKeydown(e);
+      }
+    });
 
     // Resize listener to keep sidebar expanded/compact state in sync
     window.addEventListener('resize', onResize);

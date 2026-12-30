@@ -4921,6 +4921,7 @@
                   kind,
                   method: typeof method === 'string' ? method.toUpperCase() : 'GET',
                   routeHandle: openRouteHandle,
+                  routeHref: location.href,
                   reqHeaders: kind === 'follow_list' ? {} : null,
                   sendBody: '',
                   accountUid: '',
@@ -4930,6 +4931,13 @@
                   cachedRaw: undefined,
                   cachedOut: undefined,
                   observed: false,
+                  masonryObserved: false,
+                  masonryAccountUid:
+                    typeof masonryFeature !== 'undefined' &&
+                    masonryFeature &&
+                    masonryFeature.wantsObserveGqlUrl(urlStr)
+                      ? getLoggedInUserId()
+                      : '',
                 });
                 if (
                   kind === 'follow_list' ||
@@ -5144,6 +5152,27 @@
                 meta.countedNonText = true;
                 interceptorStats.gqlNonTextResponses++;
               }
+              if (
+                rt === 'json' &&
+                !meta.masonryObserved &&
+                (meta.kind === 'profile_gql' || meta.kind === 'other_gql') &&
+                (Number(this.status) || 0) < 400 &&
+                raw &&
+                typeof raw === 'object' &&
+                typeof masonryFeature !== 'undefined' &&
+                masonryFeature &&
+                masonryFeature.wantsObserveGqlUrl(meta.url)
+              ) {
+                meta.masonryObserved = true;
+                masonryFeature.observeGqlResponse(
+                  meta.url,
+                  raw,
+                  meta.sendBody,
+                  meta.method || 'GET',
+                  meta.routeHref || '',
+                  meta.masonryAccountUid || ''
+                );
+              }
               return raw;
             }
             if (requireString && typeof raw !== 'string') return raw;
@@ -5185,6 +5214,22 @@
             if (meta.kind === 'profile_gql' && !meta.observed) {
               meta.observed = true;
               observeProfileGqlResponse(meta.url, raw, meta.sendBody);
+            }
+            if (
+              !meta.masonryObserved &&
+              (meta.kind === 'profile_gql' || meta.kind === 'other_gql') &&
+              typeof masonryFeature !== 'undefined' &&
+              masonryFeature &&
+              masonryFeature.wantsObserveGqlUrl(meta.url)
+            ) {
+              meta.masonryObserved = true;
+              masonryFeature.observeGqlResponse(
+                meta.url,
+                raw,
+                meta.sendBody,
+                meta.method || 'GET',
+                meta.routeHref || ''
+              );
             }
             return raw;
           } catch (_) {
@@ -14568,8 +14613,21 @@
   function buildMasonryCss() {
     return `
       /* =========================================================================
-       * Masonry Feed View (Phase 1A — Classic X Ultrawide Virtualized Grid)
+       * Masonry Feed View (Phase 1A/1B — Classic X Ultrawide Virtualized Grid)
        * ========================================================================= */
+      /* Non-destructive native section collapse (never display:none or content-visibility:hidden) */
+      [data-xenh-masonry-hidden-section="1"] {
+        height: 0 !important;
+        min-height: 0 !important;
+        max-height: 0 !important;
+        overflow: hidden !important;
+        visibility: hidden !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+      }
       html.xenh-masonry-scroll-lock,
       html.xenh-masonry-scroll-lock body {
         overflow: hidden !important;
@@ -32847,7 +32905,7 @@
 
   function deactivateInlineLikesView(tablist, { keepSectionHidden = false } = {}) {
     wasInlineLikesActive = false;
-    if (typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isMounted()) {
+    if (typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isMountedForLikes()) {
       masonryFeature.deactivate({ restoreWindowScroll: !keepSectionHidden });
     }
     if (!inlineLikesViewMounted) return;
@@ -33726,9 +33784,13 @@
         entryByKey.clear();
         entryOrderByKey.clear();
         mediaOrderByKey.clear();
+        tweetsById.clear();
         if (acctChanged) {
-          tweetsById.clear();
           viewerById.clear();
+        } else if (viewerById.size > 400) {
+          for (const [vid, vst] of viewerById.entries()) {
+            if (!vst || vst.actionVersion === 0) viewerById.delete(vid);
+          }
         }
         structuralChange = true;
       }
@@ -35444,6 +35506,7 @@
       const detailBtn = document.createElement('button');
       detailBtn.type = 'button';
       detailBtn.className = 'xenh-mc-act';
+      detailBtn.setAttribute('data-xenh-mc-act', 'detail');
       detailBtn.setAttribute('aria-label', t('masonry_lb_native_detail'));
       detailBtn.setAttribute('data-xenh-tip', t('masonry_lb_native_detail'));
       detailBtn.appendChild(createSvgIcon(ICONS.externalLink, '15px'));
@@ -36691,6 +36754,21 @@
       syncThemeVars,
       syncToolbar: () => toolbar && toolbar.sync(),
       isMounted: () => Boolean(rootEl && rootEl.isConnected),
+      getHostEl: () => hostEl,
+      captureCurrentAnchor: () => {
+        if (!scrollAdapter || !rootEl || !rootEl.isConnected) return null;
+        const stickyInset = toolbar ? toolbar.el.offsetHeight || 48 : 48;
+        return layout.captureAnchor(scrollAdapter.getSnapshot().localTop, stickyInset);
+      },
+      restoreAnchor: (anchor) => {
+        if (!anchor || !scrollAdapter || !rootEl || !rootEl.isConnected) return false;
+        const stickyInset = toolbar ? toolbar.el.offsetHeight || 48 : 48;
+        const nextLocalTop = layout.resolveAnchorScrollTop(anchor, stickyInset);
+        if (nextLocalTop === null) return false;
+        scrollAdapter.setLocalScrollTop(nextLocalTop);
+        scheduleWindowRender();
+        return true;
+      },
       getRenderedStoreVersion: () => lastRenderedStoreVersion,
       getDebugStats: () => ({
         mountedCards: mountedCards.size,
@@ -36702,30 +36780,401 @@
     };
   }
 
+  // ---- Phase 1B: Profile Media Timeline Adapter & Classic Fiber Pager -----
+  const MASONRY_PROFILE_MEDIA_GQL_RE =
+    /\/graphql\/[^/]+\/(UserMedia|UserPhotoTimeline|UserVideoTimeline)(?:[/?#]|$)/i;
+
+  function parseMasonryTimelinePayload(rawData, keyPrefix = 'media') {
+    const json =
+      typeof rawData === 'string'
+        ? (() => {
+            try {
+              return JSON.parse(rawData);
+            } catch (_) {
+              return null;
+            }
+          })()
+        : rawData;
+    if (!json || typeof json !== 'object') return null;
+
+    const timeline =
+      extractTimelineFromGraphqlData(json) ||
+      json?.data?.home?.home_timeline_urt ||
+      json?.data?.bookmark_timeline_v2?.timeline ||
+      json?.data?.list?.tweets_timeline?.timeline ||
+      json?.data?.search_by_raw_query?.search_timeline?.timeline ||
+      null;
+    if (!timeline || !Array.isArray(timeline.instructions)) return null;
+
+    const items = [];
+    const seen = new Set();
+    let bottomCursor = '';
+    let hasTopCursorOnly = false;
+
+    const pushRawTweet = (rawTw, entryId) => {
+      if (!rawTw || typeof rawTw !== 'object') return;
+      if (typeof entryId === 'string' && /^promoted-/i.test(entryId)) return;
+      const model = parseSingleTweetModel(rawTw, 0);
+      if (!model || !model.tweetId || seen.has(model.tweetId)) return;
+      seen.add(model.tweetId);
+      // Do not inherit Likes' default favorited=true assumption on generic timelines:
+      // re-read explicit boolean from raw tweet perspective/legacy so unknown stays null.
+      const unwrapped = unwrapTweetResultObj(rawTw);
+      const rawFav = unwrapped?.perspective?.favorited ?? unwrapped?.legacy?.favorited;
+      model.favorited = typeof rawFav === 'boolean' ? rawFav : null;
+      const norm = normalizeLegacyTweetToMasonry(model, keyPrefix);
+      if (norm) items.push(norm);
+    };
+
+    const inspectEntry = (entry) => {
+      if (!entry || typeof entry !== 'object') return;
+      const eid = String(entry.entryId || entry.entry_id || '');
+      if (/^promoted-/i.test(eid)) return;
+      const c = entry.content;
+      if (!c || typeof c !== 'object') return;
+      const cType = String(c.entryType || c.__typename || '');
+      const curType = String(c.cursorType || c.cursor_type || '');
+      if (cType === 'TimelineTimelineCursor' || curType === 'Bottom' || curType === 'Top') {
+        if (curType === 'Bottom' || /^cursor-bottom-/i.test(eid)) {
+          bottomCursor = String(c.value || '');
+        } else if (curType === 'Top' || /^cursor-top-/i.test(eid)) {
+          hasTopCursorOnly = true;
+        }
+        return;
+      }
+      if (cType === 'TimelineTimelineModule' && Array.isArray(c.items)) {
+        for (let j = 0; j < c.items.length; j++) {
+          const modIt = c.items[j];
+          const modEid = String((modIt && modIt.entryId) || eid);
+          const ic = modIt && modIt.item && modIt.item.itemContent;
+          if (!ic || ic.promotedMetadata) continue;
+          pushRawTweet(ic.tweet_results && ic.tweet_results.result, modEid);
+        }
+        return;
+      }
+      const ic = c.itemContent || c.content;
+      if (!ic || ic.promotedMetadata) return;
+      pushRawTweet(ic.tweet_results && ic.tweet_results.result, eid);
+    };
+
+    for (let i = 0; i < timeline.instructions.length; i++) {
+      const instr = timeline.instructions[i];
+      if (!instr || typeof instr !== 'object') continue;
+      const iType = String(instr.type || instr.__typename || '');
+      if (iType === 'TimelinePinEntry' && instr.entry) {
+        inspectEntry(instr.entry);
+      } else if (iType === 'TimelineReplaceEntry' && instr.entry) {
+        inspectEntry(instr.entry);
+      } else if (Array.isArray(instr.entries)) {
+        for (let j = 0; j < instr.entries.length; j++) inspectEntry(instr.entries[j]);
+      }
+      const modItems = instr.moduleItems || instr.module_items;
+      if (Array.isArray(modItems)) {
+        for (let j = 0; j < modItems.length; j++) {
+          const modIt = modItems[j];
+          const modEid = String((modIt && modIt.entryId) || '');
+          const ic = modIt && modIt.item && modIt.item.itemContent;
+          if (!ic || ic.promotedMetadata) continue;
+          pushRawTweet(ic.tweet_results && ic.tweet_results.result, modEid);
+        }
+      }
+    }
+
+    return { items, bottomCursor, hasTopCursorOnly };
+  }
+
+  function findClassicTimelineController(sectionEl) {
+    if (!sectionEl) return null;
+    const cell = sectionEl.querySelector('[data-testid="cellInnerDiv"]');
+    if (!cell) return null;
+    let cur = null;
+    try {
+      for (const k of Object.keys(cell)) {
+        if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) {
+          cur = cell[k];
+          break;
+        }
+      }
+    } catch (_) {
+      return null;
+    }
+    let onNearBottom = null;
+    let bottomFetchStatus = null;
+    let timelineId = '';
+    for (let d = 0; cur && d < 95; d++, cur = cur.return) {
+      const p = cur.memoizedProps;
+      if (!p || typeof p !== 'object') continue;
+      if (!onNearBottom && typeof p.onNearBottom === 'function' && cur.stateNode) {
+        onNearBottom = p.onNearBottom;
+      }
+      if (p.timelineId && typeof p.fetchBottom === 'function') {
+        timelineId = String(p.timelineId);
+        bottomFetchStatus = p.bottomFetchStatus || null;
+        break;
+      }
+    }
+    return onNearBottom ? { onNearBottom, bottomFetchStatus, timelineId } : null;
+  }
+
+  function createNativeSectionGuard() {
+    let guardedSec = null;
+    const onPlayCapture = (e) => {
+      const v = e && e.target;
+      if (!v || v.tagName !== 'VIDEO') return;
+      if (v.classList.contains('xenh-masonry-video') || isVideoProtectedFromRelease(v)) return;
+      try {
+        v.pause();
+      } catch (_) {}
+    };
+
+    const hide = (sec) => {
+      if (!sec) return;
+      if (guardedSec === sec && sec.getAttribute('data-xenh-masonry-hidden-section') === '1') return;
+      if (guardedSec && guardedSec !== sec) release();
+      guardedSec = sec;
+      for (const v of sec.querySelectorAll('video')) {
+        if (!v.classList.contains('xenh-masonry-video') && !isVideoProtectedFromRelease(v)) {
+          try {
+            v.pause();
+          } catch (_) {}
+        }
+      }
+      sec.addEventListener('play', onPlayCapture, true);
+      sec.setAttribute('data-xenh-masonry-hidden-section', '1');
+    };
+
+    const release = () => {
+      if (!guardedSec) return;
+      try {
+        guardedSec.removeEventListener('play', onPlayCapture, true);
+        guardedSec.removeAttribute('data-xenh-masonry-hidden-section');
+      } catch (_) {}
+      guardedSec = null;
+    };
+
+    return { hide, release, getSection: () => guardedSec };
+  }
+
   // ---- Top-level DI Feature Coordinator -----------------------------------
   function createMasonryFeature() {
+    const MAX_CACHED_SESSIONS = 4;
     const store = createFeedStore();
     const layout = createMasonryLayoutEngine();
     const media = createMediaPlaybackController({
       getAutoplayEnabled: () => Boolean(state.config.profileLikesAutoplayVideos),
     });
+    const sectionGuard = createNativeSectionGuard();
 
+    const profileMediaSessions = new Map(); // feedKey -> sessionObj (LRU)
+    let activeMode = ''; // '' | 'likes' | 'profile_media'
     let activeLikesCtx = null; // { route, hostEl, tablist, anchorLink }
+    let activeMediaCtx = null; // { route, feedKey, hostEl, nativeSec, tablist, anchorLink }
     let lastLikesSig = '';
+    let lastMediaSig = '';
     let lastChordKey = '';
     let lastChordAt = 0;
+    let mediaRateLimitedUntil = 0;
+
+    const getOrCreateMediaSession = (feedKey, accountUid) => {
+      let sess = profileMediaSessions.get(feedKey);
+      if (sess) {
+        // Refresh LRU recency
+        profileMediaSessions.delete(feedKey);
+        profileMediaSessions.set(feedKey, sess);
+        return sess;
+      }
+      sess = {
+        feedKey,
+        accountUid,
+        entries: [],
+        tweets: [],
+        viewers: [],
+        seenIds: new Set(),
+        bottomCursor: '',
+        reachedEnd: false,
+        loading: false,
+        error: '',
+        lastReqMeta: null, // { url, method, opName }
+        savedAnchor: null,
+        emptyPages: 0,
+        nativePendingUntil: 0,
+        updatedAt: Date.now(),
+      };
+      if (profileMediaSessions.size >= MAX_CACHED_SESSIONS) {
+        const oldestKey = profileMediaSessions.keys().next().value;
+        if (oldestKey !== undefined) profileMediaSessions.delete(oldestKey);
+      }
+      profileMediaSessions.set(feedKey, sess);
+      return sess;
+    };
+
+    const resolveProfileMediaRoute = (preRoute) => {
+      if (isInlineLikesViewRequested()) return null;
+      const r = preRoute || parseProfileRoute();
+      if (!r || !r.handle || !r.isMediaSub) return null;
+      const subFilter = String(r.activeMediaKind || 'videos').toLowerCase();
+      if (subFilter === 'live') return null;
+      const uid = String(getLoggedInUserId() || '');
+      const feedKey = `profile_media:${r.handle.toLowerCase()}:${subFilter}:${uid}`;
+      return { handle: r.handle, subFilter, feedKey, accountUid: uid };
+    };
 
     const actions = createMasonryActions({
       store,
-      getSpaContext: () =>
-        activeLikesCtx
-          ? {
-              tablist: activeLikesCtx.tablist,
-              anchorLink: activeLikesCtx.anchorLink,
-              handle: activeLikesCtx.route ? activeLikesCtx.route.handle : '',
-            }
-          : null,
+      getSpaContext: () => {
+        if (activeMode === 'likes' && activeLikesCtx) {
+          return {
+            tablist: activeLikesCtx.tablist,
+            anchorLink: activeLikesCtx.anchorLink,
+            handle: activeLikesCtx.route ? activeLikesCtx.route.handle : '',
+          };
+        }
+        if (activeMode === 'profile_media' && activeMediaCtx) {
+          return {
+            tablist: activeMediaCtx.tablist,
+            anchorLink: activeMediaCtx.anchorLink,
+            handle: activeMediaCtx.route ? activeMediaCtx.route.handle : '',
+          };
+        }
+        return null;
+      },
     });
+
+    const pushMediaSessionToStore = (sess, { forceReplace = false } = {}) => {
+      if (!sess || !activeMediaCtx || activeMediaCtx.feedKey !== sess.feedKey) return;
+      const firstKey = sess.entries[0] ? sess.entries[0].key : '';
+      const lastKey = sess.entries.length > 0 ? sess.entries[sess.entries.length - 1].key : '';
+      const sig = `${sess.feedKey}|${sess.entries.length}|${firstKey}|${lastKey}|${sess.loading ? 1 : 0}|${sess.error}|${sess.reachedEnd ? 1 : 0}|${sess.bottomCursor}`;
+      if (!forceReplace && sig === lastMediaSig && store.getFeedKey() === sess.feedKey) return;
+      lastMediaSig = sig;
+      const needReplace =
+        forceReplace ||
+        store.getFeedKey() !== sess.feedKey ||
+        store.getAccountUid() !== sess.accountUid ||
+        sess.entries.length < store.getAllCount();
+      store.syncSnapshot({
+        feedKey: sess.feedKey,
+        accountUid: sess.accountUid,
+        normalizedEntries: sess.entries,
+        tweets: sess.tweets,
+        viewers: sess.viewers,
+        bottomCursor: sess.bottomCursor,
+        reachedEnd: sess.reachedEnd,
+        loading: sess.loading,
+        error: sess.error,
+        mode: needReplace ? 'replace' : 'append',
+      });
+    };
+
+    const requestProfileMediaNextPage = async () => {
+      if (activeMode !== 'profile_media' || !activeMediaCtx) return;
+      const sess = profileMediaSessions.get(activeMediaCtx.feedKey);
+      if (!sess || sess.loading || sess.reachedEnd) return;
+      const now = Date.now();
+      if (mediaRateLimitedUntil > now) return;
+      if (sess.nativePendingUntil > now) return;
+
+      // Priority 1: Classic X native pagination callback (onNearBottom) — 0 scrollY movement, official headers!
+      const ctrl = findClassicTimelineController(activeMediaCtx.nativeSec);
+      if (ctrl) {
+        if (ctrl.bottomFetchStatus === 'loading') return;
+        sess.loading = true;
+        sess.error = '';
+        sess.nativePendingUntil = now + 4500;
+        pushMediaSessionToStore(sess);
+        try {
+          ctrl.onNearBottom();
+          // Safety release if X's native callback was a no-op (e.g. reached end)
+          setTimeout(() => {
+            if (sess.loading && Date.now() >= sess.nativePendingUntil - 200) {
+              sess.loading = false;
+              pushMediaSessionToStore(sess);
+            }
+          }, 4500);
+          return;
+        } catch (_) {
+          sess.loading = false;
+          sess.nativePendingUntil = 0;
+        }
+      }
+
+      // Priority 2: Direct pagination via captured endpoint + bottomCursor (no fake x-client-transaction-id)
+      if (!sess.lastReqMeta || !sess.bottomCursor) return;
+      const myUid = getLoggedInUserId();
+      if (!myUid) return;
+      const reqCursor = sess.bottomCursor;
+      sess.loading = true;
+      sess.error = '';
+      pushMediaSessionToStore(sess);
+      try {
+        const u = new URL(sess.lastReqMeta.url, location.origin);
+        const rawVars = u.searchParams.get('variables');
+        const vars = rawVars ? JSON.parse(rawVars) : {};
+        vars.cursor = reqCursor;
+        u.searchParams.set('variables', JSON.stringify(vars));
+        const res = await xApi(u.toString(), {
+          method: sess.lastReqMeta.method || 'GET',
+          contentType: 'application/json',
+          timeoutMs: 15_000,
+          expectedAccountUid: myUid,
+        });
+        if (getLoggedInUserId() !== myUid || !profileMediaSessions.has(sess.feedKey)) return;
+        if (!res.ok || !res.data) {
+          if (res.status === 429) {
+            mediaRateLimitedUntil = res.rateLimitedUntil || Date.now() + 60_000;
+            const waitSec = Math.max(5, Math.ceil((mediaRateLimitedUntil - Date.now()) / 1000));
+            sess.error = t('likes_rl_err', { sec: waitSec });
+          } else {
+            sess.error = t('likes_net_err');
+          }
+          return;
+        }
+        ingestParsedMediaPage(sess, res.data, reqCursor);
+      } catch (_) {
+        sess.error = t('likes_net_err');
+      } finally {
+        sess.loading = false;
+        pushMediaSessionToStore(sess);
+      }
+    };
+
+    const ingestParsedMediaPage = (sess, rawData, prevCursor = '') => {
+      const parsed = parseMasonryTimelinePayload(rawData, `pm:${sess.feedKey}`);
+      if (!parsed) return 0;
+      let added = 0;
+      for (let i = 0; i < parsed.items.length; i++) {
+        const norm = parsed.items[i];
+        if (!norm || !norm.tweet || sess.seenIds.has(norm.tweet.id)) continue;
+        sess.seenIds.add(norm.tweet.id);
+        sess.entries.push(norm.entry);
+        sess.tweets.push(norm.tweet);
+        sess.viewers.push(norm.viewer);
+        added++;
+      }
+      if (added > 0) sess.emptyPages = 0;
+      else sess.emptyPages++;
+
+      if (parsed.bottomCursor) {
+        const fresh =
+          parsed.bottomCursor !== prevCursor &&
+          !parsed.bottomCursor.startsWith('0|') &&
+          !parsed.bottomCursor.startsWith('-1|');
+        if (fresh && (added > 0 || sess.emptyPages < 3)) {
+          sess.bottomCursor = parsed.bottomCursor;
+          sess.reachedEnd = false;
+        } else {
+          sess.bottomCursor = '';
+          sess.reachedEnd = true;
+        }
+      } else if (added === 0 && sess.entries.length > 0 && !parsed.hasTopCursorOnly) {
+        sess.reachedEnd = true;
+      }
+      sess.loading = false;
+      sess.nativePendingUntil = 0;
+      sess.error = '';
+      sess.updatedAt = Date.now();
+      return added;
+    };
 
     const view = createVirtualMasonryView({
       store,
@@ -36733,14 +37182,18 @@
       media,
       actions,
       onRequestNextPage: () => {
-        if (activeLikesCtx && activeLikesCtx.route) {
+        if (activeMode === 'likes' && activeLikesCtx && activeLikesCtx.route) {
           fetchProfileLikesPage(activeLikesCtx.route, { reset: false });
+        } else if (activeMode === 'profile_media') {
+          requestProfileMediaNextPage();
         }
       },
       onRetry: () => {
-        if (activeLikesCtx && activeLikesCtx.route) {
+        if (activeMode === 'likes' && activeLikesCtx && activeLikesCtx.route) {
           const il = state.inlineLikes;
           fetchProfileLikesPage(activeLikesCtx.route, { reset: il.items.length === 0 });
+        } else if (activeMode === 'profile_media') {
+          requestProfileMediaNextPage();
         }
       },
       onPrefsChange: (patch) => {
@@ -36776,6 +37229,9 @@
     const isActiveForLikes = () =>
       Boolean(isSupportedFrontend() && state.config.enableMasonryFeed && isInlineLikesViewRequested());
 
+    const isSupportedCurrentRoute = () =>
+      Boolean(isSupportedFrontend() && (isInlineLikesViewRequested() || resolveProfileMediaRoute()));
+
     const setMasonryEnabled = (nextEnabled) => {
       const val = Boolean(nextEnabled);
       if (Boolean(state.config.enableMasonryFeed) === val) return;
@@ -36784,14 +37240,77 @@
       onConfigChanged('enableMasonryFeed');
     };
 
+    const wantsObserveGqlUrl = (urlStr) =>
+      Boolean(isSupportedFrontend() && urlStr && MASONRY_PROFILE_MEDIA_GQL_RE.test(urlStr));
+
+    const observeGqlResponse = (urlStr, raw, sendBody, method, routeHref, reqAccountUid) => {
+      if (!wantsObserveGqlUrl(urlStr)) return;
+      const liveUid = String(getLoggedInUserId() || '');
+      const snapUid = String(reqAccountUid || '');
+      if (snapUid && liveUid && snapUid !== liveUid) return;
+      // Match to profile media route from request dispatch time (prevent cross-tab pollution)
+      let reqPath = location.pathname;
+      let reqSearch = location.search;
+      if (routeHref) {
+        try {
+          const u = new URL(routeHref, location.origin);
+          reqPath = u.pathname;
+          reqSearch = u.search;
+        } catch (_) {}
+      }
+      const m = reqPath.match(/^\/([A-Za-z0-9_]{1,15})\/media\/?$/i);
+      if (!m) return;
+      const handle = m[1];
+      const opMatch = urlStr.match(MASONRY_PROFILE_MEDIA_GQL_RE);
+      const opName = opMatch ? opMatch[1] : '';
+      let subFilter = 'videos';
+      if (/UserPhotoTimeline/i.test(opName)) {
+        subFilter = 'photos';
+      } else if (/UserVideoTimeline/i.test(opName)) {
+        subFilter = 'videos';
+      } else {
+        try {
+          const f = String(new URLSearchParams(reqSearch).get('filter') || '').trim().toLowerCase();
+          if (f === 'photo') subFilter = 'photos';
+        } catch (_) {}
+      }
+      const uid = liveUid;
+      const feedKey = `profile_media:${handle.toLowerCase()}:${subFilter}:${uid}`;
+      const sess = getOrCreateMediaSession(feedKey, uid);
+      sess.lastReqMeta = { url: urlStr, method: method || 'GET', opName };
+      ingestParsedMediaPage(sess, raw, sess.bottomCursor);
+
+      if (activeMode === 'profile_media' && activeMediaCtx && activeMediaCtx.feedKey === feedKey) {
+        pushMediaSessionToStore(sess);
+      }
+    };
+
+    const saveCurrentAnchor = () => {
+      if (activeMode === 'profile_media' && activeMediaCtx && view.isMounted()) {
+        const sess = profileMediaSessions.get(activeMediaCtx.feedKey);
+        if (sess) {
+          const a = view.captureCurrentAnchor();
+          if (a) sess.savedAnchor = a;
+        }
+      }
+    };
+
+    const removeProfileMediaHost = () => {
+      const el = document.getElementById('xenh-masonry-profile-host');
+      if (el) el.remove();
+    };
+
     const syncLikes = ({ route, hostEl, tablist, anchorLink }) => {
       if (!hostEl) return;
+      if (activeMode === 'profile_media') {
+        deactivate({ restoreWindowScroll: false });
+      }
+      activeMode = 'likes';
       activeLikesCtx = { route, hostEl, tablist, anchorLink };
       const il = state.inlineLikes;
       const myUid = String(il.accountUid || getLoggedInUserId() || '');
       const feedKey = `likes:${route ? route.handle : ''}:${myUid}`;
 
-      // Tear down legacy Likes DOM/observers/videos before mounting Masonry (preserving il.items!)
       disconnectInlineLikesObserver();
       disconnectInlineLikesVideoObserver();
       closeInlineLikesImageLightbox(true);
@@ -36801,7 +37320,7 @@
       const lastId = il.items.length > 0 ? il.items[il.items.length - 1].tweetId : '';
       const sig = `${feedKey}|${il.items.length}|${firstId}|${lastId}|${il.loading ? 1 : 0}|${il.error}|${il.reachedEnd ? 1 : 0}|${il.bottomCursor}`;
 
-      if (!view.isMounted()) {
+      if (!view.isMounted() || view.getHostEl() !== hostEl) {
         view.mount(hostEl);
       }
 
@@ -36837,17 +37356,129 @@
       }
     };
 
-    const deactivate = ({ restoreWindowScroll = true } = {}) => {
-      if (view.isMounted()) {
-        view.dispose({ restoreWindowScroll });
+    const syncProfileMediaPage = (preRoute) => {
+      if (!isSupportedFrontend()) return;
+      const pmRoute = resolveProfileMediaRoute(preRoute);
+      if (!pmRoute) {
+        if (activeMode === 'profile_media') {
+          deactivate({ restoreWindowScroll: false });
+        } else {
+          removeProfileMediaHost();
+          sectionGuard.release();
+        }
+        return;
       }
+
+      const primary = getPrimaryColumn() || document.querySelector('main');
+      if (!primary) return;
+      const tablist = primary.querySelector('[role="tablist"]');
+      const nativeSec = findProfileTimelineSection(primary, tablist);
+      if (!nativeSec || !nativeSec.parentElement) return;
+
+      ensureMasonryStyles();
+      let hostEl = document.getElementById('xenh-masonry-profile-host');
+      if (!hostEl) {
+        hostEl = markMasonryOwn(document.createElement('div'));
+        hostEl.id = 'xenh-masonry-profile-host';
+        hostEl.setAttribute('role', 'region');
+      }
+      if (hostEl.parentElement !== nativeSec.parentElement || nativeSec.nextSibling !== hostEl) {
+        nativeSec.parentElement.insertBefore(hostEl, nativeSec.nextSibling);
+      }
+
+      if (!state.config.enableMasonryFeed) {
+        if (activeMode === 'profile_media') {
+          saveCurrentAnchor();
+          if (view.isMounted()) view.dispose({ restoreWindowScroll: true });
+          sectionGuard.release();
+          activeMode = '';
+          activeMediaCtx = null;
+          lastMediaSig = '';
+        } else {
+          sectionGuard.release();
+        }
+        // Keep a lightweight 1-click entry bar right above the native media grid
+        if (hostEl.parentElement === nativeSec.parentElement && hostEl.nextSibling !== nativeSec) {
+          nativeSec.parentElement.insertBefore(hostEl, nativeSec);
+        }
+        renderLegacyQuickToggleBar(hostEl);
+        return;
+      }
+
+      // Active Masonry on Profile Media!
+      const switchedFeed =
+        activeMode !== 'profile_media' || !activeMediaCtx || activeMediaCtx.feedKey !== pmRoute.feedKey;
+      if (switchedFeed) {
+        saveCurrentAnchor();
+        if (activeMode === 'likes' && view.isMounted()) {
+          view.dispose({ restoreWindowScroll: false });
+        }
+      }
+      // Position host right after collapsed native section
+      if (hostEl.parentElement === nativeSec.parentElement && nativeSec.nextSibling !== hostEl) {
+        nativeSec.parentElement.insertBefore(hostEl, nativeSec.nextSibling);
+      }
+      // Remove quick bar before mounting full Masonry view
+      const qb = hostEl.querySelector('.xenh-masonry-quick-bar');
+      if (qb) qb.remove();
+
+      ensureVideoVolumeSyncInstalled();
+      refreshVideoVolumeFromNativeStorage();
+      sectionGuard.hide(nativeSec);
+
+      const anchorLink = tablist ? tablist.querySelector('a[href]') : null;
+      activeMode = 'profile_media';
+      activeMediaCtx = {
+        route: pmRoute,
+        feedKey: pmRoute.feedKey,
+        hostEl,
+        nativeSec,
+        tablist,
+        anchorLink,
+      };
+
+      const sess = getOrCreateMediaSession(pmRoute.feedKey, pmRoute.accountUid);
+      const justMounted = !view.isMounted() || view.getHostEl() !== hostEl;
+      if (justMounted) {
+        view.mount(hostEl);
+      }
+      pushMediaSessionToStore(sess, { forceReplace: switchedFeed || justMounted });
+
+      // SPA Back Hot Recovery / Reflow Recovery: restore saved reading anchor if we returned to this feed!
+      if ((switchedFeed || justMounted) && sess.savedAnchor && sess.entries.length > 0) {
+        const saved = sess.savedAnchor;
+        requestAnimationFrame(() => {
+          if (activeMode === 'profile_media' && activeMediaCtx && activeMediaCtx.feedKey === sess.feedKey) {
+            view.restoreAnchor(saved);
+          }
+        });
+      }
+
+      // Cold-start rescue if script loaded after initial XHR already finished before observer attached
+      if (sess.entries.length === 0 && !sess.loading && !sess.reachedEnd) {
+        requestProfileMediaNextPage();
+      }
+    };
+
+    const deactivate = ({ restoreWindowScroll = true } = {}) => {
+      saveCurrentAnchor();
+      // Unconditionally call idempotent view.dispose() even if React already detached rootEl
+      // so global scroll-lock, wide classes, and document listeners never leak on SPA unmount.
+      view.dispose({ restoreWindowScroll });
+      sectionGuard.release();
       media.pauseAll();
+      if (activeMode === 'profile_media') {
+        removeProfileMediaHost();
+      }
+      activeMode = '';
       activeLikesCtx = null;
+      activeMediaCtx = null;
       lastLikesSig = '';
+      lastMediaSig = '';
     };
 
     const isFreshLikesSync = (route) => {
-      if (!view.isMounted()) return false;
+      if (activeMode !== 'likes' || !view.isMounted()) return false;
       const il = state.inlineLikes;
       const myUid = String(il.accountUid || getLoggedInUserId() || '');
       const feedKey = `likes:${route ? route.handle : ''}:${myUid}`;
@@ -36859,13 +37490,25 @@
 
     const onAccountChange = () => {
       deactivate({ restoreWindowScroll: false });
+      profileMediaSessions.clear();
+      mediaRateLimitedUntil = 0;
       store.reset({ feedKey: '', accountUid: getLoggedInUserId() || '' });
       layout.clearHeightCache();
     };
 
     const onRouteChange = () => {
-      if (!isActiveForLikes()) {
+      const pmRoute = resolveProfileMediaRoute();
+      if (activeMode === 'likes' && !isActiveForLikes()) {
         deactivate({ restoreWindowScroll: false });
+      } else if (activeMode === 'profile_media') {
+        if (!pmRoute || !state.config.enableMasonryFeed) {
+          deactivate({ restoreWindowScroll: false });
+        } else if (activeMediaCtx && activeMediaCtx.feedKey !== pmRoute.feedKey) {
+          saveCurrentAnchor();
+        }
+      } else if (!pmRoute) {
+        removeProfileMediaHost();
+        sectionGuard.release();
       }
     };
 
@@ -36877,6 +37520,8 @@
         if (isInlineLikesViewRequested()) {
           const r = parseProfileRoute();
           if (r) renderInlineLikesFeed(r);
+        } else {
+          syncProfileMediaPage();
         }
       } else if (
         changedKey === 'masonryContentMode' ||
@@ -36889,6 +37534,8 @@
         }
       } else if (changedKey === 'masonryShortcutEnabled' || changedKey === 'language') {
         if (view.isMounted()) view.syncToolbar();
+        const pmHost = document.getElementById('xenh-masonry-profile-host');
+        if (pmHost && !state.config.enableMasonryFeed) renderLegacyQuickToggleBar(pmHost);
       } else if (changedKey === 'profileLikesAutoplayVideos') {
         if (!state.config.profileLikesAutoplayVideos) media.pauseAll();
         else if (view.isMounted()) media.scheduleEvaluate({ immediate: true });
@@ -36927,7 +37574,7 @@
       ) {
         return;
       }
-      if (!isInlineLikesViewRequested()) return;
+      if (!isSupportedCurrentRoute()) return;
       e.preventDefault();
       e.stopPropagation();
       setMasonryEnabled(!state.config.enableMasonryFeed);
@@ -36964,8 +37611,12 @@
     return {
       isActiveForLikes,
       isMounted: () => view.isMounted(),
+      isMountedForLikes: () => activeMode === 'likes' && view.isMounted(),
       isFreshLikesSync,
+      wantsObserveGqlUrl,
+      observeGqlResponse,
       syncLikes,
+      syncProfileMediaPage,
       deactivate,
       setMasonryEnabled,
       onAccountChange,
@@ -36975,6 +37626,8 @@
       renderLegacyQuickToggleBar,
       getDebugStats: () => ({
         active: view.isMounted(),
+        activeMode,
+        cachedSessions: profileMediaSessions.size,
         store: {
           feedKey: store.getFeedKey(),
           allCount: store.getAllCount(),
@@ -43323,6 +43976,15 @@
             processProfileLikesTab();
           } catch (_) {}
         }
+        if (typeof masonryFeature !== 'undefined' && masonryFeature) {
+          try {
+            masonryFeature.syncProfileMediaPage(profileRoute);
+          } catch (_) {}
+        }
+      } else if (typeof masonryFeature !== 'undefined' && masonryFeature) {
+        try {
+          masonryFeature.syncProfileMediaPage(null);
+        } catch (_) {}
       }
       if (hasMainAddedElement && cfg.hideInlineWhoToFollow) {
         try {

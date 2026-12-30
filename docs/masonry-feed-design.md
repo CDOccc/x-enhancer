@@ -389,9 +389,9 @@ prefetchDistance = clamp(
 
 ### Phase 1：核心引擎 + Likes 独立试跑 + 个人媒体 + 分屏灯箱
 
-- **Phase 1A（零回归试跑）**：落地 Core（`FeedStore` / `MasonryLayoutEngine`）、View（`VirtualMasonryView` / `ElementScrollAdapter`（承载于 `main[role="main"]`）/ `SplitLightbox` / 紧凑工具条）与 `MediaPlaybackController`。通过适配器读取现有 Likes 数据源试跑，与原有 v3.4.5 Likes 渲染器**互斥激活**（关闭瀑布流即完全走旧逻辑）。
-- **Phase 1B（扩展个人主页媒体 & 逐步抽离共享层）**：接入个人主页媒体（`UserMedia` / `UserPhotoTimeline` / `UserVideoTimeline`），验证画布最大化、全部/仅媒体切换、分屏灯箱跨推文连刷与 SPA 返回恢复，同时按「媒体解析 → 推文卡片 → 点赞书签 → 灯箱下载 → 视频调度 → SPA 导航」顺序逐步抽离共享能力。
-- **Phase 1C（评估回迁）**：确认新引擎在单列模式下覆盖 Likes 全部功能（音量同步、拼图下载、多账号隔离、双前端兼容）后，再评估是否默认替换旧 Likes 渲染。
+- [x] **Phase 1A（零回归试跑 — 已完成并真机验收）**：落地 Core（`FeedStore` / `MasonryLayoutEngine`）、View（`VirtualMasonryView` / `ElementScrollAdapter`（承载于 `main[role="main"]`）/ `SplitLightbox` / 紧凑工具条）与 `MediaPlaybackController`。通过适配器读取现有 Likes 数据源试跑，与原有 v3.4.5 Likes 渲染器**互斥激活**（关闭瀑布流即完全走旧逻辑）。真机验收 `@Showers_Fur?xenh_tab=likes` 通过。
+- [x] **Phase 1B（扩展个人主页媒体 — 已完成并 2400px 真机压测通过）**：接入个人主页媒体（`UserMedia` / `UserPhotoTimeline` / `UserVideoTimeline`），落地 XHR 按需 `TimelineObserver`、网格模块拍平、原生 `onNearBottom` 优先翻页 + Direct 备用、画布最大化（`62px` 窄导航栏悬停浮层展开 + Profile Header 760px 居中保护）、全部/仅媒体切换、分屏灯箱跨推文连刷关闭回定位与 SPA 返回 0px 漂移热恢复。真机 2400px 6 列压测 `/X/media?filter=photo`（61 条自动翻页，挂载收敛 31 张，`window.scrollY === 0`）与 `/X/media`（33 条视频，Warm=1 / Playing=1）均通过。
+- [ ] **Phase 1C（评估回迁）**：确认新引擎在单列模式下覆盖 Likes 全部功能（音量同步、拼图下载、多账号隔离、双前端兼容）后，再评估是否默认替换旧 Likes 渲染。
 
 ### Phase 2：书签、搜索、列表
 

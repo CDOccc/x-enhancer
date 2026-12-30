@@ -304,12 +304,14 @@
     expandProfileMediaTabs: true, // 默认开启：摊开个人主页「媒体」中的视频/照片/直播，无内容自动隐藏
     restoreProfileLikesTab: false, // 默认关闭：在自己个人主页「转帖」右侧恢复「喜欢」标签页
     profileLikesAutoplayVideos: true, // 默认开启：喜欢页视频刷到自动播放，滚出视口立即暂停并释放缓存
-    enableMasonryFeed: false, // 默认关闭：在支持的信息流页面启用瀑布流视图（Phase 1A 试跑）
-    masonryContentMode: 'all', // all | media
-    masonryColumns: 0, // 0 = 自动，1..14 = 手动列数
-    masonryCardWidth: 360, // 260..520 px 目标卡片宽度
+    enableMasonryFeed: false, // 默认关闭：在已启用的页面使用瀑布流视图
+    masonryColumns: 0, // 0 = 自动，2..8 = 固定列数
+    masonryCardWidth: 360, // 260..520 px 每列目标宽度（自动列数模式）
     masonryCanvasMode: 'standard', // standard | maximize
-    masonryShortcutEnabled: true, // 默认开启：按 W 快速开关瀑布流视图
+    masonryPages: {
+      profileMedia: true,
+      profileLikes: true,
+    },
     hideNavControlPanelEntry: false, // 默认关闭：隐藏左侧栏「增强设置」入口（隐藏后通过油猴菜单打开）
     hideWhatsHappeningAds: false, // 默认关闭：隐藏右侧栏「有什么新鲜事」中的广告
     hideProfileVerifyUpsell: false, // 默认关闭：隐藏个人主页「你尚未通过认证」等升级认证推广卡片
@@ -432,8 +434,6 @@
         }
       } else if (k === 'stitchGapPx') {
         target.stitchGapPx = normalizeStitchGapPx(parsed[k], target.stitchGapPx);
-      } else if (k === 'masonryContentMode') {
-        if (parsed[k] === 'all' || parsed[k] === 'media') target.masonryContentMode = parsed[k];
       } else if (k === 'masonryCanvasMode') {
         if (parsed[k] === 'standard' || parsed[k] === 'maximize') target.masonryCanvasMode = parsed[k];
       } else if (k === 'masonryColumns') {
@@ -442,6 +442,14 @@
       } else if (k === 'masonryCardWidth') {
         const w = Number(parsed[k]);
         if (Number.isFinite(w)) target.masonryCardWidth = Math.max(260, Math.min(520, Math.round(w)));
+      } else if (k === 'masonryPages') {
+        if (parsed[k] && typeof parsed[k] === 'object' && !Array.isArray(parsed[k])) {
+          const nextPages = { ...DEFAULT_CONFIG.masonryPages };
+          for (const pk of Object.keys(DEFAULT_CONFIG.masonryPages)) {
+            if (typeof parsed[k][pk] === 'boolean') nextPages[pk] = parsed[k][pk];
+          }
+          target.masonryPages = nextPages;
+        }
       } else if (typeof parsed[k] === typeof DEFAULT_CONFIG[k]) {
         target[k] = parsed[k];
       }
@@ -1268,6 +1276,21 @@
       nextValue = normalizeMediaFilenameTemplate(value);
     } else if (key === 'stitchGapPx') {
       nextValue = normalizeStitchGapPx(value, state.config.stitchGapPx);
+    } else if (key === 'masonryCanvasMode') {
+      nextValue = value === 'maximize' ? 'maximize' : 'standard';
+    } else if (key === 'masonryColumns') {
+      const n = Number(value);
+      nextValue = Number.isFinite(n) ? Math.max(0, Math.min(14, Math.round(n))) : 0;
+    } else if (key === 'masonryCardWidth') {
+      const w = Number(value);
+      nextValue = Number.isFinite(w) ? Math.max(260, Math.min(520, Math.round(w))) : 360;
+    } else if (key === 'masonryPages') {
+      const src = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+      const nextPages = { ...DEFAULT_CONFIG.masonryPages };
+      for (const pk of Object.keys(DEFAULT_CONFIG.masonryPages)) {
+        if (typeof src[pk] === 'boolean') nextPages[pk] = src[pk];
+      }
+      nextValue = nextPages;
     } else if (typeof DEFAULT_CONFIG[key] === 'boolean') {
       nextValue = Boolean(value);
     }
@@ -1539,11 +1562,10 @@
     }
     if (
       changedKey === 'enableMasonryFeed' ||
-      changedKey === 'masonryContentMode' ||
       changedKey === 'masonryColumns' ||
       changedKey === 'masonryCardWidth' ||
       changedKey === 'masonryCanvasMode' ||
-      changedKey === 'masonryShortcutEnabled' ||
+      changedKey === 'masonryPages' ||
       changedKey === 'profileLikesAutoplayVideos' ||
       changedKey === 'language' ||
       changedKey === 'all'
@@ -1752,6 +1774,14 @@
       ja: '画面整理',
       ko: '화면 정리',
       es: 'Interfaz limpia',
+    },
+    tab_masonry: {
+      'zh-CN': '瀑布视图',
+      'zh-TW': '瀑布檢視',
+      en: 'Masonry View',
+      ja: 'メイソンリー',
+      ko: '메이슨리 보기',
+      es: 'Vista Masonry',
     },
     tab_profile: {
       'zh-CN': '个人主页',
@@ -2195,65 +2225,97 @@
       ko: '마음에 들어요 탐색 시 현재 동영상을 자동 재생하고 화면 밖으로 나가면 일시정지 및 해제합니다.',
       es: 'Reproduce automáticamente los videos visibles en Me gusta y los pausa/descarga al salir de pantalla.',
     },
-    sec_masonry_feed: {
-      'zh-CN': '瀑布流阅读视图（实验试跑）',
-      'zh-TW': '瀑布流閱讀檢視（實驗試跑）',
-      en: 'Masonry Feed View (Preview)',
-      ja: 'メイソンリー表示（プレビュー）',
-      ko: '메이슨리 피드 보기 (미리보기)',
-      es: 'Vista de cuadrícula Masonry (Vista previa)',
+    sec_masonry_basic: {
+      'zh-CN': '瀑布流开关',
+      'zh-TW': '瀑布流開關',
+      en: 'Masonry Toggle',
+      ja: 'メイソンリー切替',
+      ko: '메이슨리 스위치',
+      es: 'Activar Masonry',
+    },
+    sec_masonry_layout: {
+      'zh-CN': '排版与画布',
+      'zh-TW': '排版與畫布',
+      en: 'Layout & Canvas',
+      ja: 'レイアウトとキャンバス',
+      ko: '레이아웃 및 캔버스',
+      es: 'Diseño y lienzo',
+    },
+    sec_masonry_pages: {
+      'zh-CN': '生效页面',
+      'zh-TW': '生效頁面',
+      en: 'Enabled Pages',
+      ja: '対象ページ',
+      ko: '적용 페이지',
+      es: 'Páginas activas',
     },
     set_enableMasonryFeed_t: {
       'zh-CN': '启用瀑布流视图',
       'zh-TW': '啟用瀑布流檢視',
-      en: 'Enable Masonry Feed view',
+      en: 'Enable Masonry view',
       ja: 'メイソンリー表示を有効化',
-      ko: '메이슨리 피드 보기 사용',
+      ko: '메이슨리 보기 사용',
       es: 'Activar vista Masonry',
     },
     set_enableMasonryFeed_d: {
-      'zh-CN': '在宽屏上以多列瀑布流与分屏灯箱浏览内容，关闭即立即恢复原有列表。',
-      'zh-TW': '在寬螢幕上以多欄瀑布流與分屏燈箱瀏覽內容，關閉即立即恢復原有列表。',
-      en: 'Browse posts in a multi-column masonry grid with a split lightbox on wide screens. Turn off to restore the original list immediately.',
-      ja: 'ワイド画面でマルチカラムのメイソンリーと分割ライトボックスで閲覧します。オフにすると元のリストに戻ります。',
-      ko: '와이드 화면에서 다중 열 메이슨리와 분할 라이트박스로 탐색합니다. 끄면 원래 목록으로 즉시 복원됩니다.',
-      es: 'Explora publicaciones en cuadrícula multicolumna con visor dividido en pantallas anchas. Desactívalo para volver a la lista original.',
+      'zh-CN': '在已启用的页面以多列瀑布流与分屏灯箱浏览，关闭后立即恢复原生单列。',
+      'zh-TW': '在已啟用的頁面以多欄瀑布流與分屏燈箱瀏覽，關閉後立即恢復原生單欄。',
+      en: 'Browse enabled pages in a multi-column masonry layout with a split lightbox. Turn off to restore the native timeline immediately.',
+      ja: '対象ページをマルチカラムのメイソンリーと分割ライトボックスで閲覧します。オフにすると元の表示に戻ります。',
+      ko: '활성화된 페이지를 다중 열 메이슨리와 분할 라이트박스로 탐색합니다. 끄면 원래 단일 열로 즉시 복원됩니다.',
+      es: 'Explora las páginas activas en cuadrícula multicolumna con visor dividido. Desactívalo para volver al diseño original.',
     },
-    set_masonryShortcutEnabled_t: {
-      'zh-CN': '按 W 键快速开关瀑布流',
-      'zh-TW': '按 W 鍵快速開關瀑布流',
-      en: 'Toggle Masonry view with W key',
-      ja: 'W キーでメイソンリー表示を切替',
-      ko: 'W 키로 메이슨리 보기 전환',
-      es: 'Alternar vista Masonry con la tecla W',
+    set_masonryCanvasMode_t: {
+      'zh-CN': '画布宽度',
+      'zh-TW': '畫布寬度',
+      en: 'Canvas width',
+      ja: 'キャンバス幅',
+      ko: '캔버스 너비',
+      es: 'Ancho del lienzo',
     },
-    set_masonryShortcutEnabled_d: {
-      'zh-CN': '在支持的页面按下 W 一键切换瀑布流视图，输入框与弹窗中自动忽略。',
-      'zh-TW': '在支援的頁面按下 W 一鍵切換瀑布流檢視，輸入框與彈窗中自動忽略。',
-      en: 'Press W on supported timelines to toggle Masonry view. Automatically ignored inside inputs and dialogs.',
-      ja: '対応ページで W キーを押して表示を切り替えます。入力欄やダイアログ内では自動的に無効になります。',
-      ko: '지원 페이지에서 W 키로 즉시 전환합니다. 입력창과 대화상자에서는 자동으로 무시됩니다.',
-      es: 'Pulsa W en los timelines compatibles para alternar la vista. Se ignora automáticamente en campos de texto y diálogos.',
+    set_masonryCanvasMode_d: {
+      'zh-CN': '标准宽屏隐藏右侧栏并保留左侧导航，画布最大化将左侧导航收起为图标条，悬停展开。',
+      'zh-TW': '標準寬螢幕隱藏右側欄並保留左側導覽，畫布最大化將左側導覽收起為圖示條，懸停展開。',
+      en: 'Standard hides the right sidebar and keeps the left nav; Maximize collapses the left nav into an icon rail that expands on hover.',
+      ja: '標準では右サイドバーを非表示にし、最大化では左ナビをアイコンバーに折り畳みます（ホバーで展開）。',
+      ko: '표준은 오른쪽 사이드바를 숨기고 왼쪽 메뉴를 유지하며, 최대화는 왼쪽 메뉴를 아이콘 바로 접고 호버 시 펼칩니다.',
+      es: 'Estándar oculta la barra derecha y mantiene la izquierda; Maximizar contrae la barra izquierda en iconos que se expanden al pasar el cursor.',
     },
-    masonry_mode_all: {
-      'zh-CN': '全部推文',
-      'zh-TW': '全部貼文',
-      en: 'All Posts',
-      ja: 'すべて',
-      ko: '전체 게시물',
-      es: 'Todos',
+    set_masonryColumns_t: {
+      'zh-CN': '列数',
+      'zh-TW': '欄數',
+      en: 'Columns',
+      ja: '列数',
+      ko: '열 수',
+      es: 'Columnas',
     },
-    masonry_mode_media: {
-      'zh-CN': '仅媒体',
-      'zh-TW': '僅媒體',
-      en: 'Media Only',
-      ja: 'メディアのみ',
-      ko: '미디어만',
-      es: 'Solo multimedia',
+    set_masonryColumns_d: {
+      'zh-CN': '自动模式按下方每列宽度适配窗口宽度，也可固定为指定列数。',
+      'zh-TW': '自動模式按下方每欄寬度適配視窗寬度，也可固定為指定欄數。',
+      en: 'Auto adapts the column count to the window using the column width below, or choose a fixed column count.',
+      ja: '自動モードでは下の列幅に合わせてウィンドウ幅に適応します。固定の列数も選択できます。',
+      ko: '자동 모드는 아래 열 너비에 맞춰 창 크기에 적응하며, 원하는 열 수로 고정할 수도 있습니다.',
+      es: 'El modo automático ajusta las columnas según el ancho inferior, o puedes elegir un número fijo.',
+    },
+    set_masonryCardWidth_t: {
+      'zh-CN': '每列宽度',
+      'zh-TW': '每欄寬度',
+      en: 'Column width',
+      ja: '列の幅',
+      ko: '열 너비',
+      es: 'Ancho de columna',
+    },
+    set_masonryCardWidth_d: {
+      'zh-CN': '自动列数模式下每列的期望宽度，窗口越宽自动分出越多列。',
+      'zh-TW': '自動欄數模式下每欄的期望寬度，視窗越寬自動分出越多欄。',
+      en: 'Target width per column in Auto mode. Wider windows automatically fit more columns.',
+      ja: '自動モード時の1列あたりの目標幅です。ウィンドウが広いほど列数が増えます。',
+      ko: '자동 모드에서 각 열의 목표 너비입니다. 창이 넓을수록 더 많은 열이 배치됩니다.',
+      es: 'Ancho objetivo por columna en modo automático. Cuanto más ancha la ventana, más columnas se muestran.',
     },
     masonry_cols_auto: {
-      'zh-CN': '自动列',
-      'zh-TW': '自動欄',
+      'zh-CN': '自动',
+      'zh-TW': '自動',
       en: 'Auto',
       ja: '自動',
       ko: '자동',
@@ -2262,18 +2324,10 @@
     masonry_cols_n: {
       'zh-CN': '{n} 列',
       'zh-TW': '{n} 欄',
-      en: '{n} col',
+      en: '{n} columns',
       ja: '{n} 列',
       ko: '{n}열',
-      es: '{n} col',
-    },
-    masonry_card_width: {
-      'zh-CN': '卡片宽',
-      'zh-TW': '卡片寬',
-      en: 'Width',
-      ja: '幅',
-      ko: '너비',
-      es: 'Ancho',
+      es: '{n} columnas',
     },
     masonry_canvas_std: {
       'zh-CN': '标准宽屏',
@@ -2284,28 +2338,76 @@
       es: 'Estándar',
     },
     masonry_canvas_max: {
-      'zh-CN': '最大化',
-      'zh-TW': '最大化',
+      'zh-CN': '画布最大化',
+      'zh-TW': '畫布最大化',
       en: 'Maximize',
       ja: '最大化',
       ko: '최대화',
       es: 'Maximizar',
     },
-    masonry_enter: {
-      'zh-CN': '瀑布流',
-      'zh-TW': '瀑布流',
-      en: 'Masonry',
-      ja: 'メイソンリー',
-      ko: '메이슨리',
-      es: 'Masonry',
+    masonry_pages_summary: {
+      'zh-CN': '已启用 {n} / {total} 个页面',
+      'zh-TW': '已啟用 {n} / {total} 個頁面',
+      en: '{n} / {total} pages enabled',
+      ja: '{n} / {total} ページ有効',
+      ko: '{n} / {total}개 페이지 사용 중',
+      es: '{n} / {total} páginas activas',
     },
-    masonry_exit: {
-      'zh-CN': '退出瀑布流',
-      'zh-TW': '退出瀑布流',
-      en: 'Exit Masonry',
-      ja: '終了',
-      ko: '종료',
-      es: 'Salir',
+    masonry_pages_enable_all: {
+      'zh-CN': '全部启用',
+      'zh-TW': '全部啟用',
+      en: 'Enable all',
+      ja: 'すべて有効化',
+      ko: '모두 켜기',
+      es: 'Activar todo',
+    },
+    masonry_page_enabled: {
+      'zh-CN': '已启用',
+      'zh-TW': '已啟用',
+      en: 'On',
+      ja: '有効',
+      ko: '켜짐',
+      es: 'Activo',
+    },
+    masonry_page_disabled: {
+      'zh-CN': '已关闭',
+      'zh-TW': '已關閉',
+      en: 'Off',
+      ja: 'オフ',
+      ko: '꺼짐',
+      es: 'Inactivo',
+    },
+    masonry_page_profile_media_t: {
+      'zh-CN': '主页媒体',
+      'zh-TW': '個人檔案媒體',
+      en: 'Profile Media',
+      ja: 'プロフィールメディア',
+      ko: '프로필 미디어',
+      es: 'Medios del perfil',
+    },
+    masonry_page_profile_media_d: {
+      'zh-CN': '照片与视频标签页',
+      'zh-TW': '相片與影片分頁',
+      en: 'Photos & Videos tabs',
+      ja: '写真・動画タブ',
+      ko: '사진 및 동영상 탭',
+      es: 'Pestañas de fotos y videos',
+    },
+    masonry_page_profile_likes_t: {
+      'zh-CN': '个人喜欢',
+      'zh-TW': '個人喜歡',
+      en: 'Profile Likes',
+      ja: '自分のいいね',
+      ko: '마음에 들어요',
+      es: 'Me gusta del perfil',
+    },
+    masonry_page_profile_likes_d: {
+      'zh-CN': '个人主页喜欢标签页',
+      'zh-TW': '個人檔案喜歡分頁',
+      en: 'Own profile Likes tab',
+      ja: '自分のプロフィール「いいね」',
+      ko: '내 프로필 마음에 들어요 탭',
+      es: 'Pestaña Me gusta en tu perfil',
     },
     masonry_tall_badge: {
       'zh-CN': '长图',
@@ -9255,6 +9357,7 @@
     promoted: 'M19.498 3h-15c-1.381 0-2.5 1.12-2.5 2.5v13c0 1.38 1.119 2.5 2.5 2.5h15c1.381 0 2.5-1.12 2.5-2.5v-13c0-1.119-2.5-2.5-2.5-2.5zm-3.502 12h-2v-3.59l-5.293 5.3-1.414-1.42L12.581 10H8.996V8h7v7z',
     xLogo: 'm21.62 21.5-7.47-10.9 6.97-8.1H18.7l-5.62 6.54L8.6 2.5H2.48L9.68 13l-7.3 8.5H4.8l5.96-6.93 4.76 6.93zM7.8 4.03l10.93 15.94H16.3L5.38 4.03z',
     masonry: 'M3 3h8v10H3V3zm10 0h8v6h-8V3zM3 15h8v6H3v-6zm10-4h8v10h-8V11z',
+    mediaPhoto: 'M3 5.5C3 4.119 4.119 3 5.5 3h13C19.881 3 21 4.119 21 5.5v13c0 1.381-1.119 2.5-2.5 2.5h-13C4.119 21 3 19.881 3 18.5v-13zM5.5 5c-.276 0-.5.224-.5.5v9.086l3-3 3 3 5-5 3 3V5.5c0-.276-.224-.5-.5-.5h-13zM19 15.414l-3-3-5 5-3-3-3 3V18.5c0 .276.224.5.5.5h13c.276 0 .5-.224.5-.5v-3.086zM9.75 7C8.784 7 8 7.784 8 8.75s.784 1.75 1.75 1.75 1.75-.784 1.75-1.75S10.716 7 9.75 7z',
     moreDots: 'M3 12c0-1.1.9-2 2-2s2 .9 2 2-.9 2-2 2-2-.9-2-2zm9 2c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm7 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2z',
     maximize: 'M4 4h6v2H6v4H4V4zm10 0h6v6h-2V6h-4V4zM4 14h2v4h4v2H4v-6zm14 4v-4h2v6h-6v-2h4z',
     minimize: 'M10 4v6H4V8h4V4h2zm4 0h2v4h4v2h-6V4zM4 14h6v6H8v-4H4v-2zm10 0h6v2h-4v4h-2v-6z',
@@ -13096,6 +13199,64 @@
         font-size: 11px;
         color: var(--xenh-muted, rgb(113, 118, 123));
       }
+      .xenh-section.is-masonry-dimmed {
+        opacity: 0.52;
+        transition: opacity 0.15s ease;
+      }
+      .xenh-panel-range-ctl {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        flex-shrink: 0;
+      }
+      .xenh-panel-range-ctl input[type="range"] {
+        width: 112px;
+        accent-color: rgb(29, 155, 240);
+        cursor: pointer;
+      }
+      .xenh-panel-range-val {
+        font-size: 12px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        min-width: 40px;
+        text-align: right;
+      }
+      .xenh-masonry-page-tile {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: transparent;
+        cursor: pointer;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+        user-select: none;
+        min-width: 0;
+        text-align: left;
+      }
+      .xenh-masonry-page-tile:hover {
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.08));
+      }
+      .xenh-masonry-page-tile.is-enabled {
+        border-color: rgba(29, 155, 240, 0.45);
+        background: rgba(29, 155, 240, 0.08);
+      }
+      .xenh-masonry-page-tile:not(.is-enabled) .xenh-tile-icon,
+      .xenh-masonry-page-tile:not(.is-enabled) .xenh-sidebar-tile-title {
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-masonry-page-status {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        flex-shrink: 0;
+      }
+      .xenh-masonry-page-tile.is-enabled .xenh-masonry-page-status {
+        color: rgb(29, 155, 240);
+      }
       @media (max-width: 620px) {
         #xenh-panel-modal,
         .xenh-panel-modal {
@@ -14766,47 +14927,7 @@
         box-shadow: 8px 0 28px rgba(0, 0, 0, 0.35) !important;
       }
 
-      /* Quick entry bar on Legacy Likes */
-      .xenh-masonry-quick-bar {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        padding: 8px 14px;
-        border-bottom: 1px solid var(--xenh-border, rgb(47, 51, 54));
-      }
-      .xenh-masonry-quick-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 5px 12px;
-        border-radius: 9999px;
-        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
-        background: transparent;
-        color: var(--xenh-text, rgb(231, 233, 234));
-        font-size: 13px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: background-color 0.15s ease, border-color 0.15s ease;
-      }
-      .xenh-masonry-quick-btn:hover {
-        background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
-        border-color: rgb(29, 155, 240);
-      }
-      .xenh-masonry-kbd {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-width: 18px;
-        height: 18px;
-        padding: 0 4px;
-        border-radius: 4px;
-        font-size: 11px;
-        font-weight: 700;
-        color: var(--xenh-muted, rgb(113, 118, 123));
-        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
-      }
-
-      /* Masonry Root & Toolbar */
+      /* Masonry Root & Footer Button */
       .xenh-masonry-root {
         width: 100%;
         box-sizing: border-box;
@@ -14814,109 +14935,11 @@
         font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         overflow-anchor: none;
       }
-      .xenh-masonry-toolbar {
-        position: sticky;
-        top: 53px;
-        z-index: 16;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px 14px;
-        min-height: 48px;
-        padding: 0 16px;
-        border-bottom: 1px solid var(--xenh-border, rgb(47, 51, 54));
-        background: var(--xenh-masonry-bar-bg, rgba(0, 0, 0, 0.78));
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-      }
-      .xenh-masonry-tb-group {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-      }
-      .xenh-masonry-tabs {
-        display: inline-flex;
-        align-items: stretch;
-        height: 48px;
-        gap: 20px;
-        margin-right: 6px;
-      }
-      .xenh-masonry-tab {
-        position: relative;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border: none;
-        background: transparent;
-        color: var(--xenh-muted, rgb(113, 118, 123));
-        font-size: 14.5px;
-        font-weight: 500;
-        padding: 0 6px;
-        cursor: pointer;
-        transition: color 0.15s ease, background-color 0.15s ease;
-      }
-      .xenh-masonry-tab:hover {
-        color: var(--xenh-text, rgb(231, 233, 234));
-        background: var(--xenh-masonry-hover-bg, rgba(255, 255, 255, 0.03));
-      }
-      .xenh-masonry-tab.is-active {
-        color: var(--xenh-text, rgb(231, 233, 234));
-        font-weight: 700;
-      }
-      .xenh-masonry-tab.is-active::after {
-        content: "";
-        position: absolute;
-        left: 2px;
-        right: 2px;
-        bottom: 0;
-        height: 4px;
-        border-radius: 9999px;
-        background: rgb(29, 155, 240);
-      }
-      .xenh-masonry-select {
-        appearance: none;
-        background: transparent;
-        color: var(--xenh-muted, rgb(113, 118, 123));
-        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
-        border-radius: 9999px;
-        padding: 4px 11px;
-        font-size: 12.5px;
-        font-weight: 600;
-        cursor: pointer;
-        outline: none;
-        transition: color 0.14s ease, border-color 0.14s ease;
-      }
-      .xenh-masonry-select:hover {
-        color: var(--xenh-text, rgb(231, 233, 234));
-        border-color: rgba(29, 155, 240, 0.55);
-      }
-      .xenh-masonry-select option {
-        background: #15202b;
-        color: #e7e9ea;
-      }
-      .xenh-masonry-root.is-light .xenh-masonry-select option {
-        background: #ffffff;
-        color: #0f1419;
-      }
-      .xenh-masonry-slider-wrap {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        font-size: 12px;
-        color: var(--xenh-muted, rgb(113, 118, 123));
-      }
-      .xenh-masonry-slider {
-        width: 84px;
-        accent-color: rgb(29, 155, 240);
-        cursor: pointer;
-      }
       .xenh-masonry-tb-btn {
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        padding: 4px 11px;
+        padding: 5px 14px;
         border-radius: 9999px;
         border: 1px solid var(--xenh-border, rgb(47, 51, 54));
         background: transparent;
@@ -14928,14 +14951,6 @@
       }
       .xenh-masonry-tb-btn:hover {
         background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
-      }
-      .xenh-masonry-tb-btn.is-active {
-        border-color: rgb(29, 155, 240);
-        color: rgb(29, 155, 240);
-      }
-      .xenh-masonry-count {
-        font-size: 12px;
-        color: var(--xenh-muted, rgb(113, 118, 123));
       }
 
       /* Stage & Native Hairline Columns */
@@ -33118,9 +33133,6 @@
       feedEl.appendChild(listEl);
       feedEl.appendChild(footer);
     }
-    if (typeof masonryFeature !== 'undefined' && masonryFeature && !isNewXWebFrontend()) {
-      masonryFeature.renderLegacyQuickToggleBar(feedEl);
-    }
 
     // Sync tweet cards incrementally (append only new items; rebuild on reset)
     const renderedCount = listEl.children.length;
@@ -36953,139 +36965,6 @@
     };
   }
 
-  function createMasonryToolbar({ getPrefs, getStats, onPrefsChange, onExit }) {
-    const bar = markMasonryOwn(document.createElement('div'));
-    bar.className = 'xenh-masonry-toolbar';
-
-    const left = document.createElement('div');
-    left.className = 'xenh-masonry-tb-group';
-
-    const tabs = document.createElement('div');
-    tabs.className = 'xenh-masonry-tabs';
-    tabs.setAttribute('role', 'tablist');
-    const allBtn = document.createElement('button');
-    allBtn.type = 'button';
-    allBtn.className = 'xenh-masonry-tab';
-    allBtn.setAttribute('role', 'tab');
-    const mediaBtn = document.createElement('button');
-    mediaBtn.type = 'button';
-    mediaBtn.className = 'xenh-masonry-tab';
-    mediaBtn.setAttribute('role', 'tab');
-    allBtn.addEventListener('click', () => onPrefsChange({ masonryContentMode: 'all' }));
-    mediaBtn.addEventListener('click', () => onPrefsChange({ masonryContentMode: 'media' }));
-    tabs.appendChild(allBtn);
-    tabs.appendChild(mediaBtn);
-    left.appendChild(tabs);
-
-    const colSelect = document.createElement('select');
-    colSelect.className = 'xenh-masonry-select';
-    const colOpts = [0, 1, 2, 3, 4, 5, 6, 8, 10, 12];
-    for (const c of colOpts) {
-      const opt = document.createElement('option');
-      opt.value = String(c);
-      colSelect.appendChild(opt);
-    }
-    colSelect.addEventListener('change', () => {
-      onPrefsChange({ masonryColumns: Number(colSelect.value) || 0 });
-    });
-    left.appendChild(colSelect);
-
-    const widthWrap = document.createElement('label');
-    widthWrap.className = 'xenh-masonry-slider-wrap';
-    const widthLbl = document.createElement('span');
-    const widthInput = document.createElement('input');
-    widthInput.type = 'range';
-    widthInput.className = 'xenh-masonry-slider';
-    widthInput.min = '260';
-    widthInput.max = '520';
-    widthInput.step = '10';
-    const widthVal = document.createElement('span');
-    widthInput.addEventListener('input', () => {
-      const v = Number(widthInput.value) || 360;
-      widthVal.textContent = `${v}px`;
-      onPrefsChange({ masonryCardWidth: v, transient: true });
-    });
-    widthInput.addEventListener('change', () => {
-      const v = Number(widthInput.value) || 360;
-      onPrefsChange({ masonryCardWidth: v, transient: false });
-    });
-    widthWrap.appendChild(widthLbl);
-    widthWrap.appendChild(widthInput);
-    widthWrap.appendChild(widthVal);
-    left.appendChild(widthWrap);
-
-    const right = document.createElement('div');
-    right.className = 'xenh-masonry-tb-group';
-
-    const countSpan = document.createElement('span');
-    countSpan.className = 'xenh-masonry-count';
-    right.appendChild(countSpan);
-
-    const canvasBtn = document.createElement('button');
-    canvasBtn.type = 'button';
-    canvasBtn.className = 'xenh-masonry-tb-btn';
-    canvasBtn.addEventListener('click', () => {
-      const cur = getPrefs().masonryCanvasMode;
-      onPrefsChange({ masonryCanvasMode: cur === 'maximize' ? 'standard' : 'maximize' });
-    });
-    right.appendChild(canvasBtn);
-
-    const exitBtn = document.createElement('button');
-    exitBtn.type = 'button';
-    exitBtn.className = 'xenh-masonry-tb-btn';
-    exitBtn.addEventListener('click', () => onExit && onExit());
-    right.appendChild(exitBtn);
-
-    bar.appendChild(left);
-    bar.appendChild(right);
-
-    const sync = () => {
-      const p = getPrefs();
-      const s = getStats();
-      allBtn.textContent = t('masonry_mode_all');
-      mediaBtn.textContent = t('masonry_mode_media');
-      const isAll = p.masonryContentMode !== 'media';
-      allBtn.classList.toggle('is-active', isAll);
-      allBtn.setAttribute('aria-selected', isAll ? 'true' : 'false');
-      mediaBtn.classList.toggle('is-active', !isAll);
-      mediaBtn.setAttribute('aria-selected', !isAll ? 'true' : 'false');
-
-      for (const opt of colSelect.options) {
-        const n = Number(opt.value);
-        opt.textContent = n === 0 ? `${t('masonry_cols_auto')} (${s.activeColumns})` : t('masonry_cols_n', { n });
-      }
-      colSelect.value = String(p.masonryColumns || 0);
-
-      widthLbl.textContent = t('masonry_card_width');
-      widthInput.value = String(p.masonryCardWidth || 360);
-      widthVal.textContent = `${p.masonryCardWidth || 360}px`;
-      widthWrap.style.display = p.masonryColumns > 0 ? 'none' : 'inline-flex';
-
-      countSpan.textContent = t('masonry_items_count', { n: s.visibleTotal });
-
-      const isMax = p.masonryCanvasMode === 'maximize';
-      canvasBtn.classList.toggle('is-active', isMax);
-      canvasBtn.replaceChildren(
-        createSvgIcon(isMax ? ICONS.minimize : ICONS.maximize, '14px'),
-        document.createTextNode(isMax ? t('masonry_canvas_std') : t('masonry_canvas_max'))
-      );
-
-      exitBtn.replaceChildren(
-        createSvgIcon(ICONS.close, '14px'),
-        document.createTextNode(t('masonry_exit'))
-      );
-      if (state.config.masonryShortcutEnabled) {
-        const kbd = document.createElement('span');
-        kbd.className = 'xenh-masonry-kbd';
-        kbd.textContent = 'W';
-        exitBtn.appendChild(kbd);
-      }
-    };
-
-    sync();
-    return { el: bar, sync };
-  }
-
   function createVirtualMasonryView({
     store,
     layout,
@@ -37093,22 +36972,20 @@
     actions,
     onRequestNextPage,
     onRetry,
-    onPrefsChange,
-    onExit,
   }) {
+    const NATIVE_STICKY_INSET = 53;
     let hostEl = null;
     let rootEl = null;
     let stageWrap = null;
     let stageEl = null;
     let footerEl = null;
-    let toolbar = null;
     let lightbox = null;
     let scrollAdapter = null;
     let cardRo = null;
     let unsubStore = null;
     let selectionListener = null;
 
-    const mountedCards = new Map(); // entryKey -> { el, tweetId, syncViewer, destroy }
+    const mountedCards = new Map(); // entryKey -> { el, tweetId, syncViewer, updateWidth, destroy }
     const pinnedReasons = new Map(); // entryKey -> Set<reason>
     const expandedKeys = new Set();
     const revealedSensitiveKeys = new Set();
@@ -37117,13 +36994,12 @@
     let renderRaf = 0;
     let lastLayoutWidth = 0;
     let lastLayoutCols = 0;
-    let lastContentMode = '';
     let lastCardWidthPref = 0;
     let lastRenderedStoreVersion = -1;
     let markedProfileHdr = null;
 
     const getPrefs = () => ({
-      masonryContentMode: state.config.masonryContentMode || 'all',
+      masonryContentMode: 'all',
       masonryColumns: Number(state.config.masonryColumns) || 0,
       masonryCardWidth: Number(state.config.masonryCardWidth) || 360,
       masonryCanvasMode: state.config.masonryCanvasMode || 'standard',
@@ -37412,54 +37288,47 @@
       }
     };
 
-    const reflowLayout = ({ force = false, preserveAnchor = true, prevContentMode = '' } = {}) => {
+    const reflowLayout = ({ force = false, preserveAnchor = true } = {}) => {
       if (!stageEl || !stageWrap || !scrollAdapter) return;
+      applyCanvasClasses();
       const prefs = getPrefs();
-      if (rootEl) rootEl.classList.toggle('is-media-only', prefs.masonryContentMode === 'media');
       const availW = Math.max(280, Math.floor(stageEl.clientWidth || stageWrap.clientWidth || 600));
       const targetCols =
         prefs.masonryColumns > 0
           ? prefs.masonryColumns
-          : layout.computeAutoColumns(availW, prefs.masonryCardWidth, prefs.masonryContentMode);
+          : layout.computeAutoColumns(availW, prefs.masonryCardWidth, 'all');
       const needsFullReflow =
         force ||
         Math.abs(availW - lastLayoutWidth) >= 2 ||
         targetCols !== lastLayoutCols ||
-        prefs.masonryContentMode !== lastContentMode ||
         prefs.masonryCardWidth !== lastCardWidthPref;
 
-      const entries = store.getEntries(prefs.masonryContentMode);
-      const stickyInset = toolbar ? toolbar.el.offsetHeight || 48 : 48;
+      const entries = store.getEntries('all');
 
       if (needsFullReflow) {
-        let anchor = preserveAnchor ? layout.captureAnchor(scrollAdapter.getSnapshot().localTop, stickyInset) : null;
-        if (anchor && prevContentMode === 'all' && prefs.masonryContentMode === 'media') {
-          const mediaKey = store.findNearestMediaAnchorKey(anchor.entryKey);
-          if (mediaKey) anchor = { ...anchor, entryKey: mediaKey, offsetInView: 0 };
-        }
+        const anchor = preserveAnchor
+          ? layout.captureAnchor(scrollAdapter.getSnapshot().localTop, NATIVE_STICKY_INSET)
+          : null;
         const widthChanged = Math.abs(availW - lastLayoutWidth) >= 2 || targetCols !== lastLayoutCols;
-        const modeChanged = prefs.masonryContentMode !== lastContentMode;
-        if (modeChanged) unmountAllCards();
 
         const res = layout.layoutAll({
           entries,
           getTweet: store.getTweet,
           containerWidth: availW,
           columnCount: targetCols,
-          contentMode: prefs.masonryContentMode,
+          contentMode: 'all',
           expandedKeys,
         });
         lastLayoutWidth = availW;
         lastLayoutCols = targetCols;
-        lastContentMode = prefs.masonryContentMode;
         lastCardWidthPref = prefs.masonryCardWidth;
         stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
-        syncColumnDividers(res.columnCount, res.colWidth, prefs.masonryContentMode);
+        syncColumnDividers(res.columnCount, res.colWidth, 'all');
 
-        if (widthChanged && !modeChanged) {
+        if (widthChanged) {
           for (const mounted of mountedCards.values()) {
             if (typeof mounted.updateWidth === 'function') {
-              mounted.updateWidth(res.colWidth, prefs.masonryContentMode);
+              mounted.updateWidth(res.colWidth, 'all');
             } else {
               mounted.el.style.width = `${res.colWidth}px`;
             }
@@ -37467,7 +37336,7 @@
           }
         }
         if (anchor) {
-          const nextLocalTop = layout.resolveAnchorScrollTop(anchor, stickyInset);
+          const nextLocalTop = layout.resolveAnchorScrollTop(anchor, NATIVE_STICKY_INSET);
           if (nextLocalTop !== null) scrollAdapter.setLocalScrollTop(nextLocalTop);
         }
       } else {
@@ -37479,7 +37348,6 @@
         stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
       }
 
-      if (toolbar) toolbar.sync();
       syncFooter();
       scheduleWindowRender();
     };
@@ -37487,8 +37355,7 @@
     const scrollToEntryKey = (entryKey) => {
       const it = layout.getItem(entryKey);
       if (!it || !scrollAdapter) return;
-      const stickyInset = toolbar ? toolbar.el.offsetHeight || 48 : 48;
-      scrollAdapter.setLocalScrollTop(Math.max(0, it.top - stickyInset - 12));
+      scrollAdapter.setLocalScrollTop(Math.max(0, it.top - NATIVE_STICKY_INSET - 12));
       scheduleWindowRender();
     };
 
@@ -37508,23 +37375,6 @@
       rootEl = markMasonryOwn(document.createElement('div'));
       rootEl.className = 'xenh-masonry-root';
       syncThemeVars();
-
-      toolbar = createMasonryToolbar({
-        getPrefs,
-        getStats: () => ({
-          activeColumns: layout.getState().columnCount || 1,
-          visibleTotal: store.getEntries(getPrefs().masonryContentMode).length,
-        }),
-        onPrefsChange: (patch) => {
-          const prevMode = getPrefs().masonryContentMode;
-          if (typeof onPrefsChange === 'function') onPrefsChange(patch);
-          applyCanvasClasses();
-          scrollAdapter && scrollAdapter.measureStageOffset();
-          reflowLayout({ force: true, preserveAnchor: true, prevContentMode: prevMode });
-        },
-        onExit,
-      });
-      rootEl.appendChild(toolbar.el);
 
       stageWrap = markMasonryOwn(document.createElement('div'));
       stageWrap.className = 'xenh-masonry-stage-wrap';
@@ -37603,7 +37453,6 @@
         } else if (ev.type === 'meta') {
           lastRenderedStoreVersion = store.getVersion();
           syncFooter();
-          toolbar && toolbar.sync();
         }
       });
 
@@ -37655,7 +37504,6 @@
       stageWrap = null;
       stageEl = null;
       footerEl = null;
-      toolbar = null;
       lastLayoutWidth = 0;
       lastLayoutCols = 0;
       lastRenderedStoreVersion = -1;
@@ -37666,18 +37514,15 @@
       dispose,
       reflowLayout,
       syncThemeVars,
-      syncToolbar: () => toolbar && toolbar.sync(),
       isMounted: () => Boolean(rootEl && rootEl.isConnected),
       getHostEl: () => hostEl,
       captureCurrentAnchor: () => {
         if (!scrollAdapter || !rootEl || !rootEl.isConnected) return null;
-        const stickyInset = toolbar ? toolbar.el.offsetHeight || 48 : 48;
-        return layout.captureAnchor(scrollAdapter.getSnapshot().localTop, stickyInset);
+        return layout.captureAnchor(scrollAdapter.getSnapshot().localTop, NATIVE_STICKY_INSET);
       },
       restoreAnchor: (anchor) => {
         if (!anchor || !scrollAdapter || !rootEl || !rootEl.isConnected) return false;
-        const stickyInset = toolbar ? toolbar.el.offsetHeight || 48 : 48;
-        const nextLocalTop = layout.resolveAnchorScrollTop(anchor, stickyInset);
+        const nextLocalTop = layout.resolveAnchorScrollTop(anchor, NATIVE_STICKY_INSET);
         if (nextLocalTop === null) return false;
         scrollAdapter.setLocalScrollTop(nextLocalTop);
         scheduleWindowRender();
@@ -38110,41 +37955,23 @@
           requestProfileMediaNextPage();
         }
       },
-      onPrefsChange: (patch) => {
-        if (!patch || typeof patch !== 'object') return;
-        let changed = false;
-        if (patch.masonryContentMode === 'all' || patch.masonryContentMode === 'media') {
-          state.config.masonryContentMode = patch.masonryContentMode;
-          changed = true;
-        }
-        if (typeof patch.masonryColumns === 'number') {
-          state.config.masonryColumns = Math.max(0, Math.min(14, Math.round(patch.masonryColumns)));
-          changed = true;
-        }
-        if (typeof patch.masonryCardWidth === 'number') {
-          state.config.masonryCardWidth = Math.max(260, Math.min(520, Math.round(patch.masonryCardWidth)));
-          changed = true;
-        }
-        if (patch.masonryCanvasMode === 'standard' || patch.masonryCanvasMode === 'maximize') {
-          state.config.masonryCanvasMode = patch.masonryCanvasMode;
-          changed = true;
-        }
-        if (changed && !patch.transient) {
-          saveConfig(state.config);
-        }
-      },
-      onExit: () => {
-        setMasonryEnabled(false);
-      },
     });
 
     const isSupportedFrontend = () => !isNewXWebFrontend();
 
-    const isActiveForLikes = () =>
-      Boolean(isSupportedFrontend() && state.config.enableMasonryFeed && isInlineLikesViewRequested());
+    const isPageEnabled = (pageKey) => {
+      const pages = state.config.masonryPages;
+      if (!pages || typeof pages !== 'object') return true;
+      return pages[pageKey] !== false;
+    };
 
-    const isSupportedCurrentRoute = () =>
-      Boolean(isSupportedFrontend() && (isInlineLikesViewRequested() || resolveProfileMediaRoute()));
+    const isActiveForLikes = () =>
+      Boolean(
+        isSupportedFrontend() &&
+          state.config.enableMasonryFeed &&
+          isPageEnabled('profileLikes') &&
+          isInlineLikesViewRequested()
+      );
 
     const setMasonryEnabled = (nextEnabled) => {
       const val = Boolean(nextEnabled);
@@ -38283,6 +38110,16 @@
         return;
       }
 
+      if (!state.config.enableMasonryFeed || !isPageEnabled('profileMedia')) {
+        if (activeMode === 'profile_media') {
+          deactivate({ restoreWindowScroll: true });
+        } else {
+          removeProfileMediaHost();
+          sectionGuard.release();
+        }
+        return;
+      }
+
       const primary = getPrimaryColumn() || document.querySelector('main');
       if (!primary) return;
       const tablist = primary.querySelector('[role="tablist"]');
@@ -38296,28 +38133,6 @@
         hostEl.id = 'xenh-masonry-profile-host';
         hostEl.setAttribute('role', 'region');
       }
-      if (hostEl.parentElement !== nativeSec.parentElement || nativeSec.nextSibling !== hostEl) {
-        nativeSec.parentElement.insertBefore(hostEl, nativeSec.nextSibling);
-      }
-
-      if (!state.config.enableMasonryFeed) {
-        if (activeMode === 'profile_media') {
-          saveCurrentAnchor();
-          if (view.isMounted()) view.dispose({ restoreWindowScroll: true });
-          sectionGuard.release();
-          activeMode = '';
-          activeMediaCtx = null;
-          lastMediaSig = '';
-        } else {
-          sectionGuard.release();
-        }
-        // Keep a lightweight 1-click entry bar right above the native media grid
-        if (hostEl.parentElement === nativeSec.parentElement && hostEl.nextSibling !== nativeSec) {
-          nativeSec.parentElement.insertBefore(hostEl, nativeSec);
-        }
-        renderLegacyQuickToggleBar(hostEl);
-        return;
-      }
 
       // Active Masonry on Profile Media!
       const switchedFeed =
@@ -38329,12 +38144,9 @@
         }
       }
       // Position host right after collapsed native section
-      if (hostEl.parentElement === nativeSec.parentElement && nativeSec.nextSibling !== hostEl) {
+      if (hostEl.parentElement !== nativeSec.parentElement || nativeSec.nextSibling !== hostEl) {
         nativeSec.parentElement.insertBefore(hostEl, nativeSec.nextSibling);
       }
-      // Remove quick bar before mounting full Masonry view
-      const qb = hostEl.querySelector('.xenh-masonry-quick-bar');
-      if (qb) qb.remove();
 
       ensureVideoVolumeSyncInstalled();
       refreshVideoVolumeFromNativeStorage();
@@ -38415,7 +38227,7 @@
       if (activeMode === 'likes' && !isActiveForLikes()) {
         deactivate({ restoreWindowScroll: false });
       } else if (activeMode === 'profile_media') {
-        if (!pmRoute || !state.config.enableMasonryFeed) {
+        if (!pmRoute || !state.config.enableMasonryFeed || !isPageEnabled('profileMedia')) {
           deactivate({ restoreWindowScroll: false });
         } else if (activeMediaCtx && activeMediaCtx.feedKey !== pmRoute.feedKey) {
           saveCurrentAnchor();
@@ -38427,8 +38239,12 @@
     };
 
     const onConfigChange = (changedKey) => {
-      if (changedKey === 'enableMasonryFeed' || changedKey === 'all') {
+      if (changedKey === 'enableMasonryFeed' || changedKey === 'masonryPages' || changedKey === 'all') {
         if (!state.config.enableMasonryFeed) {
+          deactivate({ restoreWindowScroll: true });
+        } else if (activeMode === 'likes' && !isPageEnabled('profileLikes')) {
+          deactivate({ restoreWindowScroll: true });
+        } else if (activeMode === 'profile_media' && !isPageEnabled('profileMedia')) {
           deactivate({ restoreWindowScroll: true });
         }
         if (isInlineLikesViewRequested()) {
@@ -38438,7 +38254,6 @@
           syncProfileMediaPage();
         }
       } else if (
-        changedKey === 'masonryContentMode' ||
         changedKey === 'masonryColumns' ||
         changedKey === 'masonryCardWidth' ||
         changedKey === 'masonryCanvasMode'
@@ -38446,79 +38261,9 @@
         if (view.isMounted()) {
           view.reflowLayout({ force: true, preserveAnchor: true });
         }
-      } else if (changedKey === 'masonryShortcutEnabled' || changedKey === 'language') {
-        if (view.isMounted()) view.syncToolbar();
-        const pmHost = document.getElementById('xenh-masonry-profile-host');
-        if (pmHost && !state.config.enableMasonryFeed) renderLegacyQuickToggleBar(pmHost);
       } else if (changedKey === 'profileLikesAutoplayVideos') {
         if (!state.config.profileLikesAutoplayVideos) media.pauseAll();
         else if (view.isMounted()) media.scheduleEvaluate({ immediate: true });
-      }
-    };
-
-    const handleGlobalKeydown = (e) => {
-      if (!state.config.masonryShortcutEnabled || !isSupportedFrontend()) return;
-      if (e.isComposing || e.keyCode === 229) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const target = e.target;
-      if (
-        target &&
-        target.nodeType === 1 &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable ||
-          (target.closest && target.closest('[contenteditable="true"], [role="textbox"]')))
-      ) {
-        return;
-      }
-      const key = String(e.key || '').toLowerCase();
-      if (key === 'g' || key === 'a') {
-        lastChordKey = key;
-        lastChordAt = Date.now();
-        return;
-      }
-      if (key !== 'w') return;
-      if (lastChordKey && Date.now() - lastChordAt < 900) return;
-      if (
-        state.panelOpen ||
-        document.querySelector(
-          '[role="dialog"], #xenh-panel-backdrop, #xenh-stitch-backdrop, #xenh-confirm-backdrop, #xenh-masonry-lightbox'
-        )
-      ) {
-        return;
-      }
-      if (!isSupportedCurrentRoute()) return;
-      e.preventDefault();
-      e.stopPropagation();
-      setMasonryEnabled(!state.config.enableMasonryFeed);
-    };
-
-    const renderLegacyQuickToggleBar = (feedEl) => {
-      if (!feedEl || !isSupportedFrontend()) return;
-      let bar = feedEl.querySelector('.xenh-masonry-quick-bar');
-      if (!bar) {
-        bar = markMasonryOwn(document.createElement('div'));
-        bar.className = 'xenh-masonry-quick-bar';
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'xenh-masonry-quick-btn';
-        btn.addEventListener('click', () => setMasonryEnabled(true));
-        bar.appendChild(btn);
-        feedEl.insertBefore(bar, feedEl.firstChild);
-      }
-      const btn = bar.querySelector('.xenh-masonry-quick-btn');
-      if (btn) {
-        btn.replaceChildren(
-          createSvgIcon(ICONS.masonry, '14px'),
-          document.createTextNode(t('masonry_enter'))
-        );
-        if (state.config.masonryShortcutEnabled) {
-          const kbd = document.createElement('span');
-          kbd.className = 'xenh-masonry-kbd';
-          kbd.textContent = 'W';
-          btn.appendChild(kbd);
-        }
       }
     };
 
@@ -38536,8 +38281,6 @@
       onAccountChange,
       onRouteChange,
       onConfigChange,
-      handleGlobalKeydown,
-      renderLegacyQuickToggleBar,
       getDebugStats: () => ({
         active: view.isMounted(),
         activeMode,
@@ -38688,6 +38431,32 @@
       ],
     },
     {
+      id: 'masonry',
+      labelKey: 'tab_masonry',
+      icon: ICONS.masonry,
+      sections: [
+        {
+          titleKey: 'sec_masonry_basic',
+          items: [
+            {
+              type: 'toggle',
+              key: 'enableMasonryFeed',
+              titleKey: 'set_enableMasonryFeed_t',
+              descKey: 'set_enableMasonryFeed_d',
+            },
+          ],
+        },
+        {
+          titleKey: 'sec_masonry_layout',
+          customRenderer: renderMasonryLayoutSection,
+        },
+        {
+          titleKey: 'sec_masonry_pages',
+          customRenderer: renderMasonryPagesSection,
+        },
+      ],
+    },
+    {
       id: 'profile',
       labelKey: 'tab_profile',
       icon: ICONS.profile,
@@ -38712,23 +38481,6 @@
               key: 'profileLikesAutoplayVideos',
               titleKey: 'set_profileLikesAutoplayVideos_t',
               descKey: 'set_profileLikesAutoplayVideos_d',
-            },
-          ],
-        },
-        {
-          titleKey: 'sec_masonry_feed',
-          items: [
-            {
-              type: 'toggle',
-              key: 'enableMasonryFeed',
-              titleKey: 'set_enableMasonryFeed_t',
-              descKey: 'set_enableMasonryFeed_d',
-            },
-            {
-              type: 'toggle',
-              key: 'masonryShortcutEnabled',
-              titleKey: 'set_masonryShortcutEnabled_t',
-              descKey: 'set_masonryShortcutEnabled_d',
             },
           ],
         },
@@ -42515,6 +42267,232 @@
     });
   }
 
+  function renderMasonryLayoutSection(container) {
+    if (!state.config.enableMasonryFeed) {
+      container.classList.add('is-masonry-dimmed');
+    }
+    const card = document.createElement('div');
+    card.className = 'xenh-card';
+
+    // 1. Canvas width (Standard / Maximize)
+    const canvasRow = document.createElement('div');
+    canvasRow.className = 'xenh-setting-row';
+    const canvasInfo = document.createElement('div');
+    canvasInfo.className = 'xenh-setting-info';
+    const canvasTitle = document.createElement('div');
+    canvasTitle.className = 'xenh-setting-title';
+    canvasTitle.textContent = t('set_masonryCanvasMode_t');
+    const canvasDesc = document.createElement('div');
+    canvasDesc.className = 'xenh-setting-desc';
+    canvasDesc.textContent = t('set_masonryCanvasMode_d');
+    canvasInfo.appendChild(canvasTitle);
+    canvasInfo.appendChild(canvasDesc);
+
+    const canvasSelect = document.createElement('select');
+    canvasSelect.className = 'xenh-select-pill';
+    canvasSelect.setAttribute('aria-label', t('set_masonryCanvasMode_t'));
+    for (const optDef of [
+      { value: 'standard', label: t('masonry_canvas_std') },
+      { value: 'maximize', label: t('masonry_canvas_max') },
+    ]) {
+      const opt = document.createElement('option');
+      opt.value = optDef.value;
+      opt.textContent = optDef.label;
+      canvasSelect.appendChild(opt);
+    }
+    canvasSelect.value = state.config.masonryCanvasMode === 'maximize' ? 'maximize' : 'standard';
+    canvasSelect.addEventListener('change', () => {
+      updateConfigKey('masonryCanvasMode', canvasSelect.value);
+    });
+    canvasRow.appendChild(canvasInfo);
+    canvasRow.appendChild(canvasSelect);
+    card.appendChild(canvasRow);
+
+    // 2. Column count (Auto / 2..8 fixed)
+    const colRow = document.createElement('div');
+    colRow.className = 'xenh-setting-row';
+    const colInfo = document.createElement('div');
+    colInfo.className = 'xenh-setting-info';
+    const colTitle = document.createElement('div');
+    colTitle.className = 'xenh-setting-title';
+    colTitle.textContent = t('set_masonryColumns_t');
+    const colDesc = document.createElement('div');
+    colDesc.className = 'xenh-setting-desc';
+    colDesc.textContent = t('set_masonryColumns_d');
+    colInfo.appendChild(colTitle);
+    colInfo.appendChild(colDesc);
+
+    const colSelect = document.createElement('select');
+    colSelect.className = 'xenh-select-pill';
+    colSelect.setAttribute('aria-label', t('set_masonryColumns_t'));
+    const curCols = Number(state.config.masonryColumns) || 0;
+    const colChoices = [0, 2, 3, 4, 5, 6, 8];
+    if (curCols > 0 && !colChoices.includes(curCols)) {
+      colChoices.push(curCols);
+      colChoices.sort((a, b) => a - b);
+    }
+    for (const c of colChoices) {
+      const opt = document.createElement('option');
+      opt.value = String(c);
+      opt.textContent = c === 0 ? t('masonry_cols_auto') : t('masonry_cols_n', { n: c });
+      colSelect.appendChild(opt);
+    }
+    colSelect.value = String(curCols);
+    colSelect.addEventListener('change', () => {
+      updateConfigKey('masonryColumns', Number(colSelect.value) || 0);
+    });
+    colRow.appendChild(colInfo);
+    colRow.appendChild(colSelect);
+    card.appendChild(colRow);
+
+    // 3. Per-column target width slider (only when Auto columns is active)
+    if (curCols === 0) {
+      const widthRow = document.createElement('div');
+      widthRow.className = 'xenh-setting-row';
+      const widthInfo = document.createElement('div');
+      widthInfo.className = 'xenh-setting-info';
+      const widthTitle = document.createElement('div');
+      widthTitle.className = 'xenh-setting-title';
+      widthTitle.textContent = t('set_masonryCardWidth_t');
+      const widthDesc = document.createElement('div');
+      widthDesc.className = 'xenh-setting-desc';
+      widthDesc.textContent = t('set_masonryCardWidth_d');
+      widthInfo.appendChild(widthTitle);
+      widthInfo.appendChild(widthDesc);
+
+      const rangeCtl = document.createElement('div');
+      rangeCtl.className = 'xenh-panel-range-ctl';
+      const rangeInput = document.createElement('input');
+      rangeInput.type = 'range';
+      rangeInput.min = '260';
+      rangeInput.max = '520';
+      rangeInput.step = '10';
+      rangeInput.value = String(Number(state.config.masonryCardWidth) || 360);
+      rangeInput.setAttribute('aria-label', t('set_masonryCardWidth_t'));
+      const rangeVal = document.createElement('span');
+      rangeVal.className = 'xenh-panel-range-val';
+      rangeVal.textContent = `${rangeInput.value}px`;
+
+      rangeInput.addEventListener('input', () => {
+        const w = Math.max(260, Math.min(520, Math.round(Number(rangeInput.value) || 360)));
+        rangeVal.textContent = `${w}px`;
+        state.config.masonryCardWidth = w;
+        if (typeof masonryFeature !== 'undefined' && masonryFeature) {
+          masonryFeature.onConfigChange('masonryCardWidth');
+        }
+      });
+      rangeInput.addEventListener('change', () => {
+        const w = Math.max(260, Math.min(520, Math.round(Number(rangeInput.value) || 360)));
+        state.config.masonryCardWidth = w;
+        saveConfig(state.config);
+        if (typeof masonryFeature !== 'undefined' && masonryFeature) {
+          masonryFeature.onConfigChange('masonryCardWidth');
+        }
+      });
+
+      rangeCtl.appendChild(rangeInput);
+      rangeCtl.appendChild(rangeVal);
+      widthRow.appendChild(widthInfo);
+      widthRow.appendChild(rangeCtl);
+      card.appendChild(widthRow);
+    }
+
+    container.appendChild(card);
+  }
+
+  function renderMasonryPagesSection(container) {
+    if (!state.config.enableMasonryFeed) {
+      container.classList.add('is-masonry-dimmed');
+    }
+    const pageDefs = [
+      {
+        key: 'profileMedia',
+        titleKey: 'masonry_page_profile_media_t',
+        descKey: 'masonry_page_profile_media_d',
+        icon: ICONS.mediaPhoto,
+      },
+      {
+        key: 'profileLikes',
+        titleKey: 'masonry_page_profile_likes_t',
+        descKey: 'masonry_page_profile_likes_d',
+        icon: ICONS.heart,
+      },
+    ];
+    const pages = { ...DEFAULT_CONFIG.masonryPages, ...(state.config.masonryPages || {}) };
+    const enabledCount = pageDefs.reduce((acc, p) => acc + (pages[p.key] !== false ? 1 : 0), 0);
+
+    const card = document.createElement('div');
+    card.className = 'xenh-card';
+
+    const hdr = document.createElement('div');
+    hdr.className = 'xenh-tweetbtn-header';
+    const sum = document.createElement('span');
+    sum.textContent = t('masonry_pages_summary', { n: enabledCount, total: pageDefs.length });
+    hdr.appendChild(sum);
+
+    const enableAllBtn = document.createElement('button');
+    enableAllBtn.type = 'button';
+    enableAllBtn.className = 'xenh-action-btn';
+    enableAllBtn.textContent = t('masonry_pages_enable_all');
+    enableAllBtn.disabled = enabledCount === pageDefs.length;
+    enableAllBtn.addEventListener('click', () => {
+      const next = {};
+      for (const p of pageDefs) next[p.key] = true;
+      updateConfigKey('masonryPages', next);
+    });
+    hdr.appendChild(enableAllBtn);
+    card.appendChild(hdr);
+
+    const grid = document.createElement('div');
+    grid.className = 'xenh-sidebar-grid';
+
+    for (const def of pageDefs) {
+      const isOn = pages[def.key] !== false;
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = `xenh-masonry-page-tile${isOn ? ' is-enabled' : ''}`;
+      tile.setAttribute('data-xenh-masonry-page', def.key);
+      tile.setAttribute('aria-pressed', String(isOn));
+
+      const left = document.createElement('div');
+      left.style.cssText = 'display:flex;align-items:center;gap:10px;min-width:0;flex:1;';
+
+      const ico = document.createElement('span');
+      ico.className = 'xenh-tile-icon';
+      ico.setAttribute('aria-hidden', 'true');
+      ico.appendChild(createSvgIcon(def.icon, '18px'));
+      left.appendChild(ico);
+
+      const info = document.createElement('div');
+      info.className = 'xenh-sidebar-tile-info';
+      const titleEl = document.createElement('div');
+      titleEl.className = 'xenh-sidebar-tile-title';
+      titleEl.textContent = t(def.titleKey);
+      const subEl = document.createElement('div');
+      subEl.className = 'xenh-sidebar-tile-sub';
+      subEl.textContent = t(def.descKey);
+      info.appendChild(titleEl);
+      info.appendChild(subEl);
+      left.appendChild(info);
+
+      const statusEl = document.createElement('span');
+      statusEl.className = 'xenh-masonry-page-status';
+      statusEl.textContent = isOn ? t('masonry_page_enabled') : t('masonry_page_disabled');
+
+      tile.appendChild(left);
+      tile.appendChild(statusEl);
+      tile.addEventListener('click', () => {
+        const next = { ...DEFAULT_CONFIG.masonryPages, ...(state.config.masonryPages || {}) };
+        next[def.key] = !(next[def.key] !== false);
+        updateConfigKey('masonryPages', next);
+      });
+      grid.appendChild(tile);
+    }
+
+    card.appendChild(grid);
+    container.appendChild(card);
+  }
+
   function renderGeneralSection(container) {
     const card = document.createElement('div');
     card.className = 'xenh-card';
@@ -45386,12 +45364,6 @@
       },
       true
     );
-
-    window.addEventListener('keydown', (e) => {
-      if (typeof masonryFeature !== 'undefined' && masonryFeature) {
-        masonryFeature.handleGlobalKeydown(e);
-      }
-    });
 
     // Resize listener to keep sidebar expanded/compact state in sync
     window.addEventListener('resize', onResize);

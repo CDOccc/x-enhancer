@@ -2395,6 +2395,30 @@
       ko: '재게시 취소 실패',
       es: 'Error al deshacer repost',
     },
+    masonry_more_btn: {
+      'zh-CN': '更多',
+      'zh-TW': '更多',
+      en: 'More',
+      ja: 'もっと見る',
+      ko: '더 보기',
+      es: 'Más',
+    },
+    masonry_block_user: {
+      'zh-CN': '屏蔽 {handle}',
+      'zh-TW': '封鎖 {handle}',
+      en: 'Block {handle}',
+      ja: '{handle} をブロック',
+      ko: '{handle} 차단하기',
+      es: 'Bloquear a {handle}',
+    },
+    masonry_unblock_user: {
+      'zh-CN': '取消屏蔽 {handle}',
+      'zh-TW': '解除封鎖 {handle}',
+      en: 'Unblock {handle}',
+      ja: '{handle} のブロックを解除',
+      ko: '{handle} 차단 해제',
+      es: 'Desbloquear a {handle}',
+    },
     masonry_sensitive_mask: {
       'zh-CN': '包含受限或敏感内容',
       'zh-TW': '包含受限或敏感內容',
@@ -9231,6 +9255,7 @@
     promoted: 'M19.498 3h-15c-1.381 0-2.5 1.12-2.5 2.5v13c0 1.38 1.119 2.5 2.5 2.5h15c1.381 0 2.5-1.12 2.5-2.5v-13c0-1.119-2.5-2.5-2.5-2.5zm-3.502 12h-2v-3.59l-5.293 5.3-1.414-1.42L12.581 10H8.996V8h7v7z',
     xLogo: 'm21.62 21.5-7.47-10.9 6.97-8.1H18.7l-5.62 6.54L8.6 2.5H2.48L9.68 13l-7.3 8.5H4.8l5.96-6.93 4.76 6.93zM7.8 4.03l10.93 15.94H16.3L5.38 4.03z',
     masonry: 'M3 3h8v10H3V3zm10 0h8v6h-8V3zM3 15h8v6H3v-6zm10-4h8v10h-8V11z',
+    moreDots: 'M3 12c0-1.1.9-2 2-2s2 .9 2 2-.9 2-2 2-2-.9-2-2zm9 2c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm7 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2z',
     maximize: 'M4 4h6v2H6v4H4V4zm10 0h6v6h-2V6h-4V4zM4 14h2v4h4v2H4v-6zm14 4v-4h2v6h-6v-2h4z',
     minimize: 'M10 4v6H4V8h4V4h2zm4 0h2v4h4v2h-6V4zM4 14h6v6H8v-4H4v-2zm10 0h6v2h-4v4h-2v-6z',
     miniFolder: {
@@ -15063,6 +15088,24 @@
         white-space: nowrap;
       }
       .xenh-mc-time:hover { text-decoration: underline; }
+      .xenh-mc-more-btn {
+        flex: 0 0 auto;
+        margin: -6px -4px -6px 2px;
+        padding: 6px;
+        border: 0;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: color 0.16s ease, background-color 0.16s ease;
+      }
+      .xenh-mc-more-btn:hover {
+        color: rgb(29, 155, 240);
+        background-color: rgba(29, 155, 240, 0.1);
+      }
       .xenh-mc-replyto {
         font-size: 13px;
         color: var(--xenh-muted, rgb(113, 118, 123));
@@ -15588,6 +15631,9 @@
       }
       .xenh-mc-pop-item.is-active {
         color: rgb(0, 186, 124);
+      }
+      .xenh-mc-pop-item.is-danger {
+        color: rgb(244, 33, 46);
       }
 
       /* Masonry Footer */
@@ -34867,7 +34913,7 @@
         if (!it) continue;
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `xenh-mc-pop-item${it.active ? ' is-active' : ''}`;
+        btn.className = `xenh-mc-pop-item${it.active ? ' is-active' : ''}${it.danger ? ' is-danger' : ''}`;
         btn.setAttribute('role', 'menuitem');
         if (it.icon) btn.appendChild(createSvgIcon(it.icon, '18px'));
         const lbl = document.createElement('span');
@@ -35768,6 +35814,70 @@
         }
 
         hdr.appendChild(authorLine);
+
+        const moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'xenh-mc-more-btn';
+        moreBtn.setAttribute('data-xenh-mc-act', 'more');
+        moreBtn.setAttribute('aria-haspopup', 'menu');
+        moreBtn.setAttribute('aria-expanded', 'false');
+        moreBtn.setAttribute('aria-label', t('masonry_more_btn'));
+        moreBtn.setAttribute('data-xenh-tip', t('masonry_more_btn'));
+        moreBtn.appendChild(createSvgIcon(ICONS.moreDots, '17.5px'));
+        moreBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          hideHoverTooltip();
+          const cleanUrl = `https://x.com${tweet.tweetPath}`;
+          const items = [
+            {
+              icon: ICONS.externalLink,
+              label: t('likes_view_post'),
+              onSelect: () => actions.navigateSpa(tweet.tweetPath),
+            },
+            {
+              icon: ICONS.link,
+              label: t('copy_tweet_link'),
+              onSelect: () => actions.copyTweetLink(tweet),
+            },
+            {
+              icon: ICONS.externalLink,
+              label: t('likes_open_new_tab'),
+              onSelect: () => {
+                if (isSafeHttpUrl(cleanUrl)) window.open(cleanUrl, '_blank', 'noopener,noreferrer');
+              },
+            },
+          ];
+          const myUid = getLoggedInUserId();
+          const myHandle = getLoggedInHandle();
+          const isSelf =
+            (myUid && tweet.authorId && tweet.authorId === myUid) ||
+            (myHandle && tweet.authorHandle && tweet.authorHandle.toLowerCase() === myHandle);
+          if (!isSelf && tweet.authorId) {
+            const blockInfo = {
+              userId: tweet.authorId,
+              screenName: tweet.authorHandle,
+              name: tweet.authorName,
+            };
+            const alreadyBlocked = isUserBlockedNow(blockInfo);
+            const hLbl = tweet.authorHandle ? `@${tweet.authorHandle}` : tweet.authorName || tweet.authorId;
+            items.push({
+              icon: ICONS.block,
+              label: alreadyBlocked
+                ? t('masonry_unblock_user', { handle: hLbl })
+                : t('masonry_block_user', { handle: hLbl }),
+              danger: !alreadyBlocked,
+              onSelect: async () => {
+                if (isUserBlockedNow(blockInfo)) {
+                  await executeUnblockUser(blockInfo);
+                } else {
+                  await executeBlockUser(blockInfo, 'manual');
+                }
+              },
+            });
+          }
+          actions.openPopover(moreBtn, items);
+        });
+        hdr.appendChild(moreBtn);
         card.appendChild(hdr);
 
         if (tweet.inReplyToScreenName) {

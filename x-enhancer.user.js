@@ -1202,6 +1202,8 @@
       Likes: '',
       FavoriteTweet: '',
       UnfavoriteTweet: '',
+      CreateRetweet: '',
+      DeleteRetweet: '',
       CreateBookmark: '',
       DeleteBookmark: '',
     },
@@ -2368,6 +2370,30 @@
       ja: '{name} さんがリポスト',
       ko: '{name} 님이 재게시함',
       es: 'Reposteado por {name}',
+    },
+    masonry_unrepost: {
+      'zh-CN': '取消转帖',
+      'zh-TW': '取消轉發',
+      en: 'Undo repost',
+      ja: 'リポストを取り消す',
+      ko: '재게시 취소',
+      es: 'Deshacer repost',
+    },
+    masonry_repost_fail: {
+      'zh-CN': '转帖失败，请稍后重试',
+      'zh-TW': '轉發失敗，請稍後重試',
+      en: 'Repost failed, try again later',
+      ja: 'リポストに失敗しました',
+      ko: '재게시 실패',
+      es: 'Error al repostear',
+    },
+    masonry_unrepost_fail: {
+      'zh-CN': '取消转帖失败，请稍后重试',
+      'zh-TW': '取消轉發失敗，請稍後重試',
+      en: 'Undo repost failed, try again later',
+      ja: 'リポストの取り消しに失敗しました',
+      ko: '재게시 취소 실패',
+      es: 'Error al deshacer repost',
     },
     masonry_sensitive_mask: {
       'zh-CN': '包含受限或敏感内容',
@@ -14771,10 +14797,11 @@
         flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
-        gap: 10px 14px;
-        padding: 10px 16px;
+        gap: 6px 14px;
+        min-height: 48px;
+        padding: 0 16px;
         border-bottom: 1px solid var(--xenh-border, rgb(47, 51, 54));
-        background: var(--xenh-masonry-bar-bg, rgba(0, 0, 0, 0.82));
+        background: var(--xenh-masonry-bar-bg, rgba(0, 0, 0, 0.78));
         backdrop-filter: blur(12px);
         -webkit-backdrop-filter: blur(12px);
       }
@@ -14784,42 +14811,61 @@
         gap: 8px;
         flex-wrap: wrap;
       }
-      .xenh-masonry-seg {
+      .xenh-masonry-tabs {
         display: inline-flex;
-        padding: 2px;
-        border-radius: 9999px;
-        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
-        background: rgba(128, 128, 128, 0.08);
+        align-items: stretch;
+        height: 48px;
+        gap: 20px;
+        margin-right: 6px;
       }
-      .xenh-masonry-seg-btn {
+      .xenh-masonry-tab {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         border: none;
         background: transparent;
         color: var(--xenh-muted, rgb(113, 118, 123));
-        font-size: 13px;
-        font-weight: 600;
-        padding: 4px 12px;
-        border-radius: 9999px;
+        font-size: 14.5px;
+        font-weight: 500;
+        padding: 0 6px;
         cursor: pointer;
-        transition: background-color 0.15s ease, color 0.15s ease;
+        transition: color 0.15s ease, background-color 0.15s ease;
       }
-      .xenh-masonry-seg-btn.is-active {
-        background: rgb(29, 155, 240);
-        color: #fff;
-      }
-      .xenh-masonry-seg-btn:not(.is-active):hover {
+      .xenh-masonry-tab:hover {
         color: var(--xenh-text, rgb(231, 233, 234));
+        background: var(--xenh-masonry-hover-bg, rgba(255, 255, 255, 0.03));
+      }
+      .xenh-masonry-tab.is-active {
+        color: var(--xenh-text, rgb(231, 233, 234));
+        font-weight: 700;
+      }
+      .xenh-masonry-tab.is-active::after {
+        content: "";
+        position: absolute;
+        left: 2px;
+        right: 2px;
+        bottom: 0;
+        height: 4px;
+        border-radius: 9999px;
+        background: rgb(29, 155, 240);
       }
       .xenh-masonry-select {
         appearance: none;
         background: transparent;
-        color: var(--xenh-text, rgb(231, 233, 234));
+        color: var(--xenh-muted, rgb(113, 118, 123));
         border: 1px solid var(--xenh-border, rgb(47, 51, 54));
         border-radius: 9999px;
-        padding: 5px 12px;
+        padding: 4px 11px;
         font-size: 12.5px;
         font-weight: 600;
         cursor: pointer;
         outline: none;
+        transition: color 0.14s ease, border-color 0.14s ease;
+      }
+      .xenh-masonry-select:hover {
+        color: var(--xenh-text, rgb(231, 233, 234));
+        border-color: rgba(29, 155, 240, 0.55);
       }
       .xenh-masonry-select option {
         background: #15202b;
@@ -14833,11 +14879,11 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        font-size: 12.5px;
+        font-size: 12px;
         color: var(--xenh-muted, rgb(113, 118, 123));
       }
       .xenh-masonry-slider {
-        width: 92px;
+        width: 84px;
         accent-color: rgb(29, 155, 240);
         cursor: pointer;
       }
@@ -14845,7 +14891,7 @@
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        padding: 5px 12px;
+        padding: 4px 11px;
         border-radius: 9999px;
         border: 1px solid var(--xenh-border, rgb(47, 51, 54));
         background: transparent;
@@ -14853,7 +14899,7 @@
         font-size: 12.5px;
         font-weight: 600;
         cursor: pointer;
-        transition: background-color 0.15s ease, border-color 0.15s ease;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
       }
       .xenh-masonry-tb-btn:hover {
         background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
@@ -14867,11 +14913,14 @@
         color: var(--xenh-muted, rgb(113, 118, 123));
       }
 
-      /* Stage & Virtualized Cards */
+      /* Stage & Native Hairline Columns */
       .xenh-masonry-stage-wrap {
-        padding: 14px 16px 32px;
+        padding: 0 0 24px;
         box-sizing: border-box;
         width: 100%;
+      }
+      .xenh-masonry-root.is-media-only .xenh-masonry-stage-wrap {
+        padding: 12px 16px 32px;
       }
       .xenh-masonry-stage {
         position: relative;
@@ -14879,57 +14928,84 @@
         min-height: 240px;
         overflow-anchor: none;
       }
+      .xenh-masonry-col-divider {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        background: var(--xenh-border, rgb(47, 51, 54));
+        pointer-events: none;
+        z-index: 2;
+      }
       .xenh-masonry-card {
         position: absolute;
         top: 0;
         left: 0;
         box-sizing: border-box;
-        border-radius: 14px;
-        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
-        background: var(--xenh-masonry-card-bg, rgba(255, 255, 255, 0.02));
+        padding: 12px 14px 10px;
+        border: 0;
+        border-bottom: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        border-radius: 0;
+        background: transparent;
         overflow: hidden;
-        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        cursor: pointer;
+        transition: background-color 0.14s ease;
       }
       .xenh-masonry-card:hover {
-        border-color: rgba(29, 155, 240, 0.45);
-        box-shadow: 0 6px 22px rgba(0, 0, 0, 0.18);
+        background: var(--xenh-masonry-hover-bg, rgba(255, 255, 255, 0.03));
       }
-      .xenh-masonry-root.is-light .xenh-masonry-card {
-        background: #ffffff;
+      .xenh-masonry-root.is-media-only .xenh-masonry-card {
+        padding: 0;
+        border-bottom: none;
+        background: transparent;
+        overflow: visible;
       }
-      .xenh-masonry-root.is-light .xenh-masonry-card:hover {
-        box-shadow: 0 6px 20px rgba(15, 20, 25, 0.08);
+      .xenh-masonry-root.is-media-only .xenh-masonry-card:hover {
+        background: transparent;
       }
 
       .xenh-mc-repost {
         display: flex;
         align-items: center;
         gap: 6px;
-        padding: 8px 12px 0;
-        font-size: 12px;
-        font-weight: 600;
+        margin-bottom: 5px;
+        font-size: 12.5px;
+        font-weight: 700;
         color: var(--xenh-muted, rgb(113, 118, 123));
       }
       .xenh-mc-header {
         display: flex;
         align-items: center;
-        gap: 8px;
-        padding: 10px 12px 6px;
+        gap: 7px;
+        margin-bottom: 4px;
         min-width: 0;
       }
       .xenh-mc-avatar-link {
-        flex: 0 0 32px;
-        width: 32px;
-        height: 32px;
+        flex: 0 0 24px;
+        width: 24px;
+        height: 24px;
         border-radius: 9999px;
         overflow: hidden;
         background: rgba(128, 128, 128, 0.2);
+      }
+      .xenh-mlb-side-hdr .xenh-mc-avatar-link {
+        flex: 0 0 34px;
+        width: 34px;
+        height: 34px;
       }
       .xenh-mc-avatar {
         width: 100%;
         height: 100%;
         object-fit: cover;
         display: block;
+      }
+      .xenh-mc-author-inline {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        flex: 1;
+        line-height: 1.3;
       }
       .xenh-mc-author {
         min-width: 0;
@@ -14945,43 +15021,66 @@
         min-width: 0;
       }
       .xenh-mc-name {
-        font-size: 13.5px;
+        font-size: 14px;
         font-weight: 700;
         color: var(--xenh-text, rgb(231, 233, 234));
         text-decoration: none;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        flex-shrink: 1;
+        min-width: 0;
       }
       .xenh-mc-name:hover { text-decoration: underline; }
       .xenh-mc-sub {
         display: flex;
         align-items: center;
         gap: 4px;
-        font-size: 12px;
+        font-size: 12.5px;
         color: var(--xenh-muted, rgb(113, 118, 123));
         min-width: 0;
       }
       .xenh-mc-handle {
+        font-size: 13.5px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
         text-decoration: none;
-        color: inherit;
+        flex-shrink: 3;
+        min-width: 0;
+      }
+      .xenh-mc-dot {
+        font-size: 13.5px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        flex-shrink: 0;
       }
       .xenh-mc-time {
+        font-size: 13.5px;
         flex-shrink: 0;
-        color: inherit;
+        color: var(--xenh-muted, rgb(113, 118, 123));
         text-decoration: none;
+        white-space: nowrap;
       }
       .xenh-mc-time:hover { text-decoration: underline; }
+      .xenh-mc-replyto {
+        font-size: 13px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        margin-bottom: 3px;
+        line-height: 1.3;
+      }
+      .xenh-mc-replyto a {
+        color: rgb(29, 155, 240);
+        text-decoration: none;
+      }
+      .xenh-mc-replyto a:hover { text-decoration: underline; }
 
       .xenh-mc-text-wrap {
-        padding: 2px 12px 8px;
+        margin-top: 2px;
       }
       .xenh-mc-text {
-        font-size: 13.5px;
-        line-height: 1.45;
+        font-size: 14.5px;
+        line-height: 1.42;
         word-break: break-word;
         white-space: pre-wrap;
         color: var(--xenh-text, rgb(231, 233, 234));
@@ -14997,24 +15096,76 @@
         text-decoration: none;
       }
       .xenh-mc-text a:hover { text-decoration: underline; }
+      .xenh-mc-text img,
+      .xenh-mlb-fulltext img,
+      .xenh-mc-quote-text img {
+        width: 1.2em;
+        height: 1.2em;
+        vertical-align: -0.2em;
+        display: inline-block;
+        margin: 0 0.08em;
+      }
       .xenh-mc-expand-btn {
         margin-top: 4px;
         padding: 0;
         border: none;
         background: transparent;
         color: rgb(29, 155, 240);
-        font-size: 12.5px;
-        font-weight: 600;
+        font-size: 13px;
+        font-weight: 500;
         cursor: pointer;
       }
       .xenh-mc-expand-btn:hover { text-decoration: underline; }
 
-      /* Media Box (aspect-locked before decode) */
+      /* Media Box (Native 16px rounded hairline frame, aspect-locked before decode) */
       .xenh-mc-media {
         position: relative;
         width: 100%;
-        background: rgba(128, 128, 128, 0.12);
+        margin-top: 10px;
+        border-radius: 16px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        box-sizing: border-box;
+        background: rgba(128, 128, 128, 0.1);
         overflow: hidden;
+      }
+      .xenh-masonry-root.is-media-only .xenh-mc-media {
+        margin-top: 0;
+        border-radius: 14px;
+      }
+      .xenh-mc-media-author-ov {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        z-index: 4;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 10px 20px;
+        background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72), transparent);
+        color: #fff;
+        text-decoration: none;
+        font-size: 12px;
+        font-weight: 700;
+        opacity: 0;
+        transition: opacity 0.16s ease;
+      }
+      .xenh-masonry-card:hover .xenh-mc-media-author-ov,
+      .xenh-mc-media-author-ov:focus-visible {
+        opacity: 1;
+      }
+      .xenh-mc-media-author-av {
+        width: 20px;
+        height: 20px;
+        border-radius: 9999px;
+        object-fit: cover;
+        flex-shrink: 0;
+        background: rgba(255, 255, 255, 0.2);
+      }
+      .xenh-mc-media-author-name {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       .xenh-mc-media-grid {
         display: grid;
@@ -15189,39 +15340,65 @@
       /* L4 Sensitive / Visibility Mask */
       .xenh-mc-sensitive {
         position: relative;
-        padding: 20px 14px;
+        margin-top: 10px;
+        padding: 18px 14px;
+        border-radius: 16px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
         text-align: center;
-        background: rgba(128, 128, 128, 0.1);
-        border-top: 1px solid var(--xenh-border, rgb(47, 51, 54));
-        border-bottom: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: rgba(128, 128, 128, 0.08);
         display: flex;
         flex-direction: column;
         align-items: center;
         gap: 8px;
-        font-size: 12.5px;
+        font-size: 13px;
         color: var(--xenh-muted, rgb(113, 118, 123));
       }
 
-      /* L2 Quote & Link Card Summaries */
+      /* L2 Quote & Link Card Summaries (Native 16px rounded hairline) */
       .xenh-mc-quote {
-        margin: 6px 12px 8px;
-        padding: 8px 10px;
-        border-radius: 10px;
+        margin-top: 10px;
+        padding: 10px 12px;
+        border-radius: 16px;
         border: 1px solid var(--xenh-border, rgb(47, 51, 54));
-        font-size: 12.5px;
+        font-size: 13.5px;
+        line-height: 1.38;
         cursor: pointer;
-        background: rgba(128, 128, 128, 0.05);
+        background: transparent;
+        transition: background-color 0.14s ease;
       }
-      .xenh-mc-quote:hover { background: var(--xenh-hover, rgba(231, 233, 234, 0.08)); }
+      .xenh-mc-quote:hover { background: var(--xenh-masonry-hover-bg, rgba(255, 255, 255, 0.03)); }
       .xenh-mc-quote-hdr {
         display: flex;
         align-items: center;
         gap: 5px;
-        margin-bottom: 3px;
+        margin-bottom: 4px;
+        min-width: 0;
+      }
+      .xenh-mc-quote-av {
+        width: 16px;
+        height: 16px;
+        border-radius: 9999px;
+        object-fit: cover;
+        flex-shrink: 0;
+        background: rgba(128, 128, 128, 0.2);
+      }
+      .xenh-mc-quote-name {
         font-weight: 700;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .xenh-mc-quote-handle {
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
       }
       .xenh-mc-quote-text {
-        color: var(--xenh-muted, rgb(113, 118, 123));
+        color: var(--xenh-text, rgb(231, 233, 234));
+        opacity: 0.92;
         display: -webkit-box;
         -webkit-line-clamp: 3;
         -webkit-box-orient: vertical;
@@ -15230,13 +15407,15 @@
       }
       .xenh-mc-linkcard {
         display: block;
-        margin: 6px 12px 8px;
-        border-radius: 10px;
+        margin-top: 10px;
+        border-radius: 16px;
         border: 1px solid var(--xenh-border, rgb(47, 51, 54));
         overflow: hidden;
         text-decoration: none;
         color: inherit;
+        transition: background-color 0.14s ease;
       }
+      .xenh-mc-linkcard:hover { background: var(--xenh-masonry-hover-bg, rgba(255, 255, 255, 0.03)); }
       .xenh-mc-linkcard-img {
         width: 100%;
         aspect-ratio: 1.91 / 1;
@@ -15244,15 +15423,15 @@
         display: block;
       }
       .xenh-mc-linkcard-body {
-        padding: 7px 10px;
+        padding: 9px 12px;
       }
       .xenh-mc-linkcard-domain {
-        font-size: 11.5px;
+        font-size: 12px;
         color: var(--xenh-muted, rgb(113, 118, 123));
       }
       .xenh-mc-linkcard-title {
-        font-size: 12.5px;
-        font-weight: 600;
+        font-size: 13.5px;
+        font-weight: 500;
         color: var(--xenh-text, rgb(231, 233, 234));
         display: -webkit-box;
         -webkit-line-clamp: 2;
@@ -15260,42 +15439,156 @@
         overflow: hidden;
       }
 
-      /* Card Action Bar */
+      /* Native X Bottom Action Bar (zero top divider, circular hover halos) */
       .xenh-mc-actions {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 6px 8px;
-        border-top: 1px solid var(--xenh-border, rgb(47, 51, 54));
-        gap: 4px;
+        column-gap: 6px;
+        margin-top: 10px;
+        min-height: 20px;
+        width: 100%;
+        max-width: 100%;
+      }
+      .xenh-masonry-root.is-media-only .xenh-mc-actions {
+        margin-top: 6px;
+        padding: 0 2px;
+      }
+      .xenh-mc-act-slot {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+      .xenh-masonry-card.is-narrow .xenh-mc-act-slot[data-xenh-tbtn="views"] {
+        display: none;
+      }
+      .xenh-mc-act-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding-left: 4px;
+        flex: 0 0 auto;
+        margin-left: auto;
       }
       .xenh-mc-act-group {
         display: inline-flex;
         align-items: center;
-        gap: 2px;
+        gap: 12px;
       }
       .xenh-mc-act {
+        position: relative;
         display: inline-flex;
         align-items: center;
-        gap: 4px;
-        padding: 5px 7px;
+        padding: 0;
+        margin: 0;
+        border: 0;
         border-radius: 9999px;
-        border: none;
+        appearance: none;
+        -webkit-appearance: none;
         background: transparent;
+        box-sizing: content-box;
+        min-width: 0;
+        min-height: 0;
+        flex-shrink: 0;
         color: var(--xenh-muted, rgb(113, 118, 123));
+        font-family: inherit;
         font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
         cursor: pointer;
-        transition: background-color 0.14s ease, color 0.14s ease;
+        outline: none;
+        transition: color 0.16s ease, background-color 0.16s ease, opacity 0.16s ease;
       }
-      .xenh-mc-act:hover {
-        background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
-        color: var(--xenh-text, rgb(231, 233, 234));
+      .xenh-mc-act.is-icon-only {
+        justify-content: center;
+        padding: 6px;
+        margin: -6px;
+      }
+      .xenh-mc-act-ico {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .xenh-mc-act.has-count .xenh-mc-act-ico {
+        padding: 6px;
+        margin: -6px;
+        border-radius: 9999px;
+        transition: background-color 0.16s ease;
+      }
+      .xenh-mc-act-cnt {
+        padding-left: 2.5px;
+        font-size: 12px;
+        line-height: 16px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .xenh-mc-act-cnt:empty { display: none; }
+      .xenh-mc-act svg { pointer-events: none; flex-shrink: 0; }
+      .xenh-mc-act:hover { color: rgb(29, 155, 240); }
+      .xenh-mc-act.is-icon-only:hover,
+      .xenh-mc-act.has-count:hover .xenh-mc-act-ico {
+        background-color: rgba(29, 155, 240, 0.1);
+      }
+      .xenh-mc-act.is-retweet:hover { color: rgb(0, 186, 124); }
+      .xenh-mc-act.is-retweet.has-count:hover .xenh-mc-act-ico {
+        background-color: rgba(0, 186, 124, 0.1);
+      }
+      .xenh-mc-act.is-retweeted { color: rgb(0, 186, 124); }
+      .xenh-mc-act.is-like:hover { color: rgb(249, 24, 128); }
+      .xenh-mc-act.is-like.has-count:hover .xenh-mc-act-ico {
+        background-color: rgba(249, 24, 128, 0.1);
       }
       .xenh-mc-act.is-liked { color: rgb(249, 24, 128); }
-      .xenh-mc-act.is-liked:hover { background: rgba(249, 24, 128, 0.12); color: rgb(249, 24, 128); }
       .xenh-mc-act.is-bookmarked { color: rgb(29, 155, 240); }
-      .xenh-mc-act.is-bookmarked:hover { background: rgba(29, 155, 240, 0.12); color: rgb(29, 155, 240); }
-      .xenh-mc-act.is-done { color: rgb(0, 186, 124); }
+      .xenh-mc-act.is-done,
+      .xenh-mc-act.xenh-downloaded { color: rgb(0, 186, 124); }
+      .xenh-mc-act.is-done { background-color: rgba(0, 186, 124, 0.12); }
+      .xenh-mc-act:disabled,
+      .xenh-mc-act.xenh-busy {
+        opacity: 0.45;
+        pointer-events: none;
+      }
+
+      /* Native Floating Popover Menu (Repost / Share) */
+      #xenh-masonry-popover {
+        position: fixed;
+        z-index: 2147483645;
+        min-width: 192px;
+        max-width: 280px;
+        border-radius: 12px;
+        overflow: hidden;
+        background: var(--xenh-pop-bg, #000);
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        box-shadow: rgba(255, 255, 255, 0.18) 0 0 15px, rgba(255, 255, 255, 0.12) 0 0 3px 1px;
+        font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      #xenh-masonry-popover.is-light {
+        box-shadow: rgba(101, 119, 134, 0.2) 0 0 15px, rgba(101, 119, 134, 0.15) 0 0 3px 1px;
+      }
+      .xenh-mc-pop-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        padding: 12px 16px;
+        border: 0;
+        background: transparent;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        font-size: 14.5px;
+        font-weight: 700;
+        text-align: left;
+        cursor: pointer;
+        transition: background-color 0.12s ease;
+      }
+      .xenh-mc-pop-item:hover {
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.08));
+      }
+      .xenh-mc-pop-item.is-active {
+        color: rgb(0, 186, 124);
+      }
 
       /* Masonry Footer */
       .xenh-masonry-footer {
@@ -28111,6 +28404,8 @@
     likesQuery: DEFAULT_XWEB_LIKES_GQL_ID,
     FavoriteTweet: 'lI07N6Otwv1PhnEgXILM7A',
     UnfavoriteTweet: 'ZYKSe-w7KEslx3JhSIk5LA',
+    CreateRetweet: 'mbRO74GrOvSfRcJnlMapnQ',
+    DeleteRetweet: 'ZyZigVsNiFO6v1dEks1eWg',
     CreateBookmark: 'aoDbu3RHznuiSkQ9aNM67Q',
     DeleteBookmark: 'Wlmlj2-xzyS1GN3a6cj-mQ',
   });
@@ -29586,11 +29881,13 @@
         'Likes',
         'FavoriteTweet',
         'UnfavoriteTweet',
+        'CreateRetweet',
+        'DeleteRetweet',
         'CreateBookmark',
         'DeleteBookmark',
       ]);
       const opRe =
-        /operationName\s*:\s*["'](Likes|FavoriteTweet|UnfavoriteTweet|CreateBookmark|DeleteBookmark)["']/g;
+        /operationName\s*:\s*["'](Likes|FavoriteTweet|UnfavoriteTweet|CreateRetweet|DeleteRetweet|CreateBookmark|DeleteBookmark)["']/g;
 
       let scannedThrough = startIdx;
       for (let i = startIdx; i < chunks.length; i++) {
@@ -33808,6 +34105,7 @@
             bookmarked: typeof v.bookmarked === 'boolean' ? v.bookmarked : null,
             retweeted: typeof v.retweeted === 'boolean' ? v.retweeted : null,
             favoriteCount: typeof v.favoriteCount === 'number' ? v.favoriteCount : null,
+            retweetCount: typeof v.retweetCount === 'number' ? v.retweetCount : null,
             bookmarkCount: typeof v.bookmarkCount === 'number' ? v.bookmarkCount : null,
             actionVersion: 0,
           });
@@ -33816,6 +34114,7 @@
           if (typeof v.bookmarked === 'boolean') existing.bookmarked = v.bookmarked;
           if (typeof v.retweeted === 'boolean') existing.retweeted = v.retweeted;
           if (typeof v.favoriteCount === 'number') existing.favoriteCount = v.favoriteCount;
+          if (typeof v.retweetCount === 'number') existing.retweetCount = v.retweetCount;
           if (typeof v.bookmarkCount === 'number') existing.bookmarkCount = v.bookmarkCount;
         }
       }
@@ -33870,6 +34169,7 @@
         bookmarked: null,
         retweeted: null,
         favoriteCount: null,
+        retweetCount: null,
         bookmarkCount: null,
         actionVersion: 0,
       };
@@ -33937,7 +34237,8 @@
   }
 
   function createMasonryLayoutEngine() {
-    const DEFAULT_GAP = 14;
+    const ALL_MODE_GAP = 0;
+    const MEDIA_MODE_GAP = 10;
     const TALL_IMAGE_MAX_RATIO = 1.8;
 
     let columns = [];
@@ -33950,7 +34251,7 @@
     let containerWidth = 0;
     let columnCount = 1;
     let colWidth = 360;
-    let gap = DEFAULT_GAP;
+    let gap = ALL_MODE_GAP;
     let contentMode = 'all';
     let totalHeight = 0;
     let shortestColumnBottom = 0;
@@ -33969,14 +34270,16 @@
     const computeAutoColumns = (availWidth, targetWidth, mode) => {
       const w = Math.max(240, Number(availWidth) || 600);
       const tw = Math.max(240, Math.min(540, Number(targetWidth) || 360));
-      const raw = Math.max(1, Math.floor((w + DEFAULT_GAP) / (tw + DEFAULT_GAP)));
+      const g = mode === 'media' ? MEDIA_MODE_GAP : ALL_MODE_GAP;
+      const raw = Math.max(1, Math.floor((w + g) / (tw + g)));
       const maxAuto = mode === 'media' ? 14 : 8;
       return Math.max(1, Math.min(maxAuto, raw));
     };
 
-    const computeMediaBoxMetrics = (tweet, cw) => {
+    const computeMediaBoxMetrics = (tweet, cw, mode = contentMode) => {
       const media = tweet && Array.isArray(tweet.media) ? tweet.media : [];
       if (media.length === 0) return { height: 0, ratio: 0, isTall: false };
+      const innerW = mode === 'media' ? Math.max(120, cw - 2) : Math.max(120, cw - 30);
       if (media.length === 1) {
         const m = media[0];
         const mw = Number(m.width) || 0;
@@ -33989,32 +34292,33 @@
         } else {
           hw = Math.max(0.42, Math.min(TALL_IMAGE_MAX_RATIO, hw));
         }
-        return { height: Math.round(cw * hw), ratio: hw, isTall };
+        return { height: Math.round(innerW * hw), ratio: hw, isTall };
       }
-      if (media.length === 2) return { height: Math.round(cw * 0.65), ratio: 0.65, isTall: false };
-      if (media.length === 3) return { height: Math.round(cw * 0.78), ratio: 0.78, isTall: false };
-      return { height: Math.round(cw * 0.9), ratio: 0.9, isTall: false };
+      if (media.length === 2) return { height: Math.round(innerW * 0.65), ratio: 0.65, isTall: false };
+      if (media.length === 3) return { height: Math.round(innerW * 0.78), ratio: 0.78, isTall: false };
+      return { height: Math.round(innerW * 0.9), ratio: 0.9, isTall: false };
     };
 
     const estimateCardHeight = (entry, tweet, cw, mode, expanded) => {
-      if (!tweet) return 140;
-      const mediaMetrics = computeMediaBoxMetrics(tweet, cw);
+      if (!tweet) return 120;
+      const mediaMetrics = computeMediaBoxMetrics(tweet, cw, mode);
       if (mode === 'media') {
-        return Math.max(120, mediaMetrics.height + 44 + 40);
+        return Math.max(100, mediaMetrics.height + 28);
       }
-      let h = 48 + 42; // compact header + action bar
+      let h = 22 + 28 + 30; // vertical padding + compact header + native action bar
       if (entry.repostedBy) h += 20;
+      if (tweet.inReplyToScreenName) h += 18;
       const textLen = tweet.displayTextLength || (tweet.text ? tweet.text.length : 0);
       if (textLen > 0) {
-        const charsPerLine = Math.max(14, Math.floor((cw - 24) / 11));
+        const charsPerLine = Math.max(14, Math.floor((cw - 28) / 11.5));
         const lines = Math.ceil(textLen / charsPerLine);
         const clampedLines = expanded ? Math.min(28, lines) : Math.min(4, lines);
-        h += clampedLines * 20 + 14;
+        h += clampedLines * 20.5 + 8;
       }
-      if (mediaMetrics.height > 0) h += mediaMetrics.height;
-      if (tweet.quoted) h += 96;
-      else if (tweet.card) h += tweet.card.imgUrl ? Math.round((cw - 24) * 0.52) + 56 : 58;
-      return Math.max(112, Math.round(h));
+      if (mediaMetrics.height > 0) h += mediaMetrics.height + 12;
+      if (tweet.quoted) h += 102;
+      else if (tweet.card) h += tweet.card.imgUrl ? Math.round((cw - 28) * 0.52) + 64 : 64;
+      return Math.max(96, Math.round(h));
     };
 
     const pickShortestColumn = () => {
@@ -34075,16 +34379,17 @@
       getTweet,
       containerWidth: nextContainerW,
       columnCount: nextCols,
-      gap: nextGap = DEFAULT_GAP,
+      gap: nextGap,
       contentMode: nextMode = 'all',
       expandedKeys,
     }) => {
       layoutEpoch++;
-      gap = Math.max(8, Number(nextGap) || DEFAULT_GAP);
+      contentMode = nextMode === 'media' ? 'media' : 'all';
+      const defaultGap = contentMode === 'media' ? MEDIA_MODE_GAP : ALL_MODE_GAP;
+      gap = nextGap !== undefined ? Math.max(0, Number(nextGap) || 0) : defaultGap;
       containerWidth = Math.max(260, Math.floor(Number(nextContainerW) || 600));
       columnCount = Math.max(1, Math.min(14, Math.floor(Number(nextCols) || 1)));
       colWidth = Math.max(180, Math.floor((containerWidth - gap * (columnCount - 1)) / columnCount));
-      contentMode = nextMode === 'media' ? 'media' : 'all';
 
       columns = Array.from({ length: columnCount }, () => []);
       colBottoms = new Array(columnCount).fill(0);
@@ -34471,6 +34776,9 @@
             id: String(model.quotedTweet.tweetId || ''),
             authorName: String(model.quotedTweet.name || ''),
             authorHandle: String(model.quotedTweet.screenName || ''),
+            avatar: String(model.quotedTweet.avatar || ''),
+            verified: Boolean(model.quotedTweet.verified),
+            verifiedType: String(model.quotedTweet.verifiedType || ''),
             text: String(model.quotedTweet.rawText || '').trim(),
             tweetPath: String(model.quotedTweet.tweetPath || ''),
           }
@@ -34490,6 +34798,7 @@
       bookmarked: typeof model.bookmarked === 'boolean' ? model.bookmarked : null,
       retweeted: typeof model.retweeted === 'boolean' ? model.retweeted : null,
       favoriteCount: typeof model.favoriteCount === 'number' ? model.favoriteCount : null,
+      retweetCount: typeof model.retweetCount === 'number' ? model.retweetCount : null,
       bookmarkCount: null,
     };
 
@@ -34504,9 +34813,178 @@
         if (items[i] && items[i].tweetId === tweetId) {
           if (typeof patch.favorited === 'boolean') items[i].favorited = patch.favorited;
           if (typeof patch.favoriteCount === 'number') items[i].favoriteCount = patch.favoriteCount;
+          if (typeof patch.retweeted === 'boolean') items[i].retweeted = patch.retweeted;
+          if (typeof patch.retweetCount === 'number') items[i].retweetCount = patch.retweetCount;
           if (typeof patch.bookmarked === 'boolean') items[i].bookmarked = patch.bookmarked;
           break;
         }
+      }
+    };
+
+    let activePopoverCleanup = null;
+    let activePopoverAnchor = null;
+
+    const closePopover = () => {
+      const existing = document.getElementById('xenh-masonry-popover');
+      if (existing) existing.remove();
+      if (activePopoverAnchor) {
+        try {
+          activePopoverAnchor.setAttribute('aria-expanded', 'false');
+        } catch (_) {}
+        activePopoverAnchor = null;
+      }
+      if (typeof activePopoverCleanup === 'function') {
+        try {
+          activePopoverCleanup();
+        } catch (_) {}
+        activePopoverCleanup = null;
+      }
+    };
+
+    const openPopover = (anchorBtn, items) => {
+      const wasSame = activePopoverAnchor === anchorBtn && Boolean(document.getElementById('xenh-masonry-popover'));
+      closePopover();
+      if (wasSame || !anchorBtn || !Array.isArray(items) || items.length === 0) return;
+
+      const theme = getThemePalette();
+      const menu = markMasonryOwn(document.createElement('div'));
+      menu.id = 'xenh-masonry-popover';
+      menu.setAttribute('role', 'menu');
+      if (theme.mode === 'light') menu.classList.add('is-light');
+      const sampledBg = (() => {
+        try {
+          const bg = getComputedStyle(document.body).backgroundColor || '';
+          if (isNonTransparentBg(bg)) return bg;
+        } catch (_) {}
+        return theme.bg;
+      })();
+      menu.style.setProperty('--xenh-pop-bg', sampledBg);
+      menu.style.setProperty('--xenh-border', theme.border);
+      menu.style.setProperty('--xenh-text', theme.text);
+      menu.style.setProperty('--xenh-hover', theme.hover);
+
+      for (const it of items) {
+        if (!it) continue;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `xenh-mc-pop-item${it.active ? ' is-active' : ''}`;
+        btn.setAttribute('role', 'menuitem');
+        if (it.icon) btn.appendChild(createSvgIcon(it.icon, '18px'));
+        const lbl = document.createElement('span');
+        lbl.textContent = it.label;
+        btn.appendChild(lbl);
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          closePopover();
+          if (typeof it.onSelect === 'function') it.onSelect();
+        });
+        menu.appendChild(btn);
+      }
+
+      menu.style.visibility = 'hidden';
+      document.body.appendChild(menu);
+      const rect = anchorBtn.getBoundingClientRect();
+      const mw = menu.offsetWidth || 200;
+      const mh = menu.offsetHeight || 90;
+      const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 720;
+      let left = rect.left;
+      if (left + mw > vw - 8) left = Math.max(8, rect.right - mw);
+      if (left < 8) left = 8;
+      let top = rect.bottom + 6;
+      if (top + mh > vh - 8 && rect.top - mh - 6 >= 8) top = rect.top - mh - 6;
+      menu.style.left = `${Math.round(left)}px`;
+      menu.style.top = `${Math.round(top)}px`;
+      menu.style.visibility = 'visible';
+
+      anchorBtn.setAttribute('aria-expanded', 'true');
+      activePopoverAnchor = anchorBtn;
+
+      const onOutside = (ev) => {
+        if (menu.contains(ev.target) || anchorBtn.contains(ev.target)) return;
+        closePopover();
+      };
+      const onKey = (ev) => {
+        if (ev.key === 'Escape') closePopover();
+      };
+      const onCloseEvt = () => closePopover();
+      const mainEl = document.querySelector('main[role="main"]');
+      document.addEventListener('pointerdown', onOutside, true);
+      window.addEventListener('keydown', onKey, true);
+      window.addEventListener('resize', onCloseEvt);
+      if (mainEl) mainEl.addEventListener('scroll', onCloseEvt, { passive: true });
+      activePopoverCleanup = () => {
+        document.removeEventListener('pointerdown', onOutside, true);
+        window.removeEventListener('keydown', onKey, true);
+        window.removeEventListener('resize', onCloseEvt);
+        if (mainEl) mainEl.removeEventListener('scroll', onCloseEvt);
+      };
+    };
+
+    const toggleRetweet = async (tweetId) => {
+      const myUid = getLoggedInUserId();
+      if (!myUid || !tweetId) return;
+      const cur = store.getViewer(tweetId);
+      const tw = store.getTweet(tweetId);
+      const prevRt = Boolean(cur && cur.retweeted);
+      const prevCount =
+        cur && typeof cur.retweetCount === 'number'
+          ? cur.retweetCount
+          : Number(tw && tw.retweetCount) || 0;
+      const nextRt = !prevRt;
+      const nextCount = Math.max(0, prevCount + (nextRt ? 1 : -1));
+      const optimistic = store.setViewerState(tweetId, {
+        retweeted: nextRt,
+        retweetCount: nextCount,
+      });
+      if (!optimistic.ok) return;
+      syncLegacyLikesItem(tweetId, { retweeted: nextRt, retweetCount: nextCount });
+
+      const opName = nextRt ? 'CreateRetweet' : 'DeleteRetweet';
+      const meta = state.likesQueryMeta && state.likesQueryMeta[opName];
+      const useCaptured = Boolean(meta && meta.queryId && meta.base);
+      const qid = useCaptured ? meta.queryId : resolveLikesQueryId(opName);
+      const reqOpName = useCaptured && meta.opName ? meta.opName : opName;
+      const base = useCaptured ? meta.base : `${location.origin}/i/api/graphql`;
+      let ok = false;
+      try {
+        if (qid) {
+          const variables = nextRt
+            ? { tweet_id: tweetId, dark_request: false }
+            : { source_tweet_id: tweetId, dark_request: false };
+          const res = await xApi(`${base}/${qid}/${reqOpName}`, {
+            method: 'POST',
+            contentType: 'application/json',
+            body: JSON.stringify({ variables, queryId: qid }),
+            expectedAccountUid: myUid,
+          });
+          ok = Boolean(res.ok && !hasGraphqlErrors(res.data));
+        }
+        if (!ok) {
+          const restEp = nextRt
+            ? `${location.origin}/i/api/1.1/statuses/retweet/${encodeURIComponent(tweetId)}.json`
+            : `${location.origin}/i/api/1.1/statuses/unretweet/${encodeURIComponent(tweetId)}.json`;
+          const res2 = await xApi(restEp, {
+            method: 'POST',
+            contentType: 'application/x-www-form-urlencoded',
+            body: '',
+            expectedAccountUid: myUid,
+          });
+          ok = Boolean(res2.ok);
+        }
+      } catch (_) {
+        ok = false;
+      }
+
+      if (!ok) {
+        store.setViewerState(
+          tweetId,
+          { retweeted: prevRt, retweetCount: prevCount },
+          { expectedVersion: optimistic.version }
+        );
+        syncLegacyLikesItem(tweetId, { retweeted: prevRt, retweetCount: prevCount });
+        showToast(nextRt ? t('masonry_repost_fail') : t('masonry_unrepost_fail'));
       }
     };
 
@@ -34657,7 +35135,10 @@
 
     return {
       toggleLike,
+      toggleRetweet,
       toggleBookmark,
+      openPopover,
+      closePopover,
       buildDownloadBundle,
       navigateSpa,
       copyTweetLink: async (tweet) => {
@@ -34963,13 +35444,32 @@
   }) {
     const syncActionButtons = (cardEl, tweetId) => {
       const v = store.getViewer(tweetId);
+      const tw = store.getTweet(tweetId);
+      const rtBtn = cardEl.querySelector('[data-xenh-mc-act="retweet"]');
+      if (rtBtn) {
+        const rted = Boolean(v && v.retweeted);
+        rtBtn.classList.toggle('is-retweeted', rted);
+        const rtTip = rted ? t('masonry_unrepost') : t('likes_repost_btn');
+        rtBtn.setAttribute('aria-label', rtTip);
+        rtBtn.setAttribute('data-xenh-tip', rtTip);
+        const cnt = rtBtn.querySelector('.xenh-mc-act-cnt');
+        if (cnt) {
+          const n =
+            v && typeof v.retweetCount === 'number'
+              ? v.retweetCount
+              : Number(tw && tw.retweetCount) || 0;
+          cnt.textContent = formatCompactNumber(n);
+        }
+      }
       const likeBtn = cardEl.querySelector('[data-xenh-mc-act="like"]');
       if (likeBtn) {
         const liked = Boolean(v && v.favorited);
         likeBtn.classList.toggle('is-liked', liked);
-        likeBtn.setAttribute('aria-label', liked ? t('likes_unlike') : t('likes_like'));
+        const likeTip = liked ? t('likes_unlike') : t('likes_like');
+        likeBtn.setAttribute('aria-label', likeTip);
+        likeBtn.setAttribute('data-xenh-tip', likeTip);
         const ico = likeBtn.querySelector('.xenh-mc-act-ico');
-        if (ico) ico.replaceChildren(createSvgIcon(liked ? ICONS.heartFilled : ICONS.heart, '16px'));
+        if (ico) ico.replaceChildren(createSvgIcon(liked ? ICONS.heartFilled : ICONS.heart, '16.5px'));
         const cnt = likeBtn.querySelector('.xenh-mc-act-cnt');
         if (cnt) cnt.textContent = v && v.favoriteCount !== null ? formatCompactNumber(v.favoriteCount) : '';
       }
@@ -34977,9 +35477,11 @@
       if (bmBtn) {
         const bm = Boolean(v && v.bookmarked);
         bmBtn.classList.toggle('is-bookmarked', bm);
-        bmBtn.setAttribute('aria-label', bm ? t('likes_bm_del') : t('likes_bm_add'));
+        const bmTip = bm ? t('likes_bm_del') : t('likes_bm_add');
+        bmBtn.setAttribute('aria-label', bmTip);
+        bmBtn.setAttribute('data-xenh-tip', bmTip);
         const ico = bmBtn.querySelector('.xenh-mc-act-ico');
-        if (ico) ico.replaceChildren(createSvgIcon(bm ? ICONS.bookmarkFilled : ICONS.bookmark, '16px'));
+        if (ico) ico.replaceChildren(createSvgIcon(bm ? ICONS.bookmarkFilled : ICONS.bookmark, '16.5px'));
       }
     };
 
@@ -35134,12 +35636,14 @@
     };
 
     const renderCard = ({ entry, tweet, colWidth, contentMode }) => {
+      const isMediaOnly = contentMode === 'media';
       const card = markMasonryOwn(document.createElement('article'));
-      card.className = 'xenh-masonry-card';
+      card.className = `xenh-masonry-card${colWidth < 350 ? ' is-narrow' : ''}`;
       card.setAttribute('data-xenh-mc-key', entry.key);
       card.setAttribute('data-xenh-mc-tid', tweet.id);
       card.style.width = `${colWidth}px`;
       const ownedVideos = [];
+      let mediaBoxEl = null;
 
       const onFocusIn = () => onPinChange && onPinChange(entry.key, 'focus', true);
       const onFocusOut = (ev) => {
@@ -35150,98 +35654,140 @@
       card.addEventListener('focusin', onFocusIn);
       card.addEventListener('focusout', onFocusOut);
 
-      if (contentMode !== 'media' && entry.repostedBy) {
-        const rep = document.createElement('div');
-        rep.className = 'xenh-mc-repost';
-        rep.appendChild(createSvgIcon(ICONS.retweet, '13px'));
-        const repTxt = document.createElement('span');
-        repTxt.textContent = t('masonry_reposted_by', { name: entry.repostedBy });
-        rep.appendChild(repTxt);
-        card.appendChild(rep);
-      }
+      // Clicking blank tweet area opens native tweet detail (matches native X article behavior)
+      card.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        const tgt = e.target;
+        if (
+          tgt &&
+          tgt.closest &&
+          tgt.closest('a, button, input, video, .xenh-mc-media, .xenh-mc-quote, .xenh-mc-actions')
+        ) {
+          return;
+        }
+        try {
+          const sel = window.getSelection();
+          if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+        } catch (_) {}
+        actions.navigateSpa(tweet.tweetPath);
+      });
 
-      // Header
-      const hdr = document.createElement('div');
-      hdr.className = 'xenh-mc-header';
       const authorPath = tweet.authorHandle ? `/${tweet.authorHandle}` : tweet.tweetPath;
 
-      const avLink = document.createElement('a');
-      avLink.className = 'xenh-mc-avatar-link';
-      avLink.href = authorPath;
-      avLink.addEventListener('click', (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-        e.preventDefault();
-        actions.navigateSpa(authorPath);
-      });
-      if (tweet.avatar) {
-        const av = document.createElement('img');
-        av.className = 'xenh-mc-avatar';
-        av.src = tweet.avatar;
-        av.alt = tweet.authorName;
-        av.loading = 'lazy';
-        av.decoding = 'async';
-        avLink.appendChild(av);
-      }
-      hdr.appendChild(avLink);
+      if (!isMediaOnly) {
+        if (entry.repostedBy) {
+          const rep = document.createElement('div');
+          rep.className = 'xenh-mc-repost';
+          rep.appendChild(createSvgIcon(ICONS.retweet, '13px'));
+          const repTxt = document.createElement('span');
+          repTxt.textContent = t('masonry_reposted_by', { name: entry.repostedBy });
+          rep.appendChild(repTxt);
+          card.appendChild(rep);
+        }
 
-      const authorCol = document.createElement('div');
-      authorCol.className = 'xenh-mc-author';
-      const nameRow = document.createElement('div');
-      nameRow.className = 'xenh-mc-name-row';
-      const nameA = document.createElement('a');
-      nameA.className = 'xenh-mc-name';
-      nameA.href = authorPath;
-      nameA.textContent = tweet.authorName || tweet.authorHandle;
-      nameA.addEventListener('click', (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-        e.preventDefault();
-        actions.navigateSpa(authorPath);
-      });
-      nameRow.appendChild(nameA);
-      if (tweet.verified) {
-        const vSvg = createSvgIcon(ICONS.verified, '14px');
-        vSvg.style.color = tweet.verifiedType === 'Business' ? 'rgb(226, 183, 25)' : 'rgb(29, 155, 240)';
-        vSvg.style.flexShrink = '0';
-        nameRow.appendChild(vSvg);
-      }
-      authorCol.appendChild(nameRow);
+        // Compact Single-Line Native Header
+        const hdr = document.createElement('div');
+        hdr.className = 'xenh-mc-header';
 
-      const subRow = document.createElement('div');
-      subRow.className = 'xenh-mc-sub';
-      if (tweet.authorHandle) {
-        const hA = document.createElement('a');
-        hA.className = 'xenh-mc-handle';
-        hA.href = authorPath;
-        hA.textContent = `@${tweet.authorHandle}`;
-        hA.addEventListener('click', (e) => {
+        const avLink = document.createElement('a');
+        avLink.className = 'xenh-mc-avatar-link';
+        avLink.href = authorPath;
+        avLink.addEventListener('click', (e) => {
           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
           e.preventDefault();
+          e.stopPropagation();
           actions.navigateSpa(authorPath);
         });
-        subRow.appendChild(hA);
-      }
-      if (tweet.createdAt) {
-        const rt = formatTweetRelativeTime(tweet.createdAt);
-        if (rt && rt.shortText) {
-          const dot = document.createElement('span');
-          dot.textContent = '·';
-          subRow.appendChild(dot);
-          const tm = document.createElement('a');
-          tm.className = 'xenh-mc-time';
-          tm.href = tweet.tweetPath;
-          tm.textContent = rt.shortText;
-          if (rt.fullText) tm.title = rt.fullText;
-          tm.addEventListener('click', (e) => {
+        if (tweet.avatar) {
+          const av = document.createElement('img');
+          av.className = 'xenh-mc-avatar';
+          av.src = tweet.avatar;
+          av.alt = tweet.authorName;
+          av.loading = 'lazy';
+          av.decoding = 'async';
+          avLink.appendChild(av);
+        }
+        hdr.appendChild(avLink);
+
+        const authorLine = document.createElement('div');
+        authorLine.className = 'xenh-mc-author-inline';
+
+        const nameA = document.createElement('a');
+        nameA.className = 'xenh-mc-name';
+        nameA.href = authorPath;
+        nameA.textContent = tweet.authorName || tweet.authorHandle;
+        nameA.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          actions.navigateSpa(authorPath);
+        });
+        authorLine.appendChild(nameA);
+
+        if (tweet.verified) {
+          const vSvg = createSvgIcon(ICONS.verified, '15px');
+          vSvg.style.color = tweet.verifiedType === 'Business' ? 'rgb(226, 183, 25)' : 'rgb(29, 155, 240)';
+          vSvg.style.flexShrink = '0';
+          authorLine.appendChild(vSvg);
+        }
+
+        if (tweet.authorHandle) {
+          const hA = document.createElement('a');
+          hA.className = 'xenh-mc-handle';
+          hA.href = authorPath;
+          hA.textContent = `@${tweet.authorHandle}`;
+          hA.addEventListener('click', (e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
             e.preventDefault();
-            actions.navigateSpa(tweet.tweetPath);
+            e.stopPropagation();
+            actions.navigateSpa(authorPath);
           });
-          subRow.appendChild(tm);
+          authorLine.appendChild(hA);
+        }
+
+        if (tweet.createdAt) {
+          const rt = formatTweetRelativeTime(tweet.createdAt);
+          if (rt && rt.shortText) {
+            const dot = document.createElement('span');
+            dot.className = 'xenh-mc-dot';
+            dot.textContent = '·';
+            authorLine.appendChild(dot);
+            const tm = document.createElement('a');
+            tm.className = 'xenh-mc-time';
+            tm.href = tweet.tweetPath;
+            tm.textContent = rt.shortText;
+            if (rt.fullText) tm.title = rt.fullText;
+            tm.addEventListener('click', (e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              actions.navigateSpa(tweet.tweetPath);
+            });
+            authorLine.appendChild(tm);
+          }
+        }
+
+        hdr.appendChild(authorLine);
+        card.appendChild(hdr);
+
+        if (tweet.inReplyToScreenName) {
+          const repLine = document.createElement('div');
+          repLine.className = 'xenh-mc-replyto';
+          repLine.appendChild(document.createTextNode(t('likes_replying_to')));
+          const repA = document.createElement('a');
+          const repPath = `/${tweet.inReplyToScreenName}`;
+          repA.href = repPath;
+          repA.textContent = `@${tweet.inReplyToScreenName}`;
+          repA.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            actions.navigateSpa(repPath);
+          });
+          repLine.appendChild(repA);
+          card.appendChild(repLine);
         }
       }
-      authorCol.appendChild(subRow);
-      hdr.appendChild(authorCol);
-      card.appendChild(hdr);
 
       // L4 Visibility / Sensitive Mask Guard
       const needsMask =
@@ -35304,10 +35850,11 @@
 
         // Media Grid (aspect-locked before load)
         if (tweet.media.length > 0) {
-          const metrics = layout.computeMediaBoxMetrics(tweet, colWidth);
+          const metrics = layout.computeMediaBoxMetrics(tweet, colWidth, contentMode);
           const mediaBox = document.createElement('div');
           mediaBox.className = 'xenh-mc-media';
           mediaBox.style.height = `${metrics.height}px`;
+          mediaBoxEl = mediaBox;
 
           const count = Math.min(4, tweet.media.length);
           const grid = document.createElement('div');
@@ -35368,11 +35915,36 @@
           }
 
           mediaBox.appendChild(grid);
+          if (isMediaOnly) {
+            const ov = document.createElement('a');
+            ov.className = 'xenh-mc-media-author-ov';
+            ov.href = authorPath;
+            ov.addEventListener('click', (e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              actions.navigateSpa(authorPath);
+            });
+            if (tweet.avatar) {
+              const av = document.createElement('img');
+              av.className = 'xenh-mc-media-author-av';
+              av.src = tweet.avatar;
+              av.alt = '';
+              av.loading = 'lazy';
+              av.decoding = 'async';
+              ov.appendChild(av);
+            }
+            const nm = document.createElement('span');
+            nm.className = 'xenh-mc-media-author-name';
+            nm.textContent = tweet.authorName || tweet.authorHandle;
+            ov.appendChild(nm);
+            mediaBox.appendChild(ov);
+          }
           card.appendChild(mediaBox);
         }
 
         // L2 Quoted Tweet or Link Card (All mode)
-        if (contentMode !== 'media' && tweet.quoted) {
+        if (!isMediaOnly && tweet.quoted) {
           const q = document.createElement('div');
           q.className = 'xenh-mc-quote';
           q.addEventListener('click', (e) => {
@@ -35381,14 +35953,38 @@
           });
           const qHdr = document.createElement('div');
           qHdr.className = 'xenh-mc-quote-hdr';
-          qHdr.textContent = `${tweet.quoted.authorName || ''} ${tweet.quoted.authorHandle ? `@${tweet.quoted.authorHandle}` : ''}`.trim();
+          if (tweet.quoted.avatar) {
+            const qAv = document.createElement('img');
+            qAv.className = 'xenh-mc-quote-av';
+            qAv.src = tweet.quoted.avatar;
+            qAv.alt = '';
+            qAv.loading = 'lazy';
+            qAv.decoding = 'async';
+            qHdr.appendChild(qAv);
+          }
+          const qName = document.createElement('span');
+          qName.className = 'xenh-mc-quote-name';
+          qName.textContent = tweet.quoted.authorName || tweet.quoted.authorHandle || '';
+          qHdr.appendChild(qName);
+          if (tweet.quoted.verified) {
+            const qv = createSvgIcon(ICONS.verified, '14px');
+            qv.style.color = tweet.quoted.verifiedType === 'Business' ? 'rgb(226, 183, 25)' : 'rgb(29, 155, 240)';
+            qv.style.flexShrink = '0';
+            qHdr.appendChild(qv);
+          }
+          if (tweet.quoted.authorHandle) {
+            const qH = document.createElement('span');
+            qH.className = 'xenh-mc-quote-handle';
+            qH.textContent = `@${tweet.quoted.authorHandle}`;
+            qHdr.appendChild(qH);
+          }
           const qTxt = document.createElement('div');
           qTxt.className = 'xenh-mc-quote-text';
           qTxt.textContent = tweet.quoted.text;
           q.appendChild(qHdr);
           if (tweet.quoted.text) q.appendChild(qTxt);
           card.appendChild(q);
-        } else if (contentMode !== 'media' && tweet.card) {
+        } else if (!isMediaOnly && tweet.card) {
           const lc = document.createElement('a');
           lc.className = 'xenh-mc-linkcard';
           lc.href = isSafeHttpUrl(tweet.card.url) ? tweet.card.url : '#';
@@ -35420,63 +36016,202 @@
         }
       }
 
-      // Action Bar (entity-driven)
+      // Native X Bottom Action Bar (Reply / Retweet / Like / Views / Bookmark / Share / Copy / Download)
+      const hiddenBtns = (state.config && state.config.hiddenTweetButtons) || {};
       const actBar = document.createElement('div');
       actBar.className = 'xenh-mc-actions';
-      const leftActs = document.createElement('div');
-      leftActs.className = 'xenh-mc-act-group';
-      const rightActs = document.createElement('div');
-      rightActs.className = 'xenh-mc-act-group';
+      actBar.setAttribute('role', 'group');
 
-      const likeBtn = document.createElement('button');
-      likeBtn.type = 'button';
-      likeBtn.className = 'xenh-mc-act';
-      likeBtn.setAttribute('data-xenh-mc-act', 'like');
-      const likeIco = document.createElement('span');
-      likeIco.className = 'xenh-mc-act-ico';
-      const likeCnt = document.createElement('span');
-      likeCnt.className = 'xenh-mc-act-cnt';
-      likeBtn.appendChild(likeIco);
-      likeBtn.appendChild(likeCnt);
-      likeBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        actions.toggleLike(tweet.id);
-      });
-      leftActs.appendChild(likeBtn);
+      const appendCountSlot = (tbtnKey, btn) => {
+        const slot = document.createElement('div');
+        slot.className = 'xenh-mc-act-slot';
+        slot.setAttribute('data-xenh-tbtn', tbtnKey);
+        slot.appendChild(btn);
+        actBar.appendChild(slot);
+      };
 
-      const bmBtn = document.createElement('button');
-      bmBtn.type = 'button';
-      bmBtn.className = 'xenh-mc-act';
-      bmBtn.setAttribute('data-xenh-mc-act', 'bookmark');
-      const bmIco = document.createElement('span');
-      bmIco.className = 'xenh-mc-act-ico';
-      bmBtn.appendChild(bmIco);
-      bmBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        actions.toggleBookmark(tweet.id);
-      });
-      leftActs.appendChild(bmBtn);
+      const actRight = document.createElement('div');
+      actRight.className = 'xenh-mc-act-right';
+
+      if (!hiddenBtns.reply) {
+        const replyBtn = document.createElement('button');
+        replyBtn.type = 'button';
+        replyBtn.className = 'xenh-mc-act has-count';
+        replyBtn.setAttribute('data-xenh-mc-act', 'reply');
+        replyBtn.setAttribute('aria-label', t('likes_view_replies'));
+        replyBtn.setAttribute('data-xenh-tip', t('likes_view_replies'));
+        const rIco = document.createElement('span');
+        rIco.className = 'xenh-mc-act-ico';
+        rIco.appendChild(createSvgIcon(ICONS.reply, '16.5px'));
+        const rCnt = document.createElement('span');
+        rCnt.className = 'xenh-mc-act-cnt';
+        rCnt.textContent = formatCompactNumber(tweet.replyCount);
+        replyBtn.appendChild(rIco);
+        replyBtn.appendChild(rCnt);
+        replyBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          actions.navigateSpa(tweet.tweetPath);
+        });
+        appendCountSlot('reply', replyBtn);
+      }
+
+      if (!hiddenBtns.retweet) {
+        const rtBtn = document.createElement('button');
+        rtBtn.type = 'button';
+        rtBtn.className = 'xenh-mc-act has-count is-retweet';
+        rtBtn.setAttribute('data-xenh-mc-act', 'retweet');
+        rtBtn.setAttribute('aria-haspopup', 'menu');
+        rtBtn.setAttribute('aria-expanded', 'false');
+        const rtIco = document.createElement('span');
+        rtIco.className = 'xenh-mc-act-ico';
+        rtIco.appendChild(createSvgIcon(ICONS.retweet, '16.5px'));
+        const rtCnt = document.createElement('span');
+        rtCnt.className = 'xenh-mc-act-cnt';
+        rtBtn.appendChild(rtIco);
+        rtBtn.appendChild(rtCnt);
+        rtBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          hideHoverTooltip();
+          const curV = store.getViewer(tweet.id);
+          const isRted = Boolean(curV && curV.retweeted);
+          actions.openPopover(rtBtn, [
+            {
+              icon: ICONS.retweet,
+              label: isRted ? t('masonry_unrepost') : t('likes_repost_btn'),
+              active: isRted,
+              onSelect: () => actions.toggleRetweet(tweet.id),
+            },
+            {
+              icon: ICONS.externalLink,
+              label: t('likes_view_post'),
+              onSelect: () => actions.navigateSpa(tweet.tweetPath),
+            },
+          ]);
+        });
+        appendCountSlot('retweet', rtBtn);
+      }
+
+      if (!hiddenBtns.like) {
+        const likeBtn = document.createElement('button');
+        likeBtn.type = 'button';
+        likeBtn.className = 'xenh-mc-act has-count is-like';
+        likeBtn.setAttribute('data-xenh-mc-act', 'like');
+        const likeIco = document.createElement('span');
+        likeIco.className = 'xenh-mc-act-ico';
+        const likeCnt = document.createElement('span');
+        likeCnt.className = 'xenh-mc-act-cnt';
+        likeBtn.appendChild(likeIco);
+        likeBtn.appendChild(likeCnt);
+        likeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          actions.toggleLike(tweet.id);
+        });
+        appendCountSlot('like', likeBtn);
+      }
+
+      if (!isMediaOnly && !hiddenBtns.views && tweet.viewsCount > 0) {
+        const viewsBtn = document.createElement('button');
+        viewsBtn.type = 'button';
+        viewsBtn.className = 'xenh-mc-act has-count';
+        viewsBtn.setAttribute('data-xenh-mc-act', 'views');
+        viewsBtn.setAttribute('aria-label', t('likes_views_btn'));
+        viewsBtn.setAttribute('data-xenh-tip', t('likes_views_btn'));
+        const vIco = document.createElement('span');
+        vIco.className = 'xenh-mc-act-ico';
+        vIco.appendChild(createSvgIcon(ICONS.views, '16.5px'));
+        const vCnt = document.createElement('span');
+        vCnt.className = 'xenh-mc-act-cnt';
+        vCnt.textContent = formatCompactNumber(tweet.viewsCount);
+        viewsBtn.appendChild(vIco);
+        viewsBtn.appendChild(vCnt);
+        viewsBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          actions.navigateSpa(tweet.tweetPath);
+        });
+        appendCountSlot('views', viewsBtn);
+      }
+
+      if (!hiddenBtns.bookmark) {
+        const bmBtn = document.createElement('button');
+        bmBtn.type = 'button';
+        bmBtn.className = 'xenh-mc-act is-icon-only';
+        bmBtn.setAttribute('data-xenh-mc-act', 'bookmark');
+        bmBtn.setAttribute('data-xenh-tbtn', 'bookmark');
+        const bmIco = document.createElement('span');
+        bmIco.className = 'xenh-mc-act-ico';
+        bmBtn.appendChild(bmIco);
+        bmBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          actions.toggleBookmark(tweet.id);
+        });
+        actRight.appendChild(bmBtn);
+      }
+
+      if (!hiddenBtns.share) {
+        const shareBtn = document.createElement('button');
+        shareBtn.type = 'button';
+        shareBtn.className = 'xenh-mc-act is-icon-only';
+        shareBtn.setAttribute('data-xenh-tbtn', 'share');
+        shareBtn.setAttribute('aria-haspopup', 'menu');
+        shareBtn.setAttribute('aria-expanded', 'false');
+        shareBtn.setAttribute('aria-label', t('tbtn_share'));
+        shareBtn.setAttribute('data-xenh-tip', t('tbtn_share'));
+        shareBtn.appendChild(createSvgIcon(ICONS.share, '16.5px'));
+        shareBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          hideHoverTooltip();
+          const cleanUrl = `https://x.com${tweet.tweetPath}`;
+          const popItems = [
+            {
+              icon: ICONS.link,
+              label: t('copy_link'),
+              onSelect: () => actions.copyTweetLink(tweet),
+            },
+          ];
+          if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+            popItems.push({
+              icon: ICONS.share,
+              label: t('likes_share_via'),
+              onSelect: () => {
+                try {
+                  const p = navigator.share({ url: cleanUrl });
+                  if (p && typeof p.catch === 'function') p.catch(() => {});
+                } catch (_) {}
+              },
+            });
+          }
+          popItems.push({
+            icon: ICONS.externalLink,
+            label: t('likes_open_new_tab'),
+            onSelect: () => {
+              if (isSafeHttpUrl(cleanUrl)) window.open(cleanUrl, '_blank', 'noopener,noreferrer');
+            },
+          });
+          actions.openPopover(shareBtn, popItems);
+        });
+        actRight.appendChild(shareBtn);
+      }
 
       if (state.config.enableCopyBtn) {
         const copyBtn = document.createElement('button');
         copyBtn.type = 'button';
-        copyBtn.className = 'xenh-mc-act';
+        copyBtn.className = 'xenh-mc-act is-icon-only';
         copyBtn.setAttribute('aria-label', t('copy_tweet_link'));
         copyBtn.setAttribute('data-xenh-tip', t('copy_tweet_link'));
-        copyBtn.appendChild(createSvgIcon(ICONS.link, '15.5px'));
+        copyBtn.appendChild(createSvgIcon(ICONS.link, '16.5px'));
         copyBtn.addEventListener('click', async (e) => {
           e.stopPropagation();
           const ok = await actions.copyTweetLink(tweet);
           if (ok) {
             copyBtn.classList.add('is-done');
-            copyBtn.replaceChildren(createSvgIcon(ICONS.check, '15.5px'));
+            copyBtn.replaceChildren(createSvgIcon(ICONS.check, '16.5px'));
             setTimeout(() => {
               copyBtn.classList.remove('is-done');
-              copyBtn.replaceChildren(createSvgIcon(ICONS.link, '15.5px'));
+              copyBtn.replaceChildren(createSvgIcon(ICONS.link, '16.5px'));
             }, 1400);
           }
         });
-        rightActs.appendChild(copyBtn);
+        actRight.appendChild(copyBtn);
       }
 
       if (state.config.enableMediaDownloadBtn && tweet.media.length > 0) {
@@ -35484,8 +36219,8 @@
         if (bundle) {
           const dlBtn = document.createElement('button');
           dlBtn.type = 'button';
-          dlBtn.className = 'xenh-mc-act';
-          applyDownloadButtonIdleState(dlBtn, bundle, '15.5px');
+          dlBtn.className = 'xenh-mc-act is-icon-only';
+          applyDownloadButtonIdleState(dlBtn, bundle, '16.5px');
           dlBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             if (dlBtn._xenhSuppressNextClick) {
@@ -35496,28 +36231,14 @@
             hideHoverTooltip();
             hideDownloadCapsule(true);
             if (dlBtn.classList.contains('xenh-busy')) return;
-            runMediaDownload(dlBtn, bundle, '15.5px');
+            runMediaDownload(dlBtn, bundle, '16.5px');
           });
-          attachDownloadButtonStitchTriggers(dlBtn, { getBundle: () => bundle, svgWidth: '15.5px' });
-          rightActs.appendChild(dlBtn);
+          attachDownloadButtonStitchTriggers(dlBtn, { getBundle: () => bundle, svgWidth: '16.5px' });
+          actRight.appendChild(dlBtn);
         }
       }
 
-      const detailBtn = document.createElement('button');
-      detailBtn.type = 'button';
-      detailBtn.className = 'xenh-mc-act';
-      detailBtn.setAttribute('data-xenh-mc-act', 'detail');
-      detailBtn.setAttribute('aria-label', t('masonry_lb_native_detail'));
-      detailBtn.setAttribute('data-xenh-tip', t('masonry_lb_native_detail'));
-      detailBtn.appendChild(createSvgIcon(ICONS.externalLink, '15px'));
-      detailBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        actions.navigateSpa(tweet.tweetPath);
-      });
-      rightActs.appendChild(detailBtn);
-
-      actBar.appendChild(leftActs);
-      actBar.appendChild(rightActs);
+      if (actRight.childNodes.length > 0) actBar.appendChild(actRight);
       card.appendChild(actBar);
       syncActionButtons(card, tweet.id);
 
@@ -35525,6 +36246,14 @@
         el: card,
         tweetId: tweet.id,
         syncViewer: () => syncActionButtons(card, tweet.id),
+        updateWidth: (nextColW, nextMode) => {
+          card.style.width = `${nextColW}px`;
+          card.classList.toggle('is-narrow', nextColW < 350);
+          if (mediaBoxEl && tweet.media.length > 0) {
+            const m = layout.computeMediaBoxMetrics(tweet, nextColW, nextMode);
+            mediaBoxEl.style.height = `${m.height}px`;
+          }
+        },
         destroy: () => {
           for (const v of ownedVideos) media.unregister(v);
           card.removeEventListener('focusin', onFocusIn);
@@ -35626,6 +36355,19 @@
       const { tweet } = getCurrentContext();
       if (!tweet) return;
       const v = store.getViewer(tweet.id);
+      const rtBtn = overlay.querySelector('[data-xenh-mlb-act="retweet"]');
+      if (rtBtn) {
+        const rted = Boolean(v && v.retweeted);
+        rtBtn.classList.toggle('is-retweeted', rted);
+        const cnt = rtBtn.querySelector('.xenh-mc-act-cnt');
+        if (cnt) {
+          const n =
+            v && typeof v.retweetCount === 'number'
+              ? v.retweetCount
+              : Number(tweet.retweetCount) || 0;
+          cnt.textContent = formatCompactNumber(n);
+        }
+      }
       const likeBtn = overlay.querySelector('[data-xenh-mlb-act="like"]');
       if (likeBtn) {
         const liked = Boolean(v && v.favorited);
@@ -35892,9 +36634,41 @@
       const rightG = document.createElement('div');
       rightG.className = 'xenh-mc-act-group';
 
+      const replyBtn = document.createElement('button');
+      replyBtn.type = 'button';
+      replyBtn.className = 'xenh-mc-act has-count';
+      replyBtn.setAttribute('aria-label', t('likes_view_replies'));
+      const rIco = document.createElement('span');
+      rIco.className = 'xenh-mc-act-ico';
+      rIco.appendChild(createSvgIcon(ICONS.reply, '18px'));
+      const rCnt = document.createElement('span');
+      rCnt.className = 'xenh-mc-act-cnt';
+      rCnt.textContent = formatCompactNumber(tweet.replyCount);
+      replyBtn.appendChild(rIco);
+      replyBtn.appendChild(rCnt);
+      replyBtn.addEventListener('click', () => {
+        close({ immediate: true, navigateBack: false });
+        actions.navigateSpa(tweet.tweetPath);
+      });
+      leftG.appendChild(replyBtn);
+
+      const rtBtn = document.createElement('button');
+      rtBtn.type = 'button';
+      rtBtn.className = 'xenh-mc-act has-count is-retweet';
+      rtBtn.setAttribute('data-xenh-mlb-act', 'retweet');
+      const rtIco = document.createElement('span');
+      rtIco.className = 'xenh-mc-act-ico';
+      rtIco.appendChild(createSvgIcon(ICONS.retweet, '18px'));
+      const rtCnt = document.createElement('span');
+      rtCnt.className = 'xenh-mc-act-cnt';
+      rtBtn.appendChild(rtIco);
+      rtBtn.appendChild(rtCnt);
+      rtBtn.addEventListener('click', () => actions.toggleRetweet(tweet.id));
+      leftG.appendChild(rtBtn);
+
       const likeBtn = document.createElement('button');
       likeBtn.type = 'button';
-      likeBtn.className = 'xenh-mc-act';
+      likeBtn.className = 'xenh-mc-act has-count is-like';
       likeBtn.setAttribute('data-xenh-mlb-act', 'like');
       const lIco = document.createElement('span');
       lIco.className = 'xenh-mc-act-ico';
@@ -35907,17 +36681,17 @@
 
       const bmBtn = document.createElement('button');
       bmBtn.type = 'button';
-      bmBtn.className = 'xenh-mc-act';
+      bmBtn.className = 'xenh-mc-act is-icon-only';
       bmBtn.setAttribute('data-xenh-mlb-act', 'bookmark');
       const bIco = document.createElement('span');
       bIco.className = 'xenh-mc-act-ico';
       bmBtn.appendChild(bIco);
       bmBtn.addEventListener('click', () => actions.toggleBookmark(tweet.id));
-      leftG.appendChild(bmBtn);
+      rightG.appendChild(bmBtn);
 
       const cpBtn = document.createElement('button');
       cpBtn.type = 'button';
-      cpBtn.className = 'xenh-mc-act';
+      cpBtn.className = 'xenh-mc-act is-icon-only';
       cpBtn.setAttribute('aria-label', t('copy_tweet_link'));
       cpBtn.setAttribute('data-xenh-tip', t('copy_tweet_link'));
       cpBtn.appendChild(createSvgIcon(ICONS.link, '17px'));
@@ -35929,7 +36703,7 @@
         if (bundle) {
           const dlBtn = document.createElement('button');
           dlBtn.type = 'button';
-          dlBtn.className = 'xenh-mc-act';
+          dlBtn.className = 'xenh-mc-act is-icon-only';
           applyDownloadButtonIdleState(dlBtn, bundle, '17px');
           dlBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -36076,19 +36850,22 @@
     const left = document.createElement('div');
     left.className = 'xenh-masonry-tb-group';
 
-    const seg = document.createElement('div');
-    seg.className = 'xenh-masonry-seg';
+    const tabs = document.createElement('div');
+    tabs.className = 'xenh-masonry-tabs';
+    tabs.setAttribute('role', 'tablist');
     const allBtn = document.createElement('button');
     allBtn.type = 'button';
-    allBtn.className = 'xenh-masonry-seg-btn';
+    allBtn.className = 'xenh-masonry-tab';
+    allBtn.setAttribute('role', 'tab');
     const mediaBtn = document.createElement('button');
     mediaBtn.type = 'button';
-    mediaBtn.className = 'xenh-masonry-seg-btn';
+    mediaBtn.className = 'xenh-masonry-tab';
+    mediaBtn.setAttribute('role', 'tab');
     allBtn.addEventListener('click', () => onPrefsChange({ masonryContentMode: 'all' }));
     mediaBtn.addEventListener('click', () => onPrefsChange({ masonryContentMode: 'media' }));
-    seg.appendChild(allBtn);
-    seg.appendChild(mediaBtn);
-    left.appendChild(seg);
+    tabs.appendChild(allBtn);
+    tabs.appendChild(mediaBtn);
+    left.appendChild(tabs);
 
     const colSelect = document.createElement('select');
     colSelect.className = 'xenh-masonry-select';
@@ -36157,8 +36934,11 @@
       const s = getStats();
       allBtn.textContent = t('masonry_mode_all');
       mediaBtn.textContent = t('masonry_mode_media');
-      allBtn.classList.toggle('is-active', p.masonryContentMode !== 'media');
-      mediaBtn.classList.toggle('is-active', p.masonryContentMode === 'media');
+      const isAll = p.masonryContentMode !== 'media';
+      allBtn.classList.toggle('is-active', isAll);
+      allBtn.setAttribute('aria-selected', isAll ? 'true' : 'false');
+      mediaBtn.classList.toggle('is-active', !isAll);
+      mediaBtn.setAttribute('aria-selected', !isAll ? 'true' : 'false');
 
       for (const opt of colSelect.options) {
         const n = Number(opt.value);
@@ -36299,18 +37079,14 @@
       rootEl.style.setProperty(
         '--xenh-masonry-bar-bg',
         theme.mode === 'light'
-          ? 'rgba(255, 255, 255, 0.88)'
+          ? 'rgba(255, 255, 255, 0.85)'
           : theme.mode === 'dim'
-            ? 'rgba(21, 32, 43, 0.88)'
-            : 'rgba(0, 0, 0, 0.85)'
+            ? 'rgba(21, 32, 43, 0.82)'
+            : 'rgba(0, 0, 0, 0.78)'
       );
       rootEl.style.setProperty(
-        '--xenh-masonry-card-bg',
-        theme.mode === 'light'
-          ? '#ffffff'
-          : theme.mode === 'dim'
-            ? 'rgba(255, 255, 255, 0.035)'
-            : 'rgba(255, 255, 255, 0.025)'
+        '--xenh-masonry-hover-bg',
+        theme.mode === 'light' ? 'rgba(15, 20, 25, 0.03)' : 'rgba(255, 255, 255, 0.03)'
       );
       document.documentElement.style.setProperty(
         '--xenh-masonry-nav-bg',
@@ -36506,10 +37282,31 @@
       pendingMeasures.clear();
     };
 
+    let colDividerEls = [];
+
+    const syncColumnDividers = (colCount, colW, mode) => {
+      if (!stageEl) return;
+      const want = mode === 'media' ? 0 : Math.max(0, colCount - 1);
+      while (colDividerEls.length > want) {
+        const el = colDividerEls.pop();
+        if (el) el.remove();
+      }
+      while (colDividerEls.length < want) {
+        const d = markMasonryOwn(document.createElement('div'));
+        d.className = 'xenh-masonry-col-divider';
+        stageEl.appendChild(d);
+        colDividerEls.push(d);
+      }
+      for (let i = 0; i < colDividerEls.length; i++) {
+        colDividerEls[i].style.left = `${(i + 1) * colW}px`;
+      }
+    };
+
     const reflowLayout = ({ force = false, preserveAnchor = true, prevContentMode = '' } = {}) => {
       if (!stageEl || !stageWrap || !scrollAdapter) return;
       const prefs = getPrefs();
-      const availW = Math.max(280, Math.floor(stageEl.clientWidth || stageWrap.clientWidth - 32 || 600));
+      if (rootEl) rootEl.classList.toggle('is-media-only', prefs.masonryContentMode === 'media');
+      const availW = Math.max(280, Math.floor(stageEl.clientWidth || stageWrap.clientWidth || 600));
       const targetCols =
         prefs.masonryColumns > 0
           ? prefs.masonryColumns
@@ -36547,10 +37344,15 @@
         lastContentMode = prefs.masonryContentMode;
         lastCardWidthPref = prefs.masonryCardWidth;
         stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
+        syncColumnDividers(res.columnCount, res.colWidth, prefs.masonryContentMode);
 
         if (widthChanged && !modeChanged) {
           for (const mounted of mountedCards.values()) {
-            mounted.el.style.width = `${res.colWidth}px`;
+            if (typeof mounted.updateWidth === 'function') {
+              mounted.updateWidth(res.colWidth, prefs.masonryContentMode);
+            } else {
+              mounted.el.style.width = `${res.colWidth}px`;
+            }
             queueMeasure(mounted.el.getAttribute('data-xenh-mc-key'), mounted.el.offsetHeight);
           }
         }
@@ -36712,6 +37514,8 @@
         lightbox.close({ immediate: true, navigateBack: false });
         lightbox = null;
       }
+      if (actions && typeof actions.closePopover === 'function') actions.closePopover();
+      colDividerEls = [];
       if (selectionListener) {
         document.removeEventListener('selectionchange', selectionListener);
         selectionListener = null;

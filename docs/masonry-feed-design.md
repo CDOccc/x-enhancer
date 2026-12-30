@@ -401,13 +401,24 @@ prefetchDistance = clamp(
     3. `生效页面`：双列卡片瓦片（当前已接入 `主页媒体`、`个人喜欢`，后续 Phase 2 / Phase 3 新增路由按需直接追加瓦片与 `masonryPages` 键）
 - [ ] **Phase 1C（评估回迁）**：确认新引擎在单列模式下覆盖 Likes 全部功能（音量同步、拼图下载、多账号隔离、双前端兼容）后，再评估是否默认替换旧 Likes 渲染。
 
-### Phase 2：书签、搜索、列表（下一步待办）
+### Phase 2：书签、搜索、列表（已完成并真机验收）
 
-- 先在真实 Classic X 页面实测确认 `/i/bookmarks`（重定向 `/i/history`）、`/search?q=...`（Top / Latest / Media 等标签）、`/i/lists/<id>` 的 DOM 锚点、原生头部/标签栏结构与路由切换特征。
-- 将 `MASONRY_PROFILE_MEDIA_GQL_RE` 扩展为按路由分发的 `TimelineObserver`，落地 `Bookmarks`、`SearchTimeline`、`ListLatestTweetsTimeline` 适配器与多路由 `FeedSession` LRU 缓存 + 二级重排恢复。
-- 严格遵守 Phase 0 门禁 2 实测约束：**`SearchTimeline` 必须坚持原生 `onNearBottom()` 分页（禁止无 `x-client-transaction-id` 直连，否则返回 404）**，`Bookmarks` 与 `ListLatestTweetsTimeline` 采用原生优先 + Direct 备用。
-- 在 `X 增强设置 → 瀑布视图 → 生效页面`（`masonryPages`）中按需追加 `书签`、`搜索结果`、`列表` 三个瓦片开关（严格沿用现有 `v3.4.5` 双列瓦片样式与 6 语言文案）。
-- 统计真实路由中 HLS-only 视频占比，为 Phase 4 决策提供数据。
+- [x] **实测取证与 DOM/路由边界确认（Classic X `@Showers_Fur`）**：
+  - `/i/bookmarks` 重定向至 `/i/history`，顶部粘性头部高 `107px`（含 `书签` / `喜欢` 双 Tab），空书签状态无 `section[role="region"]`（保留原生「保存帖子以备后用」），点击「搜索书签」时 URL 不变、Tab 栏消失并出现搜索框（瀑布流自动让位给原生书签搜索）。同步支持 `/i/history/likes` 归入 `个人喜欢` 开关，实现 `/i/history` 双标签页无缝瀑布流切换。
+  - `/search?q=...` 顶部粘性头部高 `107px`，含 5 个标签页：`热门`（无 `f` 或 `f=top`）、`最新`（`f=live`）、`用户`（`f=user`）、`媒体`（`f=media`，网格模块拍平）、`列表`（`f=list`）。仅对推文类标签（`top`/`live`/`media`）白名单激活，切换至 `用户` / `列表` 时彻底卸载并恢复原生布局。
+  - `/i/lists/<numericId>` 顶部粘性头部高 `53px`、无页面级 Tab 栏（排除推文内媒体轮播 `[role="tablist"]` 干扰），严格匹配纯数字 ID（排除 `/members`、`/followers` 及 `/<handle>/lists` 目录页）。
+  - **HLS-only 占比实测**：跨 Lists（77 条视频）+ Search Media（92 条视频）共 169 条真实视频统计结果：**`0 / 169`（0.0%）纯 HLS**，全部具备渐进式 MP4 变体，Phase 4 无需引入 `HLS.js`。
+- [x] **多路由 `TimelineObserver`、Classic Redux 冷启动补水与精准锚点恢复**：
+  - 将 `MASONRY_PROFILE_MEDIA_GQL_RE` 扩展为 `MASONRY_TIMELINE_GQL_RE`，覆盖 `UserMedia` / `UserPhotoTimeline` / `UserVideoTimeline` / `Bookmarks` / `SearchTimeline` / `ListLatestTweetsTimeline` / `Likes`，并在瀑布流关闭或对应页面开关关闭时零开销短路。
+  - 新增 `parseClassicReduxTimeline()` 无损冷启动补水：在页面已加载完成后再开启瀑布流时，直接从 Classic X Redux `st.urt[timelineId]` + `entities.tweets/users` 瞬时恢复首屏全部推文与底部游标，0 额外网络请求。
+  - 严格执行 Phase 0 门禁约束：**`SearchTimeline` 禁用 Direct 分页，仅走原生 `onNearBottom()`**（实测 4 次 `SearchTimeline` 全返回 HTTP 200、0 次 404），`Bookmarks`、`ListLatestTweetsTimeline` 与 `History Likes` 采用原生优先 + Direct 备用。
+  - 扩展多路由 `FeedSession` LRU 缓存（上限 5）与二级 SPA 返回恢复，并修复粘性头部动态高度（`53px` vs `107px`）与 `rawLocalTop` 坐标换算，避免首行卡片被 107px 粘性头部裁切。
+- [x] **设置面板与 6 语言文案**：在 `X 增强设置 → 瀑布视图 → 生效页面`（`masonryPages`）新增 `书签`、`搜索结果`、`列表` 三个双列瓦片开关（共 5 项，6 语言完整适配）。
+- [x] **真机 2200px 5 列全链路验收通过**：
+  - `/search?q=art&src=typed_query`：`top`（82 -> 102 条，首卡顶边 `107px === 粘性头底边 107px`）、`live`（20 条）、`media`（45 条模块拍平）、`user`/`list` 彻底卸载、返回 `top` 锚点恢复 `1800 -> 1807px`（漂移 7px），全链路 `window.scrollY === 0`。
+  - `/i/lists/84839422`：5 列原生 `onNearBottom()` 自动翻页 `98 -> 186` 条（`Warm=1 / Playing=1`），`/members` 彻底卸载，返回锚点恢复 `1400 -> 1434px`。
+  - `/i/history`（Bookmarks）：空态保留原生提示，非空态 5 列正常渲染（`firstCardTop === 107`），点击「搜索书签」自动让位并支持返回恢复。
+  - `/i/history/likes` 冷启动补水 + `/X/media?filter=photo` 回归 + 分屏灯箱均通过，0 脚本控制台报错。
 
 ### Phase 3：首页（为你推荐 / 正在关注）
 
@@ -437,4 +448,4 @@ prefetchDistance = clamp(
   2. 页面内**不渲染浮动工具条**、**不加 `W` 快捷键**、**默认只展示全部推文（无“仅媒体”切换）**，所有配置统一放在 `X 增强设置 → 瀑布视图`。
   3. 增强设置界面必须严格对齐当前脚本 `v3.4.5` 的控件与文案体系（4 字侧栏标签、`.xenh-select-pill`、`.xenh-sidebar-grid` 双列瓦片、只展示已真实上线的页面开关）。
   4. 严格遵守 `AGENTS.md`：不读 `screenshots/` / `tools/screenshots/`，任何新路由/UI 改动前先在真实 X 页面实测取证，改完后用 `node --check x-enhancer.user.js` + 真实 X 浏览器注入实测验证，未经用户明确要求不改 `@version`、不合并 `main`。
-- **新对话启动第一步**：直接从 **Phase 2（书签 / 搜索 / 列表）** 开始——先在真实 Classic X 打开 `/i/bookmarks`、`/search?q=art`、`/i/lists/84839422` 采 DOM 与挂载锚点证据，再编码、实测、提交到 `feat/masonry-feed`。
+- **新对话启动第一步**：直接从 **Phase 3（首页：为你推荐 / 正在关注）** 开始——先在真实 Classic X `/home` 实测无 `href` 双 Tab 切换、顶部轮询过滤与 Thread/广告/新帖提示条结构，再编码、实测、提交到 `feat/masonry-feed`。

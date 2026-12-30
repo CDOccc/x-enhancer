@@ -311,6 +311,9 @@
     masonryPages: {
       profileMedia: true,
       profileLikes: true,
+      bookmarks: true,
+      search: true,
+      lists: true,
     },
     hideNavControlPanelEntry: false, // 默认关闭：隐藏左侧栏「增强设置」入口（隐藏后通过油猴菜单打开）
     hideWhatsHappeningAds: false, // 默认关闭：隐藏右侧栏「有什么新鲜事」中的广告
@@ -2402,12 +2405,60 @@
       es: 'Me gusta del perfil',
     },
     masonry_page_profile_likes_d: {
-      'zh-CN': '个人主页喜欢标签页',
-      'zh-TW': '個人檔案喜歡分頁',
-      en: 'Own profile Likes tab',
-      ja: '自分のプロフィール「いいね」',
-      ko: '내 프로필 마음에 들어요 탭',
-      es: 'Pestaña Me gusta en tu perfil',
+      'zh-CN': '个人主页与历史喜欢页',
+      'zh-TW': '個人檔案與歷史喜歡頁',
+      en: 'Profile & History Likes',
+      ja: 'プロフィール・履歴のいいね',
+      ko: '프로필 및 기록 마음에 들어요',
+      es: 'Me gusta de perfil e historial',
+    },
+    masonry_page_bookmarks_t: {
+      'zh-CN': '书签',
+      'zh-TW': '書籤',
+      en: 'Bookmarks',
+      ja: 'ブックマーク',
+      ko: '북마크',
+      es: 'Guardados',
+    },
+    masonry_page_bookmarks_d: {
+      'zh-CN': '已收藏的帖子时间线',
+      'zh-TW': '已收藏的貼文時間線',
+      en: 'Saved bookmarks timeline',
+      ja: '保存済みブックマーク一覧',
+      ko: '저장한 북마크 타임라인',
+      es: 'Cronología de guardados',
+    },
+    masonry_page_search_t: {
+      'zh-CN': '搜索结果',
+      'zh-TW': '搜尋結果',
+      en: 'Search Results',
+      ja: '検索結果',
+      ko: '검색 결과',
+      es: 'Resultados de búsqueda',
+    },
+    masonry_page_search_d: {
+      'zh-CN': '热门、最新与媒体标签页',
+      'zh-TW': '熱門、最新與媒體分頁',
+      en: 'Top, Latest & Media tabs',
+      ja: '話題・最新・メディアタブ',
+      ko: '인기·최신·미디어 탭',
+      es: 'Pestañas Destacados, Recientes y Fotos/Videos',
+    },
+    masonry_page_lists_t: {
+      'zh-CN': '列表',
+      'zh-TW': '清單',
+      en: 'Lists',
+      ja: 'リスト',
+      ko: '리스트',
+      es: 'Listas',
+    },
+    masonry_page_lists_d: {
+      'zh-CN': '订阅或浏览的列表时间线',
+      'zh-TW': '訂閱或瀏覽的清單時間線',
+      en: 'List timelines',
+      ja: 'リストのタイムライン',
+      ko: '리스트 타임라인',
+      es: 'Cronologías de listas',
     },
     masonry_tall_badge: {
       'zh-CN': '长图',
@@ -5380,7 +5431,8 @@
                 raw,
                 meta.sendBody,
                 meta.method || 'GET',
-                meta.routeHref || ''
+                meta.routeHref || '',
+                meta.masonryAccountUid || ''
               );
             }
             return raw;
@@ -9357,6 +9409,7 @@
     promoted: 'M19.498 3h-15c-1.381 0-2.5 1.12-2.5 2.5v13c0 1.38 1.119 2.5 2.5 2.5h15c1.381 0 2.5-1.12 2.5-2.5v-13c0-1.119-2.5-2.5-2.5-2.5zm-3.502 12h-2v-3.59l-5.293 5.3-1.414-1.42L12.581 10H8.996V8h7v7z',
     xLogo: 'm21.62 21.5-7.47-10.9 6.97-8.1H18.7l-5.62 6.54L8.6 2.5H2.48L9.68 13l-7.3 8.5H4.8l5.96-6.93 4.76 6.93zM7.8 4.03l10.93 15.94H16.3L5.38 4.03z',
     masonry: 'M3 3h8v10H3V3zm10 0h8v6h-8V3zM3 15h8v6H3v-6zm10-4h8v10h-8V11z',
+    lists: 'M3 4.5C3 3.12 4.12 2 5.5 2h13C19.88 2 21 3.12 21 4.5v15c0 1.38-1.12 2.5-2.5 2.5h-13C4.12 22 3 20.88 3 19.5v-15zM5.5 4c-.28 0-.5.22-.5.5v15c0 .28.22.5.5.5h13c.28 0 .5-.22.5-.5v-15c0-.28-.22-.5-.5-.5h-13zM16 10H8V8h8v2zm-8 2h8v2H8v-2zm0 4h5v2H8v-2z',
     mediaPhoto: 'M3 5.5C3 4.119 4.119 3 5.5 3h13C19.881 3 21 4.119 21 5.5v13c0 1.381-1.119 2.5-2.5 2.5h-13C4.119 21 3 19.881 3 18.5v-13zM5.5 5c-.276 0-.5.224-.5.5v9.086l3-3 3 3 5-5 3 3V5.5c0-.276-.224-.5-.5-.5h-13zM19 15.414l-3-3-5 5-3-3-3 3V18.5c0 .276.224.5.5.5h13c.276 0 .5-.224.5-.5v-3.086zM9.75 7C8.784 7 8 7.784 8 8.75s.784 1.75 1.75 1.75 1.75-.784 1.75-1.75S10.716 7 9.75 7z',
     moreDots: 'M3 12c0-1.1.9-2 2-2s2 .9 2 2-.9 2-2 2-2-.9-2-2zm9 2c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm7 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2z',
     maximize: 'M4 4h6v2H6v4H4V4zm10 0h6v6h-2V6h-4V4zM4 14h2v4h4v2H4v-6zm14 4v-4h2v6h-6v-2h4z',
@@ -34591,7 +34644,7 @@
       if (!anchor || !anchor.entryKey) return null;
       const item = itemByKey.get(anchor.entryKey);
       if (!item) return null;
-      return Math.max(0, Math.round(item.top - anchor.offsetInView - stickyInset));
+      return Math.round(item.top - anchor.offsetInView - stickyInset);
     };
 
     return {
@@ -34662,12 +34715,22 @@
 
     const getSnapshot = () => {
       if (!scroller || !scroller.isConnected) {
-        return { scrollTop: 0, localTop: 0, localBottom: viewportHeight, viewportHeight, velocity: 0, stageOffsetTop };
+        return {
+          scrollTop: 0,
+          rawLocalTop: -stageOffsetTop,
+          localTop: 0,
+          localBottom: viewportHeight,
+          viewportHeight,
+          velocity: 0,
+          stageOffsetTop,
+        };
       }
       const st = scroller.scrollTop || 0;
-      const localTop = Math.max(0, st - stageOffsetTop);
+      const rawLocalTop = st - stageOffsetTop;
+      const localTop = Math.max(0, rawLocalTop);
       return {
         scrollTop: st,
+        rawLocalTop,
         localTop,
         localBottom: localTop + viewportHeight,
         viewportHeight,
@@ -36974,6 +37037,18 @@
     onRetry,
   }) {
     const NATIVE_STICKY_INSET = 53;
+    const getStickyInset = () => {
+      try {
+        const primary = getPrimaryColumn();
+        const wrap = primary && primary.firstElementChild;
+        const first = wrap && wrap.firstElementChild;
+        if (first && getComputedStyle(first).position === 'sticky') {
+          const h = Math.round(first.getBoundingClientRect().height || 0);
+          if (h >= 40 && h <= 160) return h;
+        }
+      } catch (_) {}
+      return NATIVE_STICKY_INSET;
+    };
     let hostEl = null;
     let rootEl = null;
     let stageWrap = null;
@@ -37306,9 +37381,13 @@
       const entries = store.getEntries('all');
 
       if (needsFullReflow) {
-        const anchor = preserveAnchor
-          ? layout.captureAnchor(scrollAdapter.getSnapshot().localTop, NATIVE_STICKY_INSET)
-          : null;
+        const stickyInset = getStickyInset();
+        const preSnap = scrollAdapter.getSnapshot();
+        const hasScrolledIntoFeed = preSnap.rawLocalTop + stickyInset > 0;
+        const anchor =
+          preserveAnchor && hasScrolledIntoFeed
+            ? layout.captureAnchor(preSnap.rawLocalTop, stickyInset)
+            : null;
         const widthChanged = Math.abs(availW - lastLayoutWidth) >= 2 || targetCols !== lastLayoutCols;
 
         const res = layout.layoutAll({
@@ -37336,7 +37415,7 @@
           }
         }
         if (anchor) {
-          const nextLocalTop = layout.resolveAnchorScrollTop(anchor, NATIVE_STICKY_INSET);
+          const nextLocalTop = layout.resolveAnchorScrollTop(anchor, stickyInset);
           if (nextLocalTop !== null) scrollAdapter.setLocalScrollTop(nextLocalTop);
         }
       } else {
@@ -37355,7 +37434,7 @@
     const scrollToEntryKey = (entryKey) => {
       const it = layout.getItem(entryKey);
       if (!it || !scrollAdapter) return;
-      scrollAdapter.setLocalScrollTop(Math.max(0, it.top - NATIVE_STICKY_INSET - 12));
+      scrollAdapter.setLocalScrollTop(it.top - getStickyInset() - 12);
       scheduleWindowRender();
     };
 
@@ -37518,11 +37597,14 @@
       getHostEl: () => hostEl,
       captureCurrentAnchor: () => {
         if (!scrollAdapter || !rootEl || !rootEl.isConnected) return null;
-        return layout.captureAnchor(scrollAdapter.getSnapshot().localTop, NATIVE_STICKY_INSET);
+        const stickyInset = getStickyInset();
+        const snap = scrollAdapter.getSnapshot();
+        if (snap.rawLocalTop + stickyInset <= 0) return null;
+        return layout.captureAnchor(snap.rawLocalTop, stickyInset);
       },
       restoreAnchor: (anchor) => {
         if (!anchor || !scrollAdapter || !rootEl || !rootEl.isConnected) return false;
-        const nextLocalTop = layout.resolveAnchorScrollTop(anchor, NATIVE_STICKY_INSET);
+        const nextLocalTop = layout.resolveAnchorScrollTop(anchor, getStickyInset());
         if (nextLocalTop === null) return false;
         scrollAdapter.setLocalScrollTop(nextLocalTop);
         scheduleWindowRender();
@@ -37539,9 +37621,209 @@
     };
   }
 
-  // ---- Phase 1B: Profile Media Timeline Adapter & Classic Fiber Pager -----
-  const MASONRY_PROFILE_MEDIA_GQL_RE =
-    /\/graphql\/[^/]+\/(UserMedia|UserPhotoTimeline|UserVideoTimeline)(?:[/?#]|$)/i;
+  // ---- Phase 1B & Phase 2: Multi-Route Timeline Adapters, Redux Hydrator & Classic Fiber Pager ----
+  const MASONRY_TIMELINE_GQL_RE =
+    /\/graphql\/[^/]+\/(UserMedia|UserPhotoTimeline|UserVideoTimeline|Bookmarks|SearchTimeline|ListLatestTweetsTimeline|Likes)(?:[/?#]|$)/i;
+
+  function parseGqlVariablesFromUrl(urlStr) {
+    try {
+      const u = new URL(urlStr, location.origin);
+      const raw = u.searchParams.get('variables');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  let cachedClassicReduxRoot = null;
+  let cachedClassicReduxStore = null;
+
+  function findClassicReduxStore() {
+    const root = document.getElementById('react-root');
+    if (!root) return null;
+    if (cachedClassicReduxRoot === root && cachedClassicReduxStore) {
+      return cachedClassicReduxStore;
+    }
+    let f = null;
+    try {
+      for (const k of Object.keys(root)) {
+        if (k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$')) {
+          f = root[k];
+          break;
+        }
+      }
+    } catch (_) {
+      return null;
+    }
+    if (!f) return null;
+    const queue = [f];
+    const seen = new Set();
+    let store = null;
+    for (let steps = 0; queue.length > 0 && steps < 420 && !store; steps++) {
+      const cur = queue.shift();
+      if (!cur || seen.has(cur)) continue;
+      seen.add(cur);
+      const p = cur.memoizedProps;
+      if (p && p.store && typeof p.store.getState === 'function') {
+        store = p.store;
+        break;
+      }
+      if (p && p.value && p.value.store && typeof p.value.store.getState === 'function') {
+        store = p.value.store;
+        break;
+      }
+      if (cur.child) queue.push(cur.child);
+      if (cur.sibling) queue.push(cur.sibling);
+    }
+    if (store) {
+      cachedClassicReduxRoot = root;
+      cachedClassicReduxStore = store;
+    }
+    return store;
+  }
+
+  function parseClassicReduxTimeline(timelineId, keyPrefix) {
+    if (!timelineId) return null;
+    const reduxStore = findClassicReduxStore();
+    if (!reduxStore) return null;
+    let st = null;
+    try {
+      st = reduxStore.getState();
+    } catch (_) {
+      return null;
+    }
+    const urt = st && st.urt && st.urt[timelineId];
+    if (!urt || !Array.isArray(urt.entries)) return null;
+    const twMap = (st.entities && st.entities.tweets && st.entities.tweets.entities) || {};
+    const userMap = (st.entities && st.entities.users && st.entities.users.entities) || {};
+
+    const buildGqlLikeFromRedux = (tid, depth = 0) => {
+      const tw = tid ? twMap[String(tid)] : null;
+      if (!tw || typeof tw !== 'object') return null;
+      const u = (tw.user && userMap[String(tw.user)]) || {};
+      const legacy = { ...tw, id_str: String(tw.id_str || tid) };
+      if (depth === 0 && tw.retweeted_status && twMap[String(tw.retweeted_status)]) {
+        const inner = buildGqlLikeFromRedux(tw.retweeted_status, 1);
+        if (inner) legacy.retweeted_status_result = { result: inner };
+      }
+      const wrapped = {
+        rest_id: String(tw.id_str || tid),
+        legacy,
+        core: {
+          user_results: {
+            result: {
+              rest_id: String(u.id_str || tw.user || ''),
+              is_blue_verified: Boolean(u.is_blue_verified),
+              legacy: u,
+            },
+          },
+        },
+        views: tw.views || tw.ext_views || undefined,
+        card: tw.card || undefined,
+        note_tweet: tw.note_tweet || undefined,
+      };
+      if (depth === 0 && tw.quoted_status && twMap[String(tw.quoted_status)]) {
+        const qInner = buildGqlLikeFromRedux(tw.quoted_status, 1);
+        if (qInner) wrapped.quoted_status_result = { result: qInner };
+      }
+      return wrapped;
+    };
+
+    const items = [];
+    const seen = new Set();
+    let bottomCursor = '';
+    let hasTopCursorOnly = false;
+
+    const pushTid = (tid, entryId) => {
+      if (!tid) return;
+      if (typeof entryId === 'string' && /^promoted-/i.test(entryId)) return;
+      const rawTw = buildGqlLikeFromRedux(tid, 0);
+      if (!rawTw) return;
+      const model = parseSingleTweetModel(rawTw, 0);
+      if (!model || !model.tweetId || seen.has(model.tweetId)) return;
+      seen.add(model.tweetId);
+      const rawRedux = twMap[String(model.tweetId)] || twMap[String(tid)];
+      model.favorited =
+        rawRedux && typeof rawRedux.favorited === 'boolean' ? rawRedux.favorited : null;
+      const norm = normalizeLegacyTweetToMasonry(model, keyPrefix);
+      if (norm) items.push(norm);
+    };
+
+    const inspectReduxEntry = (entry) => {
+      if (!entry || typeof entry !== 'object') return;
+      const eid = String(entry.entryId || '');
+      if (/^promoted-/i.test(eid)) return;
+      const c = entry.content;
+      if (!c || typeof c !== 'object') return;
+      if (c.promotedMetadata) return;
+      const eType = String(entry.type || '');
+      if (eType === 'timelineCursor') {
+        const curType = String(c.cursorType || '');
+        if (curType === 'Bottom' || /^cursor-bottom-/i.test(eid)) {
+          bottomCursor = String(c.value || '');
+        } else if (curType === 'Top' || /^cursor-top-/i.test(eid)) {
+          hasTopCursorOnly = true;
+        }
+        return;
+      }
+      if (eType === 'tweet') {
+        pushTid(c.id || c.tweetId, eid);
+        return;
+      }
+      if (eType === 'timelineModule' && Array.isArray(c.items)) {
+        for (let j = 0; j < c.items.length; j++) {
+          const it = c.items[j];
+          if (!it || typeof it !== 'object') continue;
+          const itEid = String(it.entryId || eid);
+          if (/^promoted-/i.test(itEid)) continue;
+          const ic = it.content;
+          if (!ic || ic.promotedMetadata) continue;
+          if (it.type === 'tweet') pushTid(ic.id || ic.tweetId, itEid);
+        }
+      }
+    };
+
+    if (urt.pinnedEntry) inspectReduxEntry(urt.pinnedEntry);
+    for (let i = 0; i < urt.entries.length; i++) inspectReduxEntry(urt.entries[i]);
+
+    return { items, bottomCursor, hasTopCursorOnly };
+  }
+
+  function findMasonryTimelineSection(primary, routeKind) {
+    if (!primary) return null;
+    // Find page-level header tablist (strictly outside any <section> so tweet media carousels never match)
+    const tablists = Array.from(primary.querySelectorAll('[role="tablist"]'));
+    const headerTablist = tablists.find((el) => !el.closest('section')) || null;
+
+    // On /i/history (Bookmarks), clicking "Search bookmarks" removes the tablist and shows a search input
+    // without changing the URL; yield cleanly so native bookmark search stays unobstructed.
+    if (routeKind === 'bookmarks' && !headerTablist) {
+      const hasBmSearchInput = Boolean(
+        primary.querySelector('input[type="text"], input[role="textbox"], input[type="search"]')
+      );
+      if (hasBmSearchInput) return { nativeSec: null, tablist: null, bookmarkSearchActive: true };
+    }
+
+    if (routeKind === 'lists') {
+      const sections = Array.from(primary.querySelectorAll('section'));
+      for (const sec of sections) {
+        if (
+          sec.id === 'xenh-masonry-host' ||
+          sec.id === 'xenh-profile-likes-feed' ||
+          sec.closest('#xenh-masonry-host, #xenh-profile-likes-feed')
+        ) {
+          continue;
+        }
+        return { nativeSec: sec, tablist: null, bookmarkSearchActive: false };
+      }
+      return { nativeSec: null, tablist: null, bookmarkSearchActive: false };
+    }
+
+    const nativeSec = findProfileTimelineSection(primary, headerTablist);
+    return { nativeSec, tablist: headerTablist, bookmarkSearchActive: false };
+  }
 
   function parseMasonryTimelinePayload(rawData, keyPrefix = 'media') {
     const json =
@@ -37716,7 +37998,7 @@
 
   // ---- Top-level DI Feature Coordinator -----------------------------------
   function createMasonryFeature() {
-    const MAX_CACHED_SESSIONS = 4;
+    const MAX_CACHED_SESSIONS = 5;
     const store = createFeedStore();
     const layout = createMasonryLayoutEngine();
     const media = createMediaPlaybackController({
@@ -37724,26 +38006,33 @@
     });
     const sectionGuard = createNativeSectionGuard();
 
-    const profileMediaSessions = new Map(); // feedKey -> sessionObj (LRU)
-    let activeMode = ''; // '' | 'likes' | 'profile_media'
+    const timelineSessions = new Map(); // feedKey -> sessionObj (LRU)
+    let activeMode = ''; // '' | 'likes' | 'timeline'
     let activeLikesCtx = null; // { route, hostEl, tablist, anchorLink }
-    let activeMediaCtx = null; // { route, feedKey, hostEl, nativeSec, tablist, anchorLink }
+    let activeTimelineCtx = null; // { route, feedKey, hostEl, nativeSec, tablist, anchorLink }
     let lastLikesSig = '';
-    let lastMediaSig = '';
-    let lastChordKey = '';
-    let lastChordAt = 0;
-    let mediaRateLimitedUntil = 0;
+    let lastTimelineSig = '';
+    let timelineRateLimitedUntil = 0;
 
-    const getOrCreateMediaSession = (feedKey, accountUid) => {
-      let sess = profileMediaSessions.get(feedKey);
+    const getOrCreateTimelineSession = (feedKey, accountUid, routeMeta = null) => {
+      let sess = timelineSessions.get(feedKey);
       if (sess) {
         // Refresh LRU recency
-        profileMediaSessions.delete(feedKey);
-        profileMediaSessions.set(feedKey, sess);
+        timelineSessions.delete(feedKey);
+        timelineSessions.set(feedKey, sess);
+        if (routeMeta && routeMeta.capabilities) {
+          sess.capabilities = routeMeta.capabilities;
+        }
         return sess;
       }
       sess = {
         feedKey,
+        routeKind: (routeMeta && routeMeta.kind) || '',
+        pageKey: (routeMeta && routeMeta.pageKey) || '',
+        capabilities: (routeMeta && routeMeta.capabilities) || {
+          nativePagination: true,
+          directPagination: true,
+        },
         accountUid,
         entries: [],
         tweets: [],
@@ -37755,27 +38044,126 @@
         error: '',
         lastReqMeta: null, // { url, method, opName }
         savedAnchor: null,
+        savedLayoutWidth: 0,
+        savedLayoutCols: 0,
         emptyPages: 0,
         nativePendingUntil: 0,
         updatedAt: Date.now(),
       };
-      if (profileMediaSessions.size >= MAX_CACHED_SESSIONS) {
-        const oldestKey = profileMediaSessions.keys().next().value;
-        if (oldestKey !== undefined) profileMediaSessions.delete(oldestKey);
+      if (timelineSessions.size >= MAX_CACHED_SESSIONS) {
+        const oldestKey = timelineSessions.keys().next().value;
+        if (oldestKey !== undefined) timelineSessions.delete(oldestKey);
       }
-      profileMediaSessions.set(feedKey, sess);
+      timelineSessions.set(feedKey, sess);
       return sess;
     };
 
-    const resolveProfileMediaRoute = (preRoute) => {
+    const normalizeSearchProduct = (rawF) => {
+      const f = String(rawF || '').trim().toLowerCase();
+      if (!f || f === 'top') return 'top';
+      if (f === 'live' || f === 'latest') return 'live';
+      if (f === 'media') return 'media';
+      // Exclude non-tweet tabs ('user', 'people', 'list', 'lists', etc.)
+      return '';
+    };
+
+    const buildSearchFeedKey = (rawQuery, product, searchStr, uid) => {
+      const qNorm = String(rawQuery || '').trim().toLowerCase();
+      let filterFlags = '';
+      try {
+        const sp = new URLSearchParams(searchStr || '');
+        const pf = sp.get('pf') === 'on' ? ':pf' : '';
+        const lf = sp.get('lf') === 'on' ? ':lf' : '';
+        filterFlags = pf + lf;
+      } catch (_) {}
+      return `search:${product}:${qNorm}${filterFlags}:${uid}`;
+    };
+
+    const resolveTimelineRoute = (preRoute) => {
       if (isInlineLikesViewRequested()) return null;
-      const r = preRoute || parseProfileRoute();
-      if (!r || !r.handle || !r.isMediaSub) return null;
-      const subFilter = String(r.activeMediaKind || 'videos').toLowerCase();
-      if (subFilter === 'live') return null;
       const uid = String(getLoggedInUserId() || '');
-      const feedKey = `profile_media:${r.handle.toLowerCase()}:${subFilter}:${uid}`;
-      return { handle: r.handle, subFilter, feedKey, accountUid: uid };
+      const pathname = String(location.pathname || '');
+      const search = String(location.search || '');
+
+      // 1. Bookmarks (/i/bookmarks or Classic X redirect /i/history)
+      if (/^\/i\/(?:bookmarks|history)\/?$/i.test(pathname)) {
+        return {
+          kind: 'bookmarks',
+          pageKey: 'bookmarks',
+          feedKey: `bookmarks:${uid}`,
+          capabilities: { nativePagination: true, directPagination: true },
+          accountUid: uid,
+          handle: '',
+        };
+      }
+
+      // 2. History Likes (/i/history/likes, native redirect from /<self>/likes)
+      if (/^\/i\/history\/likes\/?$/i.test(pathname)) {
+        return {
+          kind: 'history_likes',
+          pageKey: 'profileLikes',
+          feedKey: `history_likes:${uid}`,
+          capabilities: { nativePagination: true, directPagination: true },
+          accountUid: uid,
+          handle: '',
+        };
+      }
+
+      // 3. Search (/search?q=... — strictly allowlist tweet tabs: top / live / media)
+      if (/^\/search\/?$/i.test(pathname)) {
+        try {
+          const sp = new URLSearchParams(search);
+          const q = String(sp.get('q') || '').trim();
+          const product = normalizeSearchProduct(sp.get('f'));
+          if (q && product) {
+            return {
+              kind: 'search',
+              pageKey: 'search',
+              query: q,
+              product,
+              feedKey: buildSearchFeedKey(q, product, search, uid),
+              // Phase 0 Gate 2 verified: SearchTimeline Direct without x-client-transaction-id returns 404.
+              capabilities: { nativePagination: true, directPagination: false },
+              accountUid: uid,
+              handle: '',
+            };
+          }
+        } catch (_) {}
+        return null;
+      }
+
+      // 4. Lists (/i/lists/<numeric_id> — exclude /members, /followers, /<handle>/lists)
+      const listMatch = pathname.match(/^\/i\/lists\/(\d+)\/?$/i);
+      if (listMatch) {
+        const listId = listMatch[1];
+        return {
+          kind: 'lists',
+          pageKey: 'lists',
+          listId,
+          feedKey: `list:${listId}:${uid}`,
+          capabilities: { nativePagination: true, directPagination: true },
+          accountUid: uid,
+          handle: '',
+        };
+      }
+
+      // 5. Profile Media (/<handle>/media — photos & videos, exclude live)
+      const r = preRoute || parseProfileRoute();
+      if (r && r.handle && r.isMediaSub) {
+        const subFilter = String(r.activeMediaKind || 'videos').toLowerCase();
+        if (subFilter === 'live') return null;
+        return {
+          kind: 'profile_media',
+          pageKey: 'profileMedia',
+          handle: r.handle,
+          subFilter,
+          feedKey: `profile_media:${r.handle.toLowerCase()}:${subFilter}:${uid}`,
+          capabilities: { nativePagination: true, directPagination: true },
+          accountUid: uid,
+        };
+      }
+
+      return null;
     };
 
     const actions = createMasonryActions({
@@ -37788,24 +38176,24 @@
             handle: activeLikesCtx.route ? activeLikesCtx.route.handle : '',
           };
         }
-        if (activeMode === 'profile_media' && activeMediaCtx) {
+        if (activeMode === 'timeline' && activeTimelineCtx) {
           return {
-            tablist: activeMediaCtx.tablist,
-            anchorLink: activeMediaCtx.anchorLink,
-            handle: activeMediaCtx.route ? activeMediaCtx.route.handle : '',
+            tablist: activeTimelineCtx.tablist,
+            anchorLink: activeTimelineCtx.anchorLink,
+            handle: activeTimelineCtx.route ? activeTimelineCtx.route.handle || '' : '',
           };
         }
         return null;
       },
     });
 
-    const pushMediaSessionToStore = (sess, { forceReplace = false } = {}) => {
-      if (!sess || !activeMediaCtx || activeMediaCtx.feedKey !== sess.feedKey) return;
+    const pushTimelineSessionToStore = (sess, { forceReplace = false } = {}) => {
+      if (!sess || !activeTimelineCtx || activeTimelineCtx.feedKey !== sess.feedKey) return;
       const firstKey = sess.entries[0] ? sess.entries[0].key : '';
       const lastKey = sess.entries.length > 0 ? sess.entries[sess.entries.length - 1].key : '';
       const sig = `${sess.feedKey}|${sess.entries.length}|${firstKey}|${lastKey}|${sess.loading ? 1 : 0}|${sess.error}|${sess.reachedEnd ? 1 : 0}|${sess.bottomCursor}`;
-      if (!forceReplace && sig === lastMediaSig && store.getFeedKey() === sess.feedKey) return;
-      lastMediaSig = sig;
+      if (!forceReplace && sig === lastTimelineSig && store.getFeedKey() === sess.feedKey) return;
+      lastTimelineSig = sig;
       const needReplace =
         forceReplace ||
         store.getFeedKey() !== sess.feedKey ||
@@ -37825,80 +38213,7 @@
       });
     };
 
-    const requestProfileMediaNextPage = async () => {
-      if (activeMode !== 'profile_media' || !activeMediaCtx) return;
-      const sess = profileMediaSessions.get(activeMediaCtx.feedKey);
-      if (!sess || sess.loading || sess.reachedEnd) return;
-      const now = Date.now();
-      if (mediaRateLimitedUntil > now) return;
-      if (sess.nativePendingUntil > now) return;
-
-      // Priority 1: Classic X native pagination callback (onNearBottom) — 0 scrollY movement, official headers!
-      const ctrl = findClassicTimelineController(activeMediaCtx.nativeSec);
-      if (ctrl) {
-        if (ctrl.bottomFetchStatus === 'loading') return;
-        sess.loading = true;
-        sess.error = '';
-        sess.nativePendingUntil = now + 4500;
-        pushMediaSessionToStore(sess);
-        try {
-          ctrl.onNearBottom();
-          // Safety release if X's native callback was a no-op (e.g. reached end)
-          setTimeout(() => {
-            if (sess.loading && Date.now() >= sess.nativePendingUntil - 200) {
-              sess.loading = false;
-              pushMediaSessionToStore(sess);
-            }
-          }, 4500);
-          return;
-        } catch (_) {
-          sess.loading = false;
-          sess.nativePendingUntil = 0;
-        }
-      }
-
-      // Priority 2: Direct pagination via captured endpoint + bottomCursor (no fake x-client-transaction-id)
-      if (!sess.lastReqMeta || !sess.bottomCursor) return;
-      const myUid = getLoggedInUserId();
-      if (!myUid) return;
-      const reqCursor = sess.bottomCursor;
-      sess.loading = true;
-      sess.error = '';
-      pushMediaSessionToStore(sess);
-      try {
-        const u = new URL(sess.lastReqMeta.url, location.origin);
-        const rawVars = u.searchParams.get('variables');
-        const vars = rawVars ? JSON.parse(rawVars) : {};
-        vars.cursor = reqCursor;
-        u.searchParams.set('variables', JSON.stringify(vars));
-        const res = await xApi(u.toString(), {
-          method: sess.lastReqMeta.method || 'GET',
-          contentType: 'application/json',
-          timeoutMs: 15_000,
-          expectedAccountUid: myUid,
-        });
-        if (getLoggedInUserId() !== myUid || !profileMediaSessions.has(sess.feedKey)) return;
-        if (!res.ok || !res.data) {
-          if (res.status === 429) {
-            mediaRateLimitedUntil = res.rateLimitedUntil || Date.now() + 60_000;
-            const waitSec = Math.max(5, Math.ceil((mediaRateLimitedUntil - Date.now()) / 1000));
-            sess.error = t('likes_rl_err', { sec: waitSec });
-          } else {
-            sess.error = t('likes_net_err');
-          }
-          return;
-        }
-        ingestParsedMediaPage(sess, res.data, reqCursor);
-      } catch (_) {
-        sess.error = t('likes_net_err');
-      } finally {
-        sess.loading = false;
-        pushMediaSessionToStore(sess);
-      }
-    };
-
-    const ingestParsedMediaPage = (sess, rawData, prevCursor = '') => {
-      const parsed = parseMasonryTimelinePayload(rawData, `pm:${sess.feedKey}`);
+    const ingestParsedPayload = (sess, parsed, reqCursor = '') => {
       if (!parsed) return 0;
       let added = 0;
       for (let i = 0; i < parsed.items.length; i++) {
@@ -37911,21 +38226,20 @@
         added++;
       }
       if (added > 0) sess.emptyPages = 0;
-      else sess.emptyPages++;
+      else if (reqCursor) sess.emptyPages++;
 
       if (parsed.bottomCursor) {
-        const fresh =
-          parsed.bottomCursor !== prevCursor &&
-          !parsed.bottomCursor.startsWith('0|') &&
-          !parsed.bottomCursor.startsWith('-1|');
-        if (fresh && (added > 0 || sess.emptyPages < 3)) {
+        const isTerminalCursor =
+          parsed.bottomCursor.startsWith('0|') || parsed.bottomCursor.startsWith('-1|');
+        const stalled = Boolean(reqCursor && parsed.bottomCursor === reqCursor);
+        if (!isTerminalCursor && !stalled && (added > 0 || !reqCursor || sess.emptyPages < 3)) {
           sess.bottomCursor = parsed.bottomCursor;
           sess.reachedEnd = false;
-        } else {
+        } else if (reqCursor || isTerminalCursor) {
           sess.bottomCursor = '';
           sess.reachedEnd = true;
         }
-      } else if (added === 0 && sess.entries.length > 0 && !parsed.hasTopCursorOnly) {
+      } else if (added === 0 && sess.entries.length > 0 && !parsed.hasTopCursorOnly && reqCursor) {
         sess.reachedEnd = true;
       }
       sess.loading = false;
@@ -37933,6 +38247,94 @@
       sess.error = '';
       sess.updatedAt = Date.now();
       return added;
+    };
+
+    const ingestParsedTimelinePage = (sess, rawData, reqCursor = '') => {
+      const parsed = parseMasonryTimelinePayload(rawData, `tl:${sess.feedKey}`);
+      return ingestParsedPayload(sess, parsed, reqCursor);
+    };
+
+    const hydrateSessionFromClassicRedux = (sess, nativeSec) => {
+      if (!sess || !nativeSec) return 0;
+      const ctrl = findClassicTimelineController(nativeSec);
+      const timelineId = ctrl && ctrl.timelineId ? ctrl.timelineId : '';
+      if (!timelineId) return 0;
+      const parsed = parseClassicReduxTimeline(timelineId, `tl:${sess.feedKey}`);
+      if (!parsed || parsed.items.length === 0) return 0;
+      return ingestParsedPayload(sess, parsed, '');
+    };
+
+    const requestTimelineNextPage = async () => {
+      if (activeMode !== 'timeline' || !activeTimelineCtx) return;
+      const sess = timelineSessions.get(activeTimelineCtx.feedKey);
+      if (!sess || sess.loading || sess.reachedEnd) return;
+      const now = Date.now();
+      if (timelineRateLimitedUntil > now) return;
+      if (sess.nativePendingUntil > now) return;
+
+      // Priority 1: Classic X native pagination callback (onNearBottom) — 0 scrollY movement, official headers!
+      const ctrl = findClassicTimelineController(activeTimelineCtx.nativeSec);
+      if (ctrl) {
+        if (ctrl.bottomFetchStatus === 'loading') return;
+        sess.loading = true;
+        sess.error = '';
+        sess.nativePendingUntil = now + 4500;
+        pushTimelineSessionToStore(sess);
+        try {
+          ctrl.onNearBottom();
+          // Safety release if X's native callback was a no-op (e.g. reached end)
+          setTimeout(() => {
+            if (sess.loading && Date.now() >= sess.nativePendingUntil - 200) {
+              sess.loading = false;
+              pushTimelineSessionToStore(sess);
+            }
+          }, 4500);
+          return;
+        } catch (_) {
+          sess.loading = false;
+          sess.nativePendingUntil = 0;
+        }
+      }
+
+      // Priority 2: Direct pagination via captured endpoint + bottomCursor (only for routes verified Direct-capable)
+      if (!sess.capabilities || !sess.capabilities.directPagination) return;
+      if (!sess.lastReqMeta || !sess.bottomCursor) return;
+      const myUid = getLoggedInUserId();
+      if (!myUid) return;
+      const reqCursor = sess.bottomCursor;
+      sess.loading = true;
+      sess.error = '';
+      pushTimelineSessionToStore(sess);
+      try {
+        const u = new URL(sess.lastReqMeta.url, location.origin);
+        const rawVars = u.searchParams.get('variables');
+        const vars = rawVars ? JSON.parse(rawVars) : {};
+        vars.cursor = reqCursor;
+        u.searchParams.set('variables', JSON.stringify(vars));
+        const res = await xApi(u.toString(), {
+          method: sess.lastReqMeta.method || 'GET',
+          contentType: 'application/json',
+          timeoutMs: 15_000,
+          expectedAccountUid: myUid,
+        });
+        if (getLoggedInUserId() !== myUid || !timelineSessions.has(sess.feedKey)) return;
+        if (!res.ok || !res.data) {
+          if (res.status === 429) {
+            timelineRateLimitedUntil = res.rateLimitedUntil || Date.now() + 60_000;
+            const waitSec = Math.max(5, Math.ceil((timelineRateLimitedUntil - Date.now()) / 1000));
+            sess.error = t('likes_rl_err', { sec: waitSec });
+          } else {
+            sess.error = t('likes_net_err');
+          }
+          return;
+        }
+        ingestParsedTimelinePage(sess, res.data, reqCursor);
+      } catch (_) {
+        sess.error = t('likes_net_err');
+      } finally {
+        sess.loading = false;
+        pushTimelineSessionToStore(sess);
+      }
     };
 
     const view = createVirtualMasonryView({
@@ -37943,16 +38345,16 @@
       onRequestNextPage: () => {
         if (activeMode === 'likes' && activeLikesCtx && activeLikesCtx.route) {
           fetchProfileLikesPage(activeLikesCtx.route, { reset: false });
-        } else if (activeMode === 'profile_media') {
-          requestProfileMediaNextPage();
+        } else if (activeMode === 'timeline') {
+          requestTimelineNextPage();
         }
       },
       onRetry: () => {
         if (activeMode === 'likes' && activeLikesCtx && activeLikesCtx.route) {
           const il = state.inlineLikes;
           fetchProfileLikesPage(activeLikesCtx.route, { reset: il.items.length === 0 });
-        } else if (activeMode === 'profile_media') {
-          requestProfileMediaNextPage();
+        } else if (activeMode === 'timeline') {
+          requestTimelineNextPage();
         }
       },
     });
@@ -37981,15 +38383,34 @@
       onConfigChanged('enableMasonryFeed');
     };
 
-    const wantsObserveGqlUrl = (urlStr) =>
-      Boolean(isSupportedFrontend() && urlStr && MASONRY_PROFILE_MEDIA_GQL_RE.test(urlStr));
+    const pageKeyForGqlOp = (opName) => {
+      if (!opName) return '';
+      if (/^(?:UserMedia|UserPhotoTimeline|UserVideoTimeline)$/i.test(opName)) return 'profileMedia';
+      if (/^Bookmarks$/i.test(opName)) return 'bookmarks';
+      if (/^SearchTimeline$/i.test(opName)) return 'search';
+      if (/^ListLatestTweetsTimeline$/i.test(opName)) return 'lists';
+      if (/^Likes$/i.test(opName)) return 'profileLikes';
+      return '';
+    };
+
+    const wantsObserveGqlUrl = (urlStr) => {
+      if (!isSupportedFrontend() || !state.config.enableMasonryFeed || !urlStr) return false;
+      const m = urlStr.match(MASONRY_TIMELINE_GQL_RE);
+      if (!m) return false;
+      const pk = pageKeyForGqlOp(m[1]);
+      return Boolean(pk && isPageEnabled(pk));
+    };
 
     const observeGqlResponse = (urlStr, raw, sendBody, method, routeHref, reqAccountUid) => {
       if (!wantsObserveGqlUrl(urlStr)) return;
       const liveUid = String(getLoggedInUserId() || '');
       const snapUid = String(reqAccountUid || '');
       if (snapUid && liveUid && snapUid !== liveUid) return;
-      // Match to profile media route from request dispatch time (prevent cross-tab pollution)
+
+      const opMatch = urlStr.match(MASONRY_TIMELINE_GQL_RE);
+      const opName = opMatch ? opMatch[1] : '';
+      if (!opName) return;
+
       let reqPath = location.pathname;
       let reqSearch = location.search;
       if (routeHref) {
@@ -37999,51 +38420,126 @@
           reqSearch = u.search;
         } catch (_) {}
       }
-      const m = reqPath.match(/^\/([A-Za-z0-9_]{1,15})\/media\/?$/i);
-      if (!m) return;
-      const handle = m[1];
-      const opMatch = urlStr.match(MASONRY_PROFILE_MEDIA_GQL_RE);
-      const opName = opMatch ? opMatch[1] : '';
-      let subFilter = 'videos';
-      if (/UserPhotoTimeline/i.test(opName)) {
-        subFilter = 'photos';
-      } else if (/UserVideoTimeline/i.test(opName)) {
-        subFilter = 'videos';
-      } else {
-        try {
-          const f = String(new URLSearchParams(reqSearch).get('filter') || '').trim().toLowerCase();
-          if (f === 'photo') subFilter = 'photos';
-        } catch (_) {}
-      }
-      const uid = liveUid;
-      const feedKey = `profile_media:${handle.toLowerCase()}:${subFilter}:${uid}`;
-      const sess = getOrCreateMediaSession(feedKey, uid);
-      sess.lastReqMeta = { url: urlStr, method: method || 'GET', opName };
-      ingestParsedMediaPage(sess, raw, sess.bottomCursor);
 
-      if (activeMode === 'profile_media' && activeMediaCtx && activeMediaCtx.feedKey === feedKey) {
-        pushMediaSessionToStore(sess);
+      const vars = parseGqlVariablesFromUrl(urlStr);
+      const reqCursor = typeof vars.cursor === 'string' ? vars.cursor : '';
+      let feedKey = '';
+      let routeMeta = null;
+
+      if (/^(?:UserMedia|UserPhotoTimeline|UserVideoTimeline)$/i.test(opName)) {
+        const m = reqPath.match(/^\/([A-Za-z0-9_]{1,15})\/media\/?$/i);
+        if (!m) return;
+        const handle = m[1];
+        let subFilter = 'videos';
+        if (/UserPhotoTimeline/i.test(opName)) {
+          subFilter = 'photos';
+        } else if (/UserVideoTimeline/i.test(opName)) {
+          subFilter = 'videos';
+        } else {
+          try {
+            const f = String(new URLSearchParams(reqSearch).get('filter') || '').trim().toLowerCase();
+            if (f === 'photo') subFilter = 'photos';
+          } catch (_) {}
+        }
+        feedKey = `profile_media:${handle.toLowerCase()}:${subFilter}:${liveUid}`;
+        routeMeta = {
+          kind: 'profile_media',
+          pageKey: 'profileMedia',
+          capabilities: { nativePagination: true, directPagination: true },
+        };
+      } else if (/^Bookmarks$/i.test(opName)) {
+        feedKey = `bookmarks:${liveUid}`;
+        routeMeta = {
+          kind: 'bookmarks',
+          pageKey: 'bookmarks',
+          capabilities: { nativePagination: true, directPagination: true },
+        };
+      } else if (/^Likes$/i.test(opName)) {
+        if (!/^\/i\/history\/likes\/?$/i.test(reqPath)) return;
+        feedKey = `history_likes:${liveUid}`;
+        routeMeta = {
+          kind: 'history_likes',
+          pageKey: 'profileLikes',
+          capabilities: { nativePagination: true, directPagination: true },
+        };
+      } else if (/^SearchTimeline$/i.test(opName)) {
+        const product = normalizeSearchProduct(
+          vars.product || (() => {
+            try {
+              return new URLSearchParams(reqSearch).get('f');
+            } catch (_) {
+              return '';
+            }
+          })()
+        );
+        if (!product) return; // Ignore People / Lists search tabs
+        const rawQuery =
+          (typeof vars.rawQuery === 'string' && vars.rawQuery.trim()) ||
+          (() => {
+            try {
+              return String(new URLSearchParams(reqSearch).get('q') || '').trim();
+            } catch (_) {
+              return '';
+            }
+          })();
+        if (!rawQuery) return;
+        feedKey = buildSearchFeedKey(rawQuery, product, reqSearch, liveUid);
+        routeMeta = {
+          kind: 'search',
+          pageKey: 'search',
+          capabilities: { nativePagination: true, directPagination: false },
+        };
+      } else if (/^ListLatestTweetsTimeline$/i.test(opName)) {
+        const listId =
+          (vars.listId && String(vars.listId)) ||
+          (() => {
+            const lm = reqPath.match(/^\/i\/lists\/(\d+)\/?$/i);
+            return lm ? lm[1] : '';
+          })();
+        if (!listId) return;
+        feedKey = `list:${listId}:${liveUid}`;
+        routeMeta = {
+          kind: 'lists',
+          pageKey: 'lists',
+          capabilities: { nativePagination: true, directPagination: true },
+        };
+      }
+
+      if (!feedKey) return;
+      const sess = getOrCreateTimelineSession(feedKey, liveUid, routeMeta);
+      sess.lastReqMeta = { url: urlStr, method: method || 'GET', opName };
+      ingestParsedTimelinePage(sess, raw, reqCursor);
+
+      if (activeMode === 'timeline' && activeTimelineCtx && activeTimelineCtx.feedKey === feedKey) {
+        pushTimelineSessionToStore(sess);
       }
     };
 
     const saveCurrentAnchor = () => {
-      if (activeMode === 'profile_media' && activeMediaCtx && view.isMounted()) {
-        const sess = profileMediaSessions.get(activeMediaCtx.feedKey);
+      if (activeMode === 'timeline' && activeTimelineCtx && view.isMounted()) {
+        const sess = timelineSessions.get(activeTimelineCtx.feedKey);
         if (sess) {
           const a = view.captureCurrentAnchor();
-          if (a) sess.savedAnchor = a;
+          if (a) {
+            sess.savedAnchor = a;
+            const ls = layout.getState();
+            sess.savedLayoutWidth = ls.containerWidth || 0;
+            sess.savedLayoutCols = ls.columnCount || 0;
+          }
         }
       }
     };
 
-    const removeProfileMediaHost = () => {
-      const el = document.getElementById('xenh-masonry-profile-host');
+    const removeTimelineHost = () => {
+      const el = document.getElementById('xenh-masonry-host');
       if (el) el.remove();
+      const legacyEl = document.getElementById('xenh-masonry-profile-host');
+      if (legacyEl) legacyEl.remove();
     };
 
     const syncLikes = ({ route, hostEl, tablist, anchorLink }) => {
       if (!hostEl) return;
-      if (activeMode === 'profile_media') {
+      if (activeMode === 'timeline') {
         deactivate({ restoreWindowScroll: false });
       }
       activeMode = 'likes';
@@ -38097,24 +38593,24 @@
       }
     };
 
-    const syncProfileMediaPage = (preRoute) => {
+    const syncTimelinePage = (preRoute) => {
       if (!isSupportedFrontend()) return;
-      const pmRoute = resolveProfileMediaRoute(preRoute);
-      if (!pmRoute) {
-        if (activeMode === 'profile_media') {
+      const tlRoute = resolveTimelineRoute(preRoute);
+      if (!tlRoute) {
+        if (activeMode === 'timeline') {
           deactivate({ restoreWindowScroll: false });
         } else {
-          removeProfileMediaHost();
+          removeTimelineHost();
           sectionGuard.release();
         }
         return;
       }
 
-      if (!state.config.enableMasonryFeed || !isPageEnabled('profileMedia')) {
-        if (activeMode === 'profile_media') {
+      if (!state.config.enableMasonryFeed || !isPageEnabled(tlRoute.pageKey)) {
+        if (activeMode === 'timeline') {
           deactivate({ restoreWindowScroll: true });
         } else {
-          removeProfileMediaHost();
+          removeTimelineHost();
           sectionGuard.release();
         }
         return;
@@ -38122,28 +38618,33 @@
 
       const primary = getPrimaryColumn() || document.querySelector('main');
       if (!primary) return;
-      const tablist = primary.querySelector('[role="tablist"]');
-      const nativeSec = findProfileTimelineSection(primary, tablist);
-      if (!nativeSec || !nativeSec.parentElement) return;
+      const { nativeSec, tablist, bookmarkSearchActive } = findMasonryTimelineSection(primary, tlRoute.kind);
+      if (bookmarkSearchActive || !nativeSec || !nativeSec.parentElement) {
+        if (activeMode === 'timeline') {
+          deactivate({ restoreWindowScroll: false });
+        } else {
+          removeTimelineHost();
+          sectionGuard.release();
+        }
+        return;
+      }
 
       ensureMasonryStyles();
-      let hostEl = document.getElementById('xenh-masonry-profile-host');
+      let hostEl = document.getElementById('xenh-masonry-host');
       if (!hostEl) {
         hostEl = markMasonryOwn(document.createElement('div'));
-        hostEl.id = 'xenh-masonry-profile-host';
+        hostEl.id = 'xenh-masonry-host';
         hostEl.setAttribute('role', 'region');
       }
 
-      // Active Masonry on Profile Media!
       const switchedFeed =
-        activeMode !== 'profile_media' || !activeMediaCtx || activeMediaCtx.feedKey !== pmRoute.feedKey;
+        activeMode !== 'timeline' || !activeTimelineCtx || activeTimelineCtx.feedKey !== tlRoute.feedKey;
       if (switchedFeed) {
         saveCurrentAnchor();
         if (activeMode === 'likes' && view.isMounted()) {
           view.dispose({ restoreWindowScroll: false });
         }
       }
-      // Position host right after collapsed native section
       if (hostEl.parentElement !== nativeSec.parentElement || nativeSec.nextSibling !== hostEl) {
         nativeSec.parentElement.insertBefore(hostEl, nativeSec.nextSibling);
       }
@@ -38152,37 +38653,52 @@
       refreshVideoVolumeFromNativeStorage();
       sectionGuard.hide(nativeSec);
 
-      const anchorLink = tablist ? tablist.querySelector('a[href]') : null;
-      activeMode = 'profile_media';
-      activeMediaCtx = {
-        route: pmRoute,
-        feedKey: pmRoute.feedKey,
+      const anchorLink =
+        (tablist && tablist.querySelector('a[href]')) || primary.querySelector('a[href]') || null;
+      activeMode = 'timeline';
+      activeTimelineCtx = {
+        route: tlRoute,
+        feedKey: tlRoute.feedKey,
         hostEl,
         nativeSec,
         tablist,
         anchorLink,
       };
 
-      const sess = getOrCreateMediaSession(pmRoute.feedKey, pmRoute.accountUid);
+      const sess = getOrCreateTimelineSession(tlRoute.feedKey, tlRoute.accountUid, tlRoute);
+
+      // Cold-start rescue: if Masonry was toggled on after page 1 already loaded in Classic X,
+      // hydrate losslessly from Classic X Redux store before mounting (0 extra network calls).
+      if (sess.entries.length === 0) {
+        hydrateSessionFromClassicRedux(sess, nativeSec);
+      }
+
       const justMounted = !view.isMounted() || view.getHostEl() !== hostEl;
       if (justMounted) {
         view.mount(hostEl);
       }
-      pushMediaSessionToStore(sess, { forceReplace: switchedFeed || justMounted });
+      pushTimelineSessionToStore(sess, { forceReplace: switchedFeed || justMounted });
 
-      // SPA Back Hot Recovery / Reflow Recovery: restore saved reading anchor if we returned to this feed!
+      // Level 1 (Hot) & Level 2 (Reflow) SPA Back Recovery:
+      // Ensure wide canvas reflow settles first, then scroll directly back to the saved ReadingAnchor.
       if ((switchedFeed || justMounted) && sess.savedAnchor && sess.entries.length > 0) {
         const saved = sess.savedAnchor;
         requestAnimationFrame(() => {
-          if (activeMode === 'profile_media' && activeMediaCtx && activeMediaCtx.feedKey === sess.feedKey) {
+          if (activeMode === 'timeline' && activeTimelineCtx && activeTimelineCtx.feedKey === sess.feedKey) {
+            view.reflowLayout({ force: false, preserveAnchor: false });
             view.restoreAnchor(saved);
           }
         });
       }
 
-      // Cold-start rescue if script loaded after initial XHR already finished before observer attached
-      if (sess.entries.length === 0 && !sess.loading && !sess.reachedEnd) {
-        requestProfileMediaNextPage();
+      // Secondary cold-start rescue if Redux was also empty while native cells already exist
+      if (
+        sess.entries.length === 0 &&
+        !sess.loading &&
+        !sess.reachedEnd &&
+        nativeSec.querySelector('[data-testid="cellInnerDiv"]')
+      ) {
+        requestTimelineNextPage();
       }
     };
 
@@ -38193,14 +38709,14 @@
       view.dispose({ restoreWindowScroll });
       sectionGuard.release();
       media.pauseAll();
-      if (activeMode === 'profile_media') {
-        removeProfileMediaHost();
+      if (activeMode === 'timeline') {
+        removeTimelineHost();
       }
       activeMode = '';
       activeLikesCtx = null;
-      activeMediaCtx = null;
+      activeTimelineCtx = null;
       lastLikesSig = '';
-      lastMediaSig = '';
+      lastTimelineSig = '';
     };
 
     const isFreshLikesSync = (route) => {
@@ -38216,24 +38732,24 @@
 
     const onAccountChange = () => {
       deactivate({ restoreWindowScroll: false });
-      profileMediaSessions.clear();
-      mediaRateLimitedUntil = 0;
+      timelineSessions.clear();
+      timelineRateLimitedUntil = 0;
       store.reset({ feedKey: '', accountUid: getLoggedInUserId() || '' });
       layout.clearHeightCache();
     };
 
     const onRouteChange = () => {
-      const pmRoute = resolveProfileMediaRoute();
+      const tlRoute = resolveTimelineRoute();
       if (activeMode === 'likes' && !isActiveForLikes()) {
         deactivate({ restoreWindowScroll: false });
-      } else if (activeMode === 'profile_media') {
-        if (!pmRoute || !state.config.enableMasonryFeed || !isPageEnabled('profileMedia')) {
+      } else if (activeMode === 'timeline') {
+        if (!tlRoute || !state.config.enableMasonryFeed || !isPageEnabled(tlRoute.pageKey)) {
           deactivate({ restoreWindowScroll: false });
-        } else if (activeMediaCtx && activeMediaCtx.feedKey !== pmRoute.feedKey) {
+        } else if (activeTimelineCtx && activeTimelineCtx.feedKey !== tlRoute.feedKey) {
           saveCurrentAnchor();
         }
-      } else if (!pmRoute) {
-        removeProfileMediaHost();
+      } else if (!tlRoute) {
+        removeTimelineHost();
         sectionGuard.release();
       }
     };
@@ -38244,14 +38760,19 @@
           deactivate({ restoreWindowScroll: true });
         } else if (activeMode === 'likes' && !isPageEnabled('profileLikes')) {
           deactivate({ restoreWindowScroll: true });
-        } else if (activeMode === 'profile_media' && !isPageEnabled('profileMedia')) {
+        } else if (
+          activeMode === 'timeline' &&
+          activeTimelineCtx &&
+          activeTimelineCtx.route &&
+          !isPageEnabled(activeTimelineCtx.route.pageKey)
+        ) {
           deactivate({ restoreWindowScroll: true });
         }
         if (isInlineLikesViewRequested()) {
           const r = parseProfileRoute();
           if (r) renderInlineLikesFeed(r);
         } else {
-          syncProfileMediaPage();
+          syncTimelinePage();
         }
       } else if (
         changedKey === 'masonryColumns' ||
@@ -38275,7 +38796,8 @@
       wantsObserveGqlUrl,
       observeGqlResponse,
       syncLikes,
-      syncProfileMediaPage,
+      syncTimelinePage,
+      syncProfileMediaPage: syncTimelinePage,
       deactivate,
       setMasonryEnabled,
       onAccountChange,
@@ -38284,7 +38806,8 @@
       getDebugStats: () => ({
         active: view.isMounted(),
         activeMode,
-        cachedSessions: profileMediaSessions.size,
+        routeKind: activeTimelineCtx && activeTimelineCtx.route ? activeTimelineCtx.route.kind : '',
+        cachedSessions: timelineSessions.size,
         store: {
           feedKey: store.getFeedKey(),
           allCount: store.getAllCount(),
@@ -42417,6 +42940,24 @@
         descKey: 'masonry_page_profile_likes_d',
         icon: ICONS.heart,
       },
+      {
+        key: 'bookmarks',
+        titleKey: 'masonry_page_bookmarks_t',
+        descKey: 'masonry_page_bookmarks_d',
+        icon: ICONS.bookmark,
+      },
+      {
+        key: 'search',
+        titleKey: 'masonry_page_search_t',
+        descKey: 'masonry_page_search_d',
+        icon: ICONS.search,
+      },
+      {
+        key: 'lists',
+        titleKey: 'masonry_page_lists_t',
+        descKey: 'masonry_page_lists_d',
+        icon: ICONS.lists,
+      },
     ];
     const pages = { ...DEFAULT_CONFIG.masonryPages, ...(state.config.masonryPages || {}) };
     const enabledCount = pageDefs.reduce((acc, p) => acc + (pages[p.key] !== false ? 1 : 0), 0);
@@ -44882,12 +45423,12 @@
         }
         if (typeof masonryFeature !== 'undefined' && masonryFeature) {
           try {
-            masonryFeature.syncProfileMediaPage(profileRoute);
+            masonryFeature.syncTimelinePage(profileRoute);
           } catch (_) {}
         }
       } else if (typeof masonryFeature !== 'undefined' && masonryFeature) {
         try {
-          masonryFeature.syncProfileMediaPage(null);
+          masonryFeature.syncTimelinePage(null);
         } catch (_) {}
       }
       if (hasMainAddedElement && cfg.hideInlineWhoToFollow) {

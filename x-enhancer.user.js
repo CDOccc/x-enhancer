@@ -36876,11 +36876,11 @@
     };
 
     const sampleCtx = {
-      handle: 'youlili0059',
-      name: '游离离',
+      handle: 'CDO_cc',
+      name: '橙兜',
       tweetId: '2120898321179185295',
       createdAt: '2026-12-15T06:30:22.000Z',
-      text: '#Kazuha 之前给生贺活动画的图',
+      text: '今天分享一组好看的图',
     };
 
     const syncPresetAndPreview = () => {

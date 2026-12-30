@@ -32,7 +32,7 @@ Una suite práctica para **X (Twitter)** con panel de control integrado — desc
 
 - Oculta banners de verificación en perfiles y tendencias promocionadas.
 
-- Oculta opcionalmente las sugerencias de «A quién seguir» en Inicio, Explorar y Perfil, así como las publicaciones de «Descubrir más» debajo de las respuestas.
+- Oculta opcionalmente las sugerencias de «A quién seguir» en Inicio, Explorar y Perfil, el flujo recomendado de «Qué está pasando» debajo de las tendencias en Explorar y «Descubrir más» debajo de las respuestas.
 
 #### Perfil y listas de seguimiento
 

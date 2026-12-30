@@ -36,7 +36,7 @@ A practical all-in-one userscript for **X (Twitter)** with an in-page control pa
 
 - Hide profile verification banners and promoted entries inside *What's happening*.
 
-- Optionally hide inline *Who to follow* blocks in Home, Explore, and Profile timelines, plus *Discover more* recommended posts below replies.
+- Optionally hide inline *Who to follow* blocks in Home, Explore, and Profile timelines, the *What's happening* recommended posts stream below Explore trends, and *Discover more* recommended posts below replies.
 
 ---
 

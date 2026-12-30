@@ -6,7 +6,7 @@
 // @name:ko            X (Twitter) 실용 확장 스위트
 // @name:es            X (Twitter) Suite de Mejoras
 // @namespace          https://greasyfork.org/users/1672847
-// @version            3.4.4
+// @version            3.4.5
 // @description        Practical X (Twitter) enhancement suite: HD media downloader with custom naming & multi-photo stitcher, ad blocker & multi-account sync, clean UI, profile media/likes tabs, follow filter & bio search, and rate-limit auto-retry.
 // @description:zh-CN  X (Twitter) 实用增强套件：原图/视频下载（支持自定义命名、子目录归档与多图拼图）、广告自动拉黑与跨账号同步、界面净化、主页展开媒体与恢复喜欢、关注筛选与简介搜索、限频自动重试。
 // @description:zh-TW  X (Twitter) 實用增強套件：原圖/影片下載（支援自訂命名、子資料夾歸檔與多圖拼圖）、自動廣告封鎖與跨帳號同步、介面淨化、個人檔案展開媒體與恢復喜歡、跟隨篩選與簡介搜尋、限流自動重試。
@@ -44,7 +44,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.4.4';
+  const SCRIPT_VERSION = '3.4.5';
   const pageWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
   const rawWin = pageWin && pageWin.wrappedJSObject ? pageWin.wrappedJSObject : pageWin;
   const hasExportFunction = typeof exportFunction === 'function';
@@ -309,6 +309,7 @@
     hideProfileVerifyUpsell: false, // 默认关闭：隐藏个人主页「你尚未通过认证」等升级认证推广卡片
     hideInlineWhoToFollow: false, // 默认关闭：隐藏主页、探索页与个人主页信息流中的推荐关注
     hideDiscoverMoreTweets: false, // 默认关闭：隐藏帖子详情页回复下方的「发现更多」推荐帖子
+    hideExploreWhatsHappening: false, // 默认关闭：隐藏探索页趋势下方的「有什么新鲜事」推荐帖子
     autoBlockUnfollowedAds: false, // 默认关闭，需用户在控制面板手动开启
     showAutoBlockToast: true,
     syncAdBlocksAcrossAccounts: false, // 默认关闭：跨账号自动批量拉黑属于自动化写操作，需用户手动开启
@@ -1339,8 +1340,13 @@
       Boolean(state.config.hideDiscoverMoreTweets) &&
       typeof STATUS_PATH_RE !== 'undefined' &&
       STATUS_PATH_RE.test(location.pathname || '');
+    const exploreWhActive =
+      Boolean(state.config.hideExploreWhatsHappening) &&
+      !isNewXWebFrontend() &&
+      isExploreForYouRoute();
     root.classList.toggle('xenh-hide-inline-wtf', inlineWtfActive);
     root.classList.toggle('xenh-hide-discover-more', discoverMoreActive);
+    root.classList.toggle('xenh-hide-explore-whats-happening', exploreWhActive);
   }
 
   function syncRootConfigClasses() {
@@ -1464,6 +1470,7 @@
       changedKey === 'hideProfileVerifyUpsell' ||
       changedKey === 'hideInlineWhoToFollow' ||
       changedKey === 'hideDiscoverMoreTweets' ||
+      changedKey === 'hideExploreWhatsHappening' ||
       changedKey === 'all'
     ) {
       runStep('applyRightSidebarHiding', applyRightSidebarHiding);
@@ -1471,6 +1478,7 @@
       runStep('applyProfileVerifyUpsellHiding', applyProfileVerifyUpsellHiding);
       runStep('applyInlineWhoToFollowHiding', applyInlineWhoToFollowHiding);
       runStep('applyDiscoverMoreHiding', applyDiscoverMoreHiding);
+      runStep('applyExploreWhatsHappeningHiding', applyExploreWhatsHappeningHiding);
     }
     if (changedKey === 'expandProfileMediaTabs' || changedKey === 'all') {
       if (!state.config.expandProfileMediaTabs) {
@@ -2084,6 +2092,22 @@
       ja: 'ポスト詳細の返信の下に表示される「もっと見つける（X全体から）」のおすすめポストを非表示にします。',
       ko: '게시물 답글 아래에 표시되는 "더 찾아보기 (X 전반에서)" 추천 게시물을 숨깁니다.',
       es: 'Oculta las publicaciones recomendadas de "Descubrir más" debajo de las respuestas.',
+    },
+    set_hideExploreWhatsHappening_t: {
+      'zh-CN': '隐藏探索页「有什么新鲜事」',
+      'zh-TW': '隱藏探索頁「最新動態」',
+      en: 'Hide Explore "What\'s happening"',
+      ja: '話題を検索の「いまどうしてる」を非表示',
+      ko: '탐색 탭 "무슨 일이 일어나고 있나요" 숨기기',
+      es: 'Ocultar "Qué está pasando" en Explorar',
+    },
+    set_hideExploreWhatsHappening_d: {
+      'zh-CN': '隐藏探索页趋势下方的推荐帖子流，保留正常趋势与其他标签页内容。关闭后刷新页面可恢复全部内容。',
+      'zh-TW': '隱藏探索頁趨勢下方的推薦貼文流，保留正常趨勢與其他分頁內容。關閉後重新整理頁面即可恢復全部內容。',
+      en: 'Hides the recommended posts stream below trends on Explore while keeping regular trends and other tabs. Refresh after turning off to restore.',
+      ja: '「話題を検索」のトレンド下にあるおすすめポスト一覧を非表示にし、通常のトレンドや他タブは維持します。オフ後に再読み込みで復元されます。',
+      ko: '탐색 탭 트렌드 아래의 추천 게시물 피드를 숨기고 일반 트렌드와 다른 탭은 유지합니다. 해제 후 새로고침하면 복원됩니다.',
+      es: 'Oculta las publicaciones recomendadas debajo de las tendencias en Explorar y conserva las tendencias y otras pestañas. Actualiza al desactivarlo para restaurar.',
     },
     set_expandProfileMediaTabs_t: {
       'zh-CN': '展开媒体子标签',
@@ -2903,6 +2927,7 @@
   const VIDEO_M3U8_RE = /^https?:\/\/[^/]*video\.twimg\.com\/.*\.m3u8(?:\?|$)/i;
   const PROFILE_OBSERVE_GQL_RE =
     /\/(?:i\/api\/)?graphql\/([^/?]+)\/(UserByScreenName|UserByRestId|UserVideoTimeline|UserPhotoTimeline|UserLiveTimeline|UserOriginalsTimeline|UserTweets|UserRepliesTimeline|UserRepostsTimeline|UserMedia|Likes|likesQuery|FavoriteTweet|UnfavoriteTweet|CreateBookmark|DeleteBookmark|favoriteTweet|unfavoriteTweet|createBookmark|deleteBookmark)\b/;
+  const EXPLORE_PAGE_GQL_RE = /\/(?:i\/api\/)?graphql\/[^/]+\/ExplorePage(?:\?|$)/i;
   const MEDIA_OP_TO_KIND = Object.freeze({
     UserVideoTimeline: 'videos',
     UserPhotoTimeline: 'photos',
@@ -4019,6 +4044,42 @@
     };
   }
 
+  function patchExplorePageJson(rawText) {
+    if (!state.config.hideExploreWhatsHappening) return rawText;
+    if (!rawText || typeof rawText !== 'string' || !rawText.includes('tweets_for_you')) {
+      return rawText;
+    }
+    try {
+      const data = JSON.parse(rawText);
+      const instructions =
+        data?.data?.explore_page?.body?.initialTimeline?.timeline?.timeline?.instructions;
+      if (!Array.isArray(instructions) || instructions.length === 0) return rawText;
+      let changed = false;
+      for (let i = 0; i < instructions.length; i++) {
+        const ins = instructions[i];
+        if (!ins || !Array.isArray(ins.entries) || ins.entries.length === 0) continue;
+        const filtered = [];
+        let removedTarget = false;
+        for (let j = 0; j < ins.entries.length; j++) {
+          const entry = ins.entries[j];
+          const ce = entry?.content?.clientEventInfo;
+          if (ce && ce.component === 'tweets_for_you') {
+            removedTarget = true;
+            continue;
+          }
+          filtered.push(entry);
+        }
+        if (removedTarget) {
+          ins.entries = filtered.filter((entry) => entry?.content?.cursorType !== 'Bottom');
+          changed = true;
+        }
+      }
+      return changed ? JSON.stringify(data) : rawText;
+    } catch (_) {
+      return rawText;
+    }
+  }
+
   function patchFollowListJson(url, rawText, routeHandleHint, reqHeaders, sendBody) {
     if (!rawText || typeof rawText !== 'string') return rawText;
     if (!state.config.enableFullListFix && !state.config.enableFollowFilterBar) return rawText;
@@ -4386,6 +4447,7 @@
       if (!isTrustedXApiUrl(urlStr)) return '';
       if (FOLLOW_LIST_GQL_RE.test(urlStr)) return 'follow_list';
       if (PROFILE_OBSERVE_GQL_RE.test(urlStr)) return 'profile_gql';
+      if (EXPLORE_PAGE_GQL_RE.test(urlStr)) return 'explore_page';
       return 'other_gql';
     }
     if (hasV11) {
@@ -4633,7 +4695,12 @@
                   cachedOut: undefined,
                   observed: false,
                 });
-                if (kind === 'follow_list' || kind === 'profile_gql' || kind === 'other_gql') {
+                if (
+                  kind === 'follow_list' ||
+                  kind === 'profile_gql' ||
+                  kind === 'explore_page' ||
+                  kind === 'other_gql'
+                ) {
                   observeAnyGqlOpen(urlStr, '');
                 }
                 if (kind === 'profile_gql') observeProfileGqlOpen(urlStr, '');
@@ -4672,7 +4739,9 @@
             const meta = key ? xhrMetaMap.get(key) : null;
             if (
               meta &&
-              (meta.kind === 'profile_gql' || meta.kind === 'other_gql')
+              (meta.kind === 'profile_gql' ||
+                meta.kind === 'explore_page' ||
+                meta.kind === 'other_gql')
             ) {
               meta.sendBody = serializeRequestBodySafe(body);
               if (meta.sendBody) {
@@ -4832,6 +4901,7 @@
             const isGqlKind =
               meta.kind === 'follow_list' ||
               meta.kind === 'profile_gql' ||
+              meta.kind === 'explore_page' ||
               meta.kind === 'other_gql';
             if (rt && rt !== 'text') {
               if (!meta.countedNonText && isGqlKind) {
@@ -4859,6 +4929,13 @@
                   meta.reqHeaders,
                   meta.sendBody
                 );
+              }
+              return meta.cachedOut;
+            }
+            if (meta.kind === 'explore_page' && state.config.hideExploreWhatsHappening) {
+              if (meta.cachedRaw !== raw) {
+                meta.cachedRaw = raw;
+                meta.cachedOut = patchExplorePageJson(raw);
               }
               return meta.cachedOut;
             }
@@ -4930,7 +5007,10 @@
           let sendBody = '';
           let reqMethod = 'GET';
           const isGqlKind =
-            kind === 'follow_list' || kind === 'profile_gql' || kind === 'other_gql';
+            kind === 'follow_list' ||
+            kind === 'profile_gql' ||
+            kind === 'explore_page' ||
+            kind === 'other_gql';
           try {
             if (kind !== 'm3u8') {
               extractHeadersFromFetchArgs(input, init, reqHeaders);
@@ -5024,6 +5104,7 @@
 
           const needsRewrite =
             (kind === 'follow_list' && state.config.enableFullListFix) ||
+            (kind === 'explore_page' && state.config.hideExploreWhatsHappening) ||
             (kind === 'm3u8' && state.config.forceMaxMediaQuality);
 
           const observeResponse = (res, deferFollowFinish) => {
@@ -5147,6 +5228,11 @@
                                 reqHeaders,
                                 sendBody
                               );
+                            } else if (
+                              kind === 'explore_page' &&
+                              state.config.hideExploreWhatsHappening
+                            ) {
+                              outText = patchExplorePageJson(rawText);
                             } else if (kind === 'm3u8' && state.config.forceMaxMediaQuality) {
                               outText = patchHlsMasterPlaylist(rawText);
                             }
@@ -9868,7 +9954,8 @@
       html:not(.xenh-follow-pump-active) [data-testid="cellInnerDiv"].xenh-collapsed-cell > div,
       [data-testid="cellInnerDiv"].xenh-blocked-tweet-cell > div,
       html.xenh-hide-inline-wtf [data-testid="cellInnerDiv"].xenh-inline-wtf-cell > div,
-      html.xenh-hide-discover-more [data-testid="cellInnerDiv"].xenh-discover-more-cell > div {
+      html.xenh-hide-discover-more [data-testid="cellInnerDiv"].xenh-discover-more-cell > div,
+      html.xenh-hide-explore-whats-happening [data-testid="cellInnerDiv"].xenh-explore-wh-cell > div {
         height: 0 !important;
         min-height: 0 !important;
         max-height: 0 !important;
@@ -9914,7 +10001,9 @@
       html.xenh-hide-discover-more [data-testid="cellInnerDiv"].xenh-discover-more-cell > div video,
       html.xenh-hide-discover-more [data-testid="cellInnerDiv"].xenh-discover-more-cell > div audio,
       html.xenh-hide-discover-more li[data-index].xenh-discover-more-cell > * video,
-      html.xenh-hide-discover-more li[data-index].xenh-discover-more-cell > * audio {
+      html.xenh-hide-discover-more li[data-index].xenh-discover-more-cell > * audio,
+      html.xenh-hide-explore-whats-happening [data-testid="cellInnerDiv"].xenh-explore-wh-cell > div video,
+      html.xenh-hide-explore-whats-happening [data-testid="cellInnerDiv"].xenh-explore-wh-cell > div audio {
         display: none !important;
       }
       /* Keep :has() in a separate rule so older Firefox (<121 / ESR 115) never drops the fallback above */
@@ -32488,6 +32577,13 @@
               descKey: 'set_hideDiscoverMoreTweets_d',
               iconRenderer: () => createSvgIcon(ICONS.sparkle, '16px'),
             },
+            {
+              type: 'toggle',
+              key: 'hideExploreWhatsHappening',
+              titleKey: 'set_hideExploreWhatsHappening_t',
+              descKey: 'set_hideExploreWhatsHappening_d',
+              iconRenderer: () => createSvgIcon(ICONS.search, '16px'),
+            },
           ],
         },
         {
@@ -36120,6 +36216,87 @@
     }
   }
 
+  const markedExploreWhCells = new Set();
+
+  function isExploreForYouRoute() {
+    const p = location.pathname || '';
+    return (
+      p === '/explore' ||
+      p === '/explore/' ||
+      p === '/explore/tabs/for_you' ||
+      p === '/explore/tabs/for_you/'
+    );
+  }
+
+  // Classic X verified; logged-in New X (x-web) /explore verification is tracked as TODO.
+  function isExploreWhatsHappeningCell(cell) {
+    if (!cell || typeof getReactFiber !== 'function') return false;
+    try {
+      const rootFiber = getReactFiber(cell);
+      if (!rootFiber || !rootFiber.child) return false;
+      const queue = [rootFiber.child];
+      let visited = 0;
+      while (queue.length > 0 && visited < 16) {
+        const node = queue.shift();
+        if (!node) continue;
+        visited++;
+        const p = node.memoizedProps;
+        if (
+          p &&
+          p.entry &&
+          p.entry.itemMetadata &&
+          p.entry.itemMetadata.clientEventInfo &&
+          p.entry.itemMetadata.clientEventInfo.component === 'tweets_for_you'
+        ) {
+          return true;
+        }
+        if (node.child && visited + queue.length < 16) queue.push(node.child);
+        if (node.sibling && visited + queue.length < 16) queue.push(node.sibling);
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function clearExploreWhatsHappeningMarks() {
+    for (const el of markedExploreWhCells) {
+      try {
+        el.classList.remove('xenh-explore-wh-cell');
+      } catch (_) {}
+    }
+    markedExploreWhCells.clear();
+  }
+
+  function applyExploreWhatsHappeningHiding() {
+    syncFeedRecommendationRootClasses();
+    if (
+      !state.config.hideExploreWhatsHappening ||
+      isNewXWebFrontend() ||
+      !isExploreForYouRoute()
+    ) {
+      if (markedExploreWhCells.size > 0) clearExploreWhatsHappeningMarks();
+      return;
+    }
+
+    const primary = getPrimaryColumn() || document.querySelector('main');
+    if (!primary) return;
+
+    const matched = new Set();
+    const cells = primary.querySelectorAll('[data-testid="cellInnerDiv"]');
+    for (let i = 0; i < cells.length; i++) {
+      const cell = cells[i];
+      if (!isElementNode(cell)) continue;
+      if (cell.closest && cell.closest(TIMELINE_CELL_EXCLUDE_ANCESTOR_SEL)) continue;
+      if (isExploreWhatsHappeningCell(cell)) {
+        matched.add(cell);
+      }
+    }
+
+    if (markedExploreWhCells.size > 0 || matched.size > 0) {
+      reconcileClassSet(markedExploreWhCells, matched, 'xenh-explore-wh-cell');
+      for (const el of matched) pauseMediaInsideElement(el);
+    }
+  }
+
   function collectRightSidebarManageItems() {
     const detected = new Map();
     const sidebar = getSidebarColumn();
@@ -38477,6 +38654,7 @@
     if (full || f.main || f.chrome) {
       step(applyInlineWhoToFollowHiding);
       step(applyDiscoverMoreHiding);
+      step(applyExploreWhatsHappeningHiding);
       step(processProfileMediaTabs);
       step(processProfileLikesTab);
     }
@@ -38609,6 +38787,11 @@
       if (hasMainAddedElement && cfg.hideDiscoverMoreTweets) {
         try {
           applyDiscoverMoreHiding();
+        } catch (_) {}
+      }
+      if (hasMainAddedElement && cfg.hideExploreWhatsHappening) {
+        try {
+          applyExploreWhatsHappeningHiding();
         } catch (_) {}
       }
     }

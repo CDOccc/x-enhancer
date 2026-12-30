@@ -389,21 +389,31 @@ prefetchDistance = clamp(
 
 ### Phase 1：核心引擎 + Likes 独立试跑 + 个人媒体 + 分屏灯箱
 
-- [x] **Phase 1A（零回归试跑 — 已完成并真机验收）**：落地 Core（`FeedStore` / `MasonryLayoutEngine`）、View（`VirtualMasonryView` / `ElementScrollAdapter`（承载于 `main[role="main"]`）/ `SplitLightbox` / 紧凑工具条）与 `MediaPlaybackController`。通过适配器读取现有 Likes 数据源试跑，与原有 v3.4.5 Likes 渲染器**互斥激活**（关闭瀑布流即完全走旧逻辑）。真机验收 `@Showers_Fur?xenh_tab=likes` 通过。
-- [x] **Phase 1B（扩展个人主页媒体 — 已完成并 2400px 真机压测通过）**：接入个人主页媒体（`UserMedia` / `UserPhotoTimeline` / `UserVideoTimeline`），落地 XHR 按需 `TimelineObserver`、网格模块拍平、原生 `onNearBottom` 优先翻页 + Direct 备用、画布最大化（`62px` 窄导航栏悬停浮层展开 + Profile Header 760px 居中保护）、全部/仅媒体切换、分屏灯箱跨推文连刷关闭回定位与 SPA 返回 0px 漂移热恢复。真机 2400px 6 列压测 `/X/media?filter=photo`（61 条自动翻页，挂载收敛 31 张，`window.scrollY === 0`）与 `/X/media`（33 条视频，Warm=1 / Playing=1）均通过。
+- [x] **Phase 1A（零回归试跑 — 已完成并真机验收，`f7ff037`）**：落地 Core（`FeedStore` / `MasonryLayoutEngine`）、View（`VirtualMasonryView` / `ElementScrollAdapter`（承载于 `main[role="main"]`）/ `SplitLightbox`）与 `MediaPlaybackController`。通过适配器读取现有 Likes 数据源试跑，与原有 v3.4.5 Likes 渲染器**互斥激活**（关闭瀑布流即完全走旧逻辑）。真机验收 `@Showers_Fur?xenh_tab=likes` 通过。
+- [x] **Phase 1B（扩展个人主页媒体 — 已完成并 2400px 真机压测通过，`a7a8992`）**：接入个人主页媒体（`UserMedia` / `UserPhotoTimeline` / `UserVideoTimeline`），落地 XHR 按需 `TimelineObserver`、网格模块拍平、原生 `onNearBottom` 优先翻页 + Direct 备用、画布最大化（`62px` 窄导航栏悬停浮层展开 + Profile Header 760px 居中保护）、分屏灯箱跨推文连刷关闭回定位与 SPA 返回 0px 漂移热恢复。真机 2400px 6 列压测 `/X/media?filter=photo`（61 条自动翻页，挂载收敛 31 张，`window.scrollY === 0`）与 `/X/media`（33 条视频，Warm=1 / Playing=1）均通过。
+- [x] **视觉原生化与全局设置定稿（已完成并实机验收，`1c52842` / `7f1ea9e` / `99d8da2` / `4b8d99b`）**：
+  - **原生细线分栏**：彻底去除卡片外框、圆角与阴影，改为全高 `1px` 细竖线分列 + `1px` 水平细线分隔帖子，仅内嵌媒体与引用帖采用原生 `16px` 圆角 + `1px` 细框，补齐内联 Twemoji `1.2em` 尺寸约束。
+  - **紧凑单行顶栏 + 原生 `···` 菜单**：单行排布 24px 头像 + 昵称 + 认证标 + `@handle · 时间` + 右上角原生 `···` 更多按钮（支持查看详情 / 复制链接 / 新标签打开 / 屏蔽与取消屏蔽作者）。
+  - **1:1 原生底部互动栏**：评论（回复数）· 转发（含原生浮层与真实 `CreateRetweet`/`DeleteRetweet` + v1.1 REST 回退）· 红心（喜欢数）· 浏览量（窄列 `< 350px` 自动隐藏）· 书签 · 分享 · 复制链接 · 媒体下载，并将 `.xenh-masonry-card` / `.xenh-masonry-root` 纳入 `ARTICLE_SEL` / `isTweetArticle` / `OWN_NODE_SEL` 防止全局增强器重复注入按钮。
+  - **移除页面内浮动工具条与 `W` 快捷键**：页面内零额外工具条，默认固定展示全部推文，所有配置统一收口至新增的独立 4 字一级标签 **`X 增强设置 → 瀑布视图`**（位于 `界面净化` 与 `个人主页` 之间，`个人主页` 恢复纯净的「主页标签」3 项设置），包含：
+    1. `瀑布流开关`：`启用瀑布流视图`
+    2. `排版与画布`：`画布宽度`（标准宽屏 / 画布最大化）、`列数`（自动 / 2–8 列）、`每列宽度`（自动模式下按需显示的 `260px–520px` 实时滑块）
+    3. `生效页面`：双列卡片瓦片（当前已接入 `主页媒体`、`个人喜欢`，后续 Phase 2 / Phase 3 新增路由按需直接追加瓦片与 `masonryPages` 键）
 - [ ] **Phase 1C（评估回迁）**：确认新引擎在单列模式下覆盖 Likes 全部功能（音量同步、拼图下载、多账号隔离、双前端兼容）后，再评估是否默认替换旧 Likes 渲染。
 
-### Phase 2：书签、搜索、列表
+### Phase 2：书签、搜索、列表（下一步待办）
 
-- 落地 `BookmarkAdapter`、`SearchAdapter`、`ListAdapter`。
-- 完善多路由 `FeedSession` LRU 缓存与二级重排恢复。
+- 先在真实 Classic X 页面实测确认 `/i/bookmarks`（重定向 `/i/history`）、`/search?q=...`（Top / Latest / Media 等标签）、`/i/lists/<id>` 的 DOM 锚点、原生头部/标签栏结构与路由切换特征。
+- 将 `MASONRY_PROFILE_MEDIA_GQL_RE` 扩展为按路由分发的 `TimelineObserver`，落地 `Bookmarks`、`SearchTimeline`、`ListLatestTweetsTimeline` 适配器与多路由 `FeedSession` LRU 缓存 + 二级重排恢复。
+- 严格遵守 Phase 0 门禁 2 实测约束：**`SearchTimeline` 必须坚持原生 `onNearBottom()` 分页（禁止无 `x-client-transaction-id` 直连，否则返回 404）**，`Bookmarks` 与 `ListLatestTweetsTimeline` 采用原生优先 + Direct 备用。
+- 在 `X 增强设置 → 瀑布视图 → 生效页面`（`masonryPages`）中按需追加 `书签`、`搜索结果`、`列表` 三个瓦片开关（严格沿用现有 `v3.4.5` 双列瓦片样式与 6 语言文案）。
 - 统计真实路由中 HLS-only 视频占比，为 Phase 4 决策提供数据。
 
 ### Phase 3：首页（为你推荐 / 正在关注）
 
 - 落地无 `href` 活动 Tab 切换监听 + operation 路由归属识别。
 - 完善 Thread 模块聚合、置顶条目、广告前置过滤、`TweetWithVisibilityResults` 可见性保留与顶部「有新帖子」提示条。
-- 完成 `HomeTimeline` / `HomeLatestTimeline` 原生分页优先链路与限流冷却联调。
+- 完成 `HomeTimeline` / `HomeLatestTimeline` 原生分页优先链路与限流冷却联调，并在 `生效页面` 追加 `主页时间线` 开关。
 
 ### Phase 4：按需高级增强
 
@@ -413,10 +423,18 @@ prefetchDistance = clamp(
 
 ---
 
-## 6. 新对话落地执行清单（Hand-off 提示）
+## 6. 新对话交接清单（Hand-off 状态）
 
-在新对话中直接开始落地时，请严格遵循以下纪律：
-
-1. **开发前必读规范**：严格遵守项目 `AGENTS.md`——绝对不读取或参考 `screenshots/`、`tools/screenshots/`，任何 DOM/CSS/路由修改前必须先在真实 X 页面实测取证，编码后必须在真实 X 页面验证无报错、无回归，并运行 `node --check x-enhancer.user.js`。
-2. **分支与发布边界**：建议新建特性分支（如 `feat/masonry-feed`）推进，未经用户明确要求不修改 `@version`、不合并或推送 `main`。
-3. **启动第一步**：先执行 **Phase 0 四项实测门禁**，将实测结果补录回本文档第 5 节后，再按 Phase 1A 开始编码。
+- **当前分支与最新提交**：`feat/masonry-feed`（基于 `main` `e1c8f53`，尚未合并、未改 `@version`）：
+  - `f7ff037` Phase 1A 核心引擎、虚拟视图、分屏灯箱与 Likes 试跑
+  - `a7a8992` Phase 1B 个人主页媒体、Fiber 分页、SPA 返回热恢复与 P1 修复
+  - `1c52842` 原生细线分栏、紧凑单行顶栏与完整原生互动栏（含真实转帖）
+  - `7f1ea9e` 排除瀑布流卡片免受全局 `processArticle` 重复注入复制/下载按钮
+  - `99d8da2` 补回卡片右上角原生 `···` 更多菜单（含查看详情 / 复制 / 拉黑）
+  - `4b8d99b` 移除页面内工具条与 `W` 快捷键，新增 `X 增强设置 → 瀑布视图` 独立标签页与 `masonryPages`
+- **已敲定的用户产品偏好（新对话请务必延续，切勿回退）**：
+  1. 视觉固定为 **X 原生细线分栏 + 紧凑单行顶栏 + 原生 `···` 菜单 + 完整原生底部互动栏**，绝不恢复“每帖一个圆角框”。
+  2. 页面内**不渲染浮动工具条**、**不加 `W` 快捷键**、**默认只展示全部推文（无“仅媒体”切换）**，所有配置统一放在 `X 增强设置 → 瀑布视图`。
+  3. 增强设置界面必须严格对齐当前脚本 `v3.4.5` 的控件与文案体系（4 字侧栏标签、`.xenh-select-pill`、`.xenh-sidebar-grid` 双列瓦片、只展示已真实上线的页面开关）。
+  4. 严格遵守 `AGENTS.md`：不读 `screenshots/` / `tools/screenshots/`，任何新路由/UI 改动前先在真实 X 页面实测取证，改完后用 `node --check x-enhancer.user.js` + 真实 X 浏览器注入实测验证，未经用户明确要求不改 `@version`、不合并 `main`。
+- **新对话启动第一步**：直接从 **Phase 2（书签 / 搜索 / 列表）** 开始——先在真实 Classic X 打开 `/i/bookmarks`、`/search?q=art`、`/i/lists/84839422` 采 DOM 与挂载锚点证据，再编码、实测、提交到 `feat/masonry-feed`。

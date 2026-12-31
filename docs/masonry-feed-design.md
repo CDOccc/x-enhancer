@@ -420,11 +420,24 @@ prefetchDistance = clamp(
   - `/i/history`（Bookmarks）：空态保留原生提示，非空态 5 列正常渲染（`firstCardTop === 107`），点击「搜索书签」自动让位并支持返回恢复。
   - `/i/history/likes` 冷启动补水 + `/X/media?filter=photo` 回归 + 分屏灯箱均通过，0 脚本控制台报错。
 
-### Phase 3：首页（为你推荐 / 正在关注）
+### Phase 3：首页（为你推荐 / 正在关注，已完成并真机验收）
 
-- 落地无 `href` 活动 Tab 切换监听 + operation 路由归属识别。
-- 完善 Thread 模块聚合、置顶条目、广告前置过滤、`TweetWithVisibilityResults` 可见性保留与顶部「有新帖子」提示条。
-- 完成 `HomeTimeline` / `HomeLatestTimeline` 原生分页优先链路与限流冷却联调，并在 `生效页面` 追加 `主页时间线` 开关。
+- [x] **无 `href` 双 Tab 监听与 GraphQL operation 路由归属**：
+  - 实测 Classic X `/home`（`@Showers_Fur`）：顶部粘性头部高 `54px`（含无 `href` 的 `为你推荐` / `正在关注` 双 `[role="tab"]`），下方发帖栏高 `120px`（内含独立工具 `[role="tablist"]`，必须以包含 `[role="tab"]` 严格区分）。
+  - 落地 `/home` 粘性 `[role="tablist"]` 的 `aria-selected` `MutationObserver` + 点击监听，并结合 `HomeTimeline` -> `home:for_you:<uid>`（`home-graphQL`）与 `HomeLatestTimeline` -> `home:following:<uid>`（`home-graphQL-latest`）精确路由归属，发帖栏居中限宽 `760px` 对齐整壳居中布局，对用户固定自定义列表 Tab（索引 `>= 2`）干净让位回原生视图。
+  - 修复真机实测发现的两个隐藏坑：`findClassicTimelineController()` 在切换 Tab 后新 `<section>` 尚未挂载 `cellInnerDiv` 时回退从 `<section>` 本身向上遍历 Fiber 获取 `onNearBottom` / `onRefresh` / `timelineId`，且 `observeGqlResponse()` 在首页响应到达后主动补触发一次 `syncTimelinePage()`。
+- [x] **顶部轮询隔离与「有新帖子」提示条**：
+  - 新增 `parseGqlRequestVariables()` 同时解析 `GET` 查询串与 `POST` JSON 请求体中的 `variables`，按 `topCursor` / `knownTopCursors`、`bottomCursor` / `knownBottomCursors`、`requestContext`、请求方法与 `sortIndex` 严格区分顶部轮询与底部翻页。
+  - 顶部轮询新帖仅缓存在 `pendingTopItems`，绝不污染主时间线尾部、不覆盖 `bottomCursor` / `reachedEnd`、不引发阅读中跳动，并以零占位高度的粘性原生蓝胶囊（`↑ 显示 {n} 条新帖子`）承接，点击后合并置顶并平滑回到顶部。
+- [x] **Thread 模块聚合、置顶条目、广告前置过滤与可见性保留**：
+  - `VerticalConversation` / `home-conversation-*` 串推模块在 GraphQL 与 Classic Redux 冷启动补水双链路均聚合为单张 Thread 卡片（保留 24px 头像竖向连接线、`查看完整串推（N 条）` 入口与超过 3 条折叠提示），彻底避免同一串推被打散到不同列，同时保持 `VerticalGrid` 媒体网格拍平与 `who-to-follow-*` 跳过。
+  - 支持 `TimelinePinEntry` / `urt.pinnedEntry` 置顶标记（`已置顶`）、全字段广告前置过滤（零布局占位、绝不因预取触发自动拉黑写操作），并修正 `TweetWithVisibilityResults` 判定（区分真正内容/媒体遮罩 `tweetInterstitial` / `blurred_image_interstitial` / `possibly_sensitive` 与仅限制回复的 `limitedActionResults`，保留 `softInterventionPivot` 提示）。
+- [x] **原生 `onNearBottom()` 分页优先与统一 `timeline` 限流冷却**：
+  - 首页固定采用原生 `onNearBottom()` 分页优先（校验 `ctrl.timelineId` 与当前 Tab 一致，禁用未验证 Direct 回退），并在 `RATE_LIMIT_BACKOFF_MS`、`installNetworkInterceptor` 与 `handleNativeXhrLoadEnd` 接入按账号隔离的 `timeline` 冷却类别，冷却期统一阻断所有翻页链路。
+- [x] **设置面板与 6 语言文案**：在 `X 增强设置 → 瀑布视图 → 生效页面`（`masonryPages`）首位追加「主页时间线」瓦片开关（共 6 项均衡 3 行双列布局，6 语言完整适配）。
+- [x] **真机 2200px 5 列全链路验收通过**：
+  - `/home` `为你推荐`：Redux 冷启动补水 28 条（0 广告），原生 `onNearBottom()` `POST HomeTimeline` 自动翻页 `28 -> 56` 条，实触发 `onRefresh()` `GET HomeTimeline`（`Top` 游标）捕获 56 条新帖进入顶部缓冲（`tailPolluted: false`、`bottomCursorClobbered: false`、`windowScrollY: 0`），居中弹出 `↑ 显示 56 条新帖子` 胶囊，点击合并置顶 `56 -> 112` 条并平滑回到顶部。
+  - `/home` URL 不变切换 `正在关注`：`HomeLatestTimeline` 瞬时切换（88 条），原生 `onNearBottom()` 自动翻页 `88 -> 181` 条，3 条串推（`home-conversation-*`）完整聚合为单卡渲染，敏感内容遮罩保留，来回切换 `为你推荐` ↔ `正在关注` 均 0 脚本控制台报错。
 
 ### Phase 4：按需高级增强
 
@@ -448,4 +461,4 @@ prefetchDistance = clamp(
   2. 页面内**不渲染浮动工具条**、**不加 `W` 快捷键**、**默认只展示全部推文（无“仅媒体”切换）**，所有配置统一放在 `X 增强设置 → 瀑布视图`。
   3. 增强设置界面必须严格对齐当前脚本 `v3.4.5` 的控件与文案体系（4 字侧栏标签、`.xenh-select-pill`、`.xenh-sidebar-grid` 双列瓦片、只展示已真实上线的页面开关）。
   4. 严格遵守 `AGENTS.md`：不读 `screenshots/` / `tools/screenshots/`，任何新路由/UI 改动前先在真实 X 页面实测取证，改完后用 `node --check x-enhancer.user.js` + 真实 X 浏览器注入实测验证，未经用户明确要求不改 `@version`、不合并 `main`。
-- **新对话启动第一步**：直接从 **Phase 3（首页：为你推荐 / 正在关注）** 开始——先在真实 Classic X `/home` 实测无 `href` 双 Tab 切换、顶部轮询过滤与 Thread/广告/新帖提示条结构，再编码、实测、提交到 `feat/masonry-feed`。
+- **当前阶段状态**：Phase 0–3（Likes、个人主页媒体、书签、历史喜欢、搜索结果、列表、首页「为你推荐 / 正在关注」与超宽屏整壳居中布局）均已在 `feat/masonry-feed` 完成开发与真实 Classic X 浏览器验收，尚未改 `@version`、尚未合并 `main`。后续按需评估 Phase 1C（Likes 回迁）或 Phase 4 高级增强，或在具备登录态 New X (`x-web`) 账号后补测 `x-web` 适配。

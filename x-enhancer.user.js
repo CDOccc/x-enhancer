@@ -309,6 +309,7 @@
     masonryCardWidth: 360, // 260..520 px 每列目标宽度（自动列数模式）
     masonryCanvasMode: 'standard', // standard | maximize
     masonryPages: {
+      home: true,
       profileMedia: true,
       profileLikes: true,
       bookmarks: true,
@@ -2380,6 +2381,22 @@
       ko: '꺼짐',
       es: 'Inactivo',
     },
+    masonry_page_home_t: {
+      'zh-CN': '主页时间线',
+      'zh-TW': '首頁時間線',
+      en: 'Home Timeline',
+      ja: 'ホームタイムライン',
+      ko: '홈 타임라인',
+      es: 'Cronología de Inicio',
+    },
+    masonry_page_home_d: {
+      'zh-CN': '为你推荐与正在关注信息流',
+      'zh-TW': '為你推薦與跟隨中動態',
+      en: 'For You & Following feeds',
+      ja: 'おすすめ・フォロー中のタイムライン',
+      ko: '추천 및 팔로잉 피드',
+      es: 'Feeds Para ti y Siguiendo',
+    },
     masonry_page_profile_media_t: {
       'zh-CN': '主页媒体',
       'zh-TW': '個人檔案媒體',
@@ -2595,6 +2612,46 @@
       ja: '{n} 件',
       ko: '{n}개',
       es: '{n} posts',
+    },
+    masonry_new_posts_n: {
+      'zh-CN': '显示 {n} 条新帖子',
+      'zh-TW': '顯示 {n} 則新貼文',
+      en: 'Show {n} new posts',
+      ja: '{n} 件の新しいポストを表示',
+      ko: '새 게시물 {n}개 보기',
+      es: 'Mostrar {n} publicaciones nuevas',
+    },
+    masonry_new_posts_generic: {
+      'zh-CN': '有新帖子，点击查看',
+      'zh-TW': '有新貼文，點擊檢視',
+      en: 'New posts available',
+      ja: '新しいポストがあります',
+      ko: '새 게시물이 있습니다',
+      es: 'Hay publicaciones nuevas',
+    },
+    masonry_pinned_post: {
+      'zh-CN': '已置顶',
+      'zh-TW': '已釘選',
+      en: 'Pinned',
+      ja: '固定済み',
+      ko: '고정됨',
+      es: 'Fijado',
+    },
+    masonry_thread_show_full: {
+      'zh-CN': '查看完整串推（{n} 条）',
+      'zh-TW': '檢視完整串文（{n} 則）',
+      en: 'Show full thread ({n} posts)',
+      ja: 'スレッド全体を見る（{n} 件）',
+      ko: '전체 스레드 보기 ({n}개)',
+      es: 'Ver hilo completo ({n} publicaciones)',
+    },
+    masonry_thread_more_count: {
+      'zh-CN': '另有 {n} 条串推回复',
+      'zh-TW': '另有 {n} 則串文回覆',
+      en: '{n} more in this thread',
+      ja: '他 {n} 件の返信',
+      ko: '스레드 답글 {n}개 더 있음',
+      es: '{n} más en este hilo',
     },
     set_enableFullListFix_t: {
       'zh-CN': '修复列表截断',
@@ -5013,6 +5070,11 @@
       action = blockM[1].toLowerCase();
     } else if (FOLLOW_LIST_GQL_RE.test(meta.url)) {
       category = 'follow_list';
+    } else if (
+      typeof MASONRY_TIMELINE_GQL_RE !== 'undefined' &&
+      MASONRY_TIMELINE_GQL_RE.test(meta.url)
+    ) {
+      category = 'timeline';
     } else {
       return;
     }
@@ -5058,13 +5120,32 @@
       return;
     }
 
-    if (!cls.isRateLimit) return;
+    if (!cls.isRateLimit) {
+      if (
+        category === 'timeline' &&
+        typeof masonryFeature !== 'undefined' &&
+        masonryFeature &&
+        typeof masonryFeature.onTimelineNetworkStatus === 'function'
+      ) {
+        masonryFeature.onTimelineNetworkStatus(meta.url, status, 0, cls.errorMsg);
+      }
+      return;
+    }
 
     const nextUntil = setAccountCooldown(accountUid, category, cls.retryAt, {
       handle: accountHandle,
       source: cls.source,
       reason: cls.errorMsg,
     });
+
+    if (
+      category === 'timeline' &&
+      typeof masonryFeature !== 'undefined' &&
+      masonryFeature &&
+      typeof masonryFeature.onTimelineNetworkStatus === 'function'
+    ) {
+      masonryFeature.onTimelineNetworkStatus(meta.url, status, nextUntil, cls.errorMsg);
+    }
 
     if ((category === 'follow' || category === 'block') && targetUserId && isRetryEnabledForCategory(category)) {
       enqueueRateLimitRetry({
@@ -5200,13 +5281,14 @@
               meta &&
               (meta.kind === 'follow_write' ||
                 meta.kind === 'block_write' ||
-                meta.kind === 'follow_list')
+                meta.kind === 'follow_list' ||
+                Boolean(meta.masonryAccountUid))
             ) {
               // Snapshot the active account UID and dispatch timestamp for strict isolation
-              meta.accountUid = getLoggedInUserId();
+              meta.accountUid = meta.masonryAccountUid || getLoggedInUserId();
               meta.accountHandle = getLoggedInHandle();
               meta.dispatchedAt = Date.now();
-              meta.sendBody = serializeRequestBodySafe(body);
+              if (!meta.sendBody) meta.sendBody = serializeRequestBodySafe(body);
               if (meta.kind === 'follow_write' || meta.kind === 'block_write') {
                 const snapCat = meta.kind === 'block_write' ? 'block' : 'follow';
                 const snapTargetUid = extractTargetUserIdFromRequest(meta.url, meta.sendBody || '');
@@ -6483,6 +6565,7 @@
     follow: [15 * 60_000, 30 * 60_000, 60 * 60_000],
     block: [2 * 60_000, 5 * 60_000, 15 * 60_000],
     follow_list: [5 * 60_000, 15 * 60_000, 15 * 60_000],
+    timeline: [2 * 60_000, 5 * 60_000, 15 * 60_000],
     media_probe: [5 * 60_000, 15 * 60_000],
   });
 
@@ -9409,6 +9492,9 @@
     promoted: 'M19.498 3h-15c-1.381 0-2.5 1.12-2.5 2.5v13c0 1.38 1.119 2.5 2.5 2.5h15c1.381 0 2.5-1.12 2.5-2.5v-13c0-1.119-2.5-2.5-2.5-2.5zm-3.502 12h-2v-3.59l-5.293 5.3-1.414-1.42L12.581 10H8.996V8h7v7z',
     xLogo: 'm21.62 21.5-7.47-10.9 6.97-8.1H18.7l-5.62 6.54L8.6 2.5H2.48L9.68 13l-7.3 8.5H4.8l5.96-6.93 4.76 6.93zM7.8 4.03l10.93 15.94H16.3L5.38 4.03z',
     masonry: 'M3 3h8v10H3V3zm10 0h8v6h-8V3zM3 15h8v6H3v-6zm10-4h8v10h-8V11z',
+    home: 'M20 9.84c0-.5-.25-.97-.67-1.25l-6.5-4.33a1.5 1.5 0 0 0-1.66 0l-6.5 4.33A1.5 1.5 0 0 0 4 9.84v8.66c0 .83.67 1.5 1.5 1.5h3v-3.5a3.5 3.5 0 1 1 7 0V20h3c.83 0 1.5-.67 1.5-1.5zm2 8.66a3.5 3.5 0 0 1-3.5 3.5h-5v-5.5a1.5 1.5 0 0 0-3 0V22h-5A3.5 3.5 0 0 1 2 18.5V9.84a3.5 3.5 0 0 1 1.56-2.91l6.5-4.34a3.5 3.5 0 0 1 3.88 0l6.5 4.34A3.5 3.5 0 0 1 22 9.83z',
+    pin: 'M7 4.5C7 3.12 8.12 2 9.5 2h5C15.88 2 17 3.12 17 4.5v5.26L20.12 16H13v5l-1 2-1-2v-5H3.88L7 9.76V4.5z',
+    arrowUp: 'M12 3.59l7.71 7.7-1.42 1.42L13 7.41V21h-2V7.41l-5.29 5.3-1.42-1.42L12 3.59z',
     lists: 'M3 4.5C3 3.12 4.12 2 5.5 2h13C19.88 2 21 3.12 21 4.5v15c0 1.38-1.12 2.5-2.5 2.5h-13C4.12 22 3 20.88 3 19.5v-15zM5.5 4c-.28 0-.5.22-.5.5v15c0 .28.22.5.5.5h13c.28 0 .5-.22.5-.5v-15c0-.28-.22-.5-.5-.5h-13zM16 10H8V8h8v2zm-8 2h8v2H8v-2zm0 4h5v2H8v-2z',
     mediaPhoto: 'M3 5.5C3 4.119 4.119 3 5.5 3h13C19.881 3 21 4.119 21 5.5v13c0 1.381-1.119 2.5-2.5 2.5h-13C4.119 21 3 19.881 3 18.5v-13zM5.5 5c-.276 0-.5.224-.5.5v9.086l3-3 3 3 5-5 3 3V5.5c0-.276-.224-.5-.5-.5h-13zM19 15.414l-3-3-5 5-3-3-3 3V18.5c0 .276.224.5.5.5h13c.276 0 .5-.224.5-.5v-3.086zM9.75 7C8.784 7 8 7.784 8 8.75s.784 1.75 1.75 1.75 1.75-.784 1.75-1.75S10.716 7 9.75 7z',
     moreDots: 'M3 12c0-1.1.9-2 2-2s2 .9 2 2-.9 2-2 2-2-.9-2-2zm9 2c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm7 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2z',
@@ -14947,7 +15033,8 @@
         margin-right: 0 !important;
         flex-shrink: 0 !important;
       }
-      html.xenh-masonry-wide-std [data-testid="primaryColumn"] [data-xenh-masonry-profile-hdr="1"] {
+      html.xenh-masonry-wide-std [data-testid="primaryColumn"] [data-xenh-masonry-profile-hdr="1"],
+      html.xenh-masonry-wide-std [data-testid="primaryColumn"] [data-xenh-masonry-home-composer="1"] {
         max-width: 760px !important;
         width: 100% !important;
         margin-left: auto !important;
@@ -15012,6 +15099,48 @@
         background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
       }
 
+      /* Masonry New Posts Sticky Pill (zero flow height -> 0px layout shift) */
+      .xenh-masonry-newposts-slot {
+        position: sticky;
+        top: var(--xenh-masonry-sticky-top, 66px);
+        height: 0;
+        overflow: visible;
+        z-index: 25;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        pointer-events: none;
+      }
+      .xenh-masonry-newposts-slot:empty {
+        display: none;
+      }
+      .xenh-masonry-newposts-pill {
+        pointer-events: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 16px;
+        border-radius: 9999px;
+        border: 0;
+        background: rgb(29, 155, 240);
+        color: #fff;
+        font-family: inherit;
+        font-size: 13.5px;
+        font-weight: 700;
+        line-height: 1.2;
+        cursor: pointer;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.12);
+        transition: background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+      }
+      .xenh-masonry-newposts-pill:hover {
+        background: rgb(26, 140, 216);
+        transform: translateY(-1px);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.16);
+      }
+      .xenh-masonry-newposts-pill:active {
+        transform: translateY(0);
+      }
+
       /* Stage & Native Hairline Columns */
       .xenh-masonry-stage-wrap {
         padding: 0 0 24px;
@@ -15063,7 +15192,8 @@
         background: transparent;
       }
 
-      .xenh-mc-repost {
+      .xenh-mc-repost,
+      .xenh-mc-pinned {
         display: flex;
         align-items: center;
         gap: 6px;
@@ -15071,6 +15201,94 @@
         font-size: 12.5px;
         font-weight: 700;
         color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-mc-soft-notice {
+        margin-top: 8px;
+        padding: 7px 10px;
+        border-radius: 10px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: rgba(29, 155, 240, 0.06);
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        font-size: 12px;
+        line-height: 1.38;
+      }
+      /* L3 Thread / Conversation Aggregate Module */
+      .xenh-mc-thread-list {
+        display: flex;
+        flex-direction: column;
+      }
+      .xenh-mc-thread-item {
+        display: flex;
+        align-items: stretch;
+        gap: 8px;
+      }
+      .xenh-mc-thread-rail {
+        flex: 0 0 24px;
+        width: 24px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .xenh-mc-thread-line {
+        flex: 1 1 auto;
+        width: 2px;
+        min-height: 10px;
+        margin: 4px 0;
+        border-radius: 1px;
+        background: var(--xenh-border, rgb(47, 51, 54));
+      }
+      .xenh-mc-thread-body {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding-bottom: 10px;
+      }
+      .xenh-mc-thread-item.is-last .xenh-mc-thread-body {
+        padding-bottom: 2px;
+      }
+      .xenh-mc-thread-hdr {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        margin-bottom: 2px;
+      }
+      .xenh-mc-thread-gap {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 2px 0 8px;
+        color: rgb(29, 155, 240);
+        font-size: 12.5px;
+        font-weight: 500;
+        text-decoration: none;
+      }
+      .xenh-mc-thread-gap:hover {
+        text-decoration: underline;
+      }
+      .xenh-mc-thread-gap-dots {
+        flex: 0 0 24px;
+        display: flex;
+        justify-content: center;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        letter-spacing: 1px;
+        font-size: 11px;
+      }
+      .xenh-mc-thread-more {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-top: 8px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: rgb(29, 155, 240);
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      .xenh-mc-thread-more:hover {
+        text-decoration: underline;
       }
       .xenh-mc-header {
         display: flex;
@@ -30414,14 +30632,36 @@
     const uCore = (userObj && userObj.core) || {};
     const uVerif = (userObj && userObj.verification) || {};
 
+    const rawMediaForSens =
+      (legacy.extended_entities && Array.isArray(legacy.extended_entities.media)
+        ? legacy.extended_entities.media
+        : null) ||
+      (legacy.entities && Array.isArray(legacy.entities.media) ? legacy.entities.media : []);
+    const hasMediaSensitiveWarn = rawMediaForSens.some(
+      (m) =>
+        m &&
+        typeof m === 'object' &&
+        (Boolean(m.ext_sensitive_media_warning) ||
+          Boolean(m.sensitive_media_warning && Object.values(m.sensitive_media_warning).some(Boolean)))
+    );
+    const blurredMediaInterstitial =
+      rawVisWrapper?.mediaVisibilityResults?.blurred_image_interstitial ||
+      tw.mediaVisibilityResults?.blurred_image_interstitial ||
+      null;
+    const tweetInterstitial = rawVisWrapper?.tweetInterstitial || tw.tweet_interstitial || null;
+    const softPivot = rawVisWrapper?.softInterventionPivot || tw.soft_intervention_pivot || null;
     const visibility = {
-      limited: Boolean(rawVisWrapper && (rawVisWrapper.tweetInterstitial || rawVisWrapper.limitedActionResults)),
-      sensitive: Boolean(legacy.possibly_sensitive || tw.possibly_sensitive),
+      limited: Boolean(tweetInterstitial || blurredMediaInterstitial),
+      actionsLimited: Boolean(rawVisWrapper?.limitedActionResults || tw.limited_actions),
+      sensitive: Boolean(legacy.possibly_sensitive || tw.possibly_sensitive || hasMediaSensitiveWarn),
       interstitialText: String(
-        rawVisWrapper?.tweetInterstitial?.text?.text ||
-          rawVisWrapper?.softInterventionPivot?.text?.text ||
+        tweetInterstitial?.text?.text ||
+          tweetInterstitial?.title?.text ||
+          blurredMediaInterstitial?.title?.text ||
+          blurredMediaInterstitial?.text?.text ||
           ''
       ),
+      softInterventionText: String(softPivot?.text?.text || ''),
     };
 
     let retweetedBy = '';
@@ -30431,6 +30671,18 @@
       const inner = parseSingleTweetModel(retweetedRaw, 1);
       if (inner) {
         inner.retweetedBy = String(uCore.name || uLegacy.name || uCore.screen_name || uLegacy.screen_name || '');
+        if (visibility.limited && inner.visibility && !inner.visibility.limited) {
+          inner.visibility.limited = true;
+          if (!inner.visibility.interstitialText && visibility.interstitialText) {
+            inner.visibility.interstitialText = visibility.interstitialText;
+          }
+        }
+        if (visibility.sensitive && inner.visibility) {
+          inner.visibility.sensitive = true;
+        }
+        if (visibility.softInterventionText && inner.visibility && !inner.visibility.softInterventionText) {
+          inner.visibility.softInterventionText = visibility.softInterventionText;
+        }
         return inner;
       }
     }
@@ -34244,7 +34496,18 @@
         entries.push(entry);
         appendedKeys.push(entry.key);
         const tw = entry.tweetId ? tweetsById.get(entry.tweetId) : null;
-        if (tw && Array.isArray(tw.media) && tw.media.length > 0) {
+        let hasMedia = Boolean(tw && Array.isArray(tw.media) && tw.media.length > 0);
+        if (!hasMedia && entry.kind === 'thread' && Array.isArray(entry.threadTweetIds)) {
+          for (let ti = 0; ti < entry.threadTweetIds.length; ti++) {
+            const subTw = tweetsById.get(entry.threadTweetIds[ti]);
+            if (subTw && Array.isArray(subTw.media) && subTw.media.length > 0) {
+              hasMedia = true;
+              if (!entry.mediaTweetId) entry.mediaTweetId = subTw.id;
+              break;
+            }
+          }
+        }
+        if (hasMedia) {
           mediaOrderByKey.set(entry.key, mediaEntries.length);
           mediaEntries.push(entry);
         }
@@ -34424,7 +34687,17 @@
       if (mode === 'media') {
         return Math.max(100, mediaMetrics.height + 28);
       }
+      if (entry.kind === 'thread' && Array.isArray(entry.threadTweetIds) && entry.threadTweetIds.length >= 2) {
+        const shownCount = Math.min(3, entry.threadTweetIds.length);
+        let th = 22 + 30 + 24; // padding + action bar + show full thread link
+        if (entry.pinned) th += 20;
+        th += shownCount * 92;
+        if (entry.threadTweetIds.length > 3) th += 26;
+        if (mediaMetrics.height > 0) th += Math.round(mediaMetrics.height * 0.85) + 10;
+        return Math.max(180, Math.round(th));
+      }
       let h = 22 + 28 + 30; // vertical padding + compact header + native action bar
+      if (entry.pinned) h += 20;
       if (entry.repostedBy) h += 20;
       if (tweet.inReplyToScreenName) h += 18;
       const textLen = tweet.displayTextLength || (tweet.text ? tweet.text.length : 0);
@@ -34437,6 +34710,7 @@
       if (mediaMetrics.height > 0) h += mediaMetrics.height + 12;
       if (tweet.quoted) h += 102;
       else if (tweet.card) h += tweet.card.imgUrl ? Math.round((cw - 28) * 0.52) + 64 : 64;
+      if (tweet.visibility && tweet.visibility.softInterventionText) h += 36;
       return Math.max(96, Math.round(h));
     };
 
@@ -35747,7 +36021,7 @@
       lbBtn.appendChild(createSvgIcon(ICONS.maximize, '13px'));
       lbBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (typeof onOpenLightbox === 'function') onOpenLightbox(entryKey, mediaIndex);
+        if (typeof onOpenLightbox === 'function') onOpenLightbox(entryKey, mediaIndex, tweet.id);
       });
       ctrl.appendChild(lbBtn);
       wrap.appendChild(ctrl);
@@ -35821,101 +36095,13 @@
 
       const authorPath = tweet.authorHandle ? `/${tweet.authorHandle}` : tweet.tweetPath;
 
-      if (!isMediaOnly) {
-        if (entry.repostedBy) {
-          const rep = document.createElement('div');
-          rep.className = 'xenh-mc-repost';
-          rep.appendChild(createSvgIcon(ICONS.retweet, '13px'));
-          const repTxt = document.createElement('span');
-          repTxt.textContent = t('masonry_reposted_by', { name: entry.repostedBy });
-          rep.appendChild(repTxt);
-          card.appendChild(rep);
-        }
+      const isThreadCard =
+        !isMediaOnly &&
+        entry.kind === 'thread' &&
+        Array.isArray(entry.threadTweetIds) &&
+        entry.threadTweetIds.length >= 2;
 
-        // Compact Single-Line Native Header
-        const hdr = document.createElement('div');
-        hdr.className = 'xenh-mc-header';
-
-        const avLink = document.createElement('a');
-        avLink.className = 'xenh-mc-avatar-link';
-        avLink.href = authorPath;
-        avLink.addEventListener('click', (e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-          e.preventDefault();
-          e.stopPropagation();
-          actions.navigateSpa(authorPath);
-        });
-        if (tweet.avatar) {
-          const av = document.createElement('img');
-          av.className = 'xenh-mc-avatar';
-          av.src = tweet.avatar;
-          av.alt = tweet.authorName;
-          av.loading = 'lazy';
-          av.decoding = 'async';
-          avLink.appendChild(av);
-        }
-        hdr.appendChild(avLink);
-
-        const authorLine = document.createElement('div');
-        authorLine.className = 'xenh-mc-author-inline';
-
-        const nameA = document.createElement('a');
-        nameA.className = 'xenh-mc-name';
-        nameA.href = authorPath;
-        nameA.textContent = tweet.authorName || tweet.authorHandle;
-        nameA.addEventListener('click', (e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-          e.preventDefault();
-          e.stopPropagation();
-          actions.navigateSpa(authorPath);
-        });
-        authorLine.appendChild(nameA);
-
-        if (tweet.verified) {
-          const vSvg = createSvgIcon(ICONS.verified, '15px');
-          vSvg.style.color = tweet.verifiedType === 'Business' ? 'rgb(226, 183, 25)' : 'rgb(29, 155, 240)';
-          vSvg.style.flexShrink = '0';
-          authorLine.appendChild(vSvg);
-        }
-
-        if (tweet.authorHandle) {
-          const hA = document.createElement('a');
-          hA.className = 'xenh-mc-handle';
-          hA.href = authorPath;
-          hA.textContent = `@${tweet.authorHandle}`;
-          hA.addEventListener('click', (e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-            e.preventDefault();
-            e.stopPropagation();
-            actions.navigateSpa(authorPath);
-          });
-          authorLine.appendChild(hA);
-        }
-
-        if (tweet.createdAt) {
-          const rt = formatTweetRelativeTime(tweet.createdAt);
-          if (rt && rt.shortText) {
-            const dot = document.createElement('span');
-            dot.className = 'xenh-mc-dot';
-            dot.textContent = '·';
-            authorLine.appendChild(dot);
-            const tm = document.createElement('a');
-            tm.className = 'xenh-mc-time';
-            tm.href = tweet.tweetPath;
-            tm.textContent = rt.shortText;
-            if (rt.fullText) tm.title = rt.fullText;
-            tm.addEventListener('click', (e) => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-              e.preventDefault();
-              e.stopPropagation();
-              actions.navigateSpa(tweet.tweetPath);
-            });
-            authorLine.appendChild(tm);
-          }
-        }
-
-        hdr.appendChild(authorLine);
-
+      const buildMoreBtnForTweet = (targetTweet) => {
         const moreBtn = document.createElement('button');
         moreBtn.type = 'button';
         moreBtn.className = 'xenh-mc-more-btn';
@@ -35928,17 +36114,17 @@
         moreBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           hideHoverTooltip();
-          const cleanUrl = `https://x.com${tweet.tweetPath}`;
+          const cleanUrl = `https://x.com${targetTweet.tweetPath}`;
           const items = [
             {
               icon: ICONS.externalLink,
               label: t('likes_view_post'),
-              onSelect: () => actions.navigateSpa(tweet.tweetPath),
+              onSelect: () => actions.navigateSpa(targetTweet.tweetPath),
             },
             {
               icon: ICONS.link,
               label: t('copy_tweet_link'),
-              onSelect: () => actions.copyTweetLink(tweet),
+              onSelect: () => actions.copyTweetLink(targetTweet),
             },
             {
               icon: ICONS.externalLink,
@@ -35951,16 +36137,20 @@
           const myUid = getLoggedInUserId();
           const myHandle = getLoggedInHandle();
           const isSelf =
-            (myUid && tweet.authorId && tweet.authorId === myUid) ||
-            (myHandle && tweet.authorHandle && tweet.authorHandle.toLowerCase() === myHandle);
-          if (!isSelf && tweet.authorId) {
+            (myUid && targetTweet.authorId && targetTweet.authorId === myUid) ||
+            (myHandle &&
+              targetTweet.authorHandle &&
+              targetTweet.authorHandle.toLowerCase() === myHandle);
+          if (!isSelf && targetTweet.authorId) {
             const blockInfo = {
-              userId: tweet.authorId,
-              screenName: tweet.authorHandle,
-              name: tweet.authorName,
+              userId: targetTweet.authorId,
+              screenName: targetTweet.authorHandle,
+              name: targetTweet.authorName,
             };
             const alreadyBlocked = isUserBlockedNow(blockInfo);
-            const hLbl = tweet.authorHandle ? `@${tweet.authorHandle}` : tweet.authorName || tweet.authorId;
+            const hLbl = targetTweet.authorHandle
+              ? `@${targetTweet.authorHandle}`
+              : targetTweet.authorName || targetTweet.authorId;
             items.push({
               icon: ICONS.block,
               label: alreadyBlocked
@@ -35978,252 +36168,526 @@
           }
           actions.openPopover(moreBtn, items);
         });
-        hdr.appendChild(moreBtn);
-        card.appendChild(hdr);
+        return moreBtn;
+      };
 
-        if (tweet.inReplyToScreenName) {
-          const repLine = document.createElement('div');
-          repLine.className = 'xenh-mc-replyto';
-          repLine.appendChild(document.createTextNode(t('likes_replying_to')));
-          const repA = document.createElement('a');
-          const repPath = `/${tweet.inReplyToScreenName}`;
-          repA.href = repPath;
-          repA.textContent = `@${tweet.inReplyToScreenName}`;
-          repA.addEventListener('click', (e) => {
+      const buildAuthorInlineLine = (targetTweet) => {
+        const tAuthorPath = targetTweet.authorHandle ? `/${targetTweet.authorHandle}` : targetTweet.tweetPath;
+        const authorLine = document.createElement('div');
+        authorLine.className = 'xenh-mc-author-inline';
+
+        const nameA = document.createElement('a');
+        nameA.className = 'xenh-mc-name';
+        nameA.href = tAuthorPath;
+        nameA.textContent = targetTweet.authorName || targetTweet.authorHandle;
+        nameA.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          actions.navigateSpa(tAuthorPath);
+        });
+        authorLine.appendChild(nameA);
+
+        if (targetTweet.verified) {
+          const vSvg = createSvgIcon(ICONS.verified, '15px');
+          vSvg.style.color =
+            targetTweet.verifiedType === 'Business' ? 'rgb(226, 183, 25)' : 'rgb(29, 155, 240)';
+          vSvg.style.flexShrink = '0';
+          authorLine.appendChild(vSvg);
+        }
+
+        if (targetTweet.authorHandle) {
+          const hA = document.createElement('a');
+          hA.className = 'xenh-mc-handle';
+          hA.href = tAuthorPath;
+          hA.textContent = `@${targetTweet.authorHandle}`;
+          hA.addEventListener('click', (e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
             e.preventDefault();
             e.stopPropagation();
-            actions.navigateSpa(repPath);
+            actions.navigateSpa(tAuthorPath);
           });
-          repLine.appendChild(repA);
-          card.appendChild(repLine);
-        }
-      }
-
-      // L4 Visibility / Sensitive Mask Guard
-      const needsMask =
-        (tweet.visibility && tweet.visibility.limited && !revealedSensitiveKeys.has(entry.key)) ||
-        (tweet.visibility &&
-          tweet.visibility.sensitive &&
-          !state.config.autoShowSensitiveContent &&
-          !revealedSensitiveKeys.has(entry.key));
-
-      if (needsMask) {
-        const mask = document.createElement('div');
-        mask.className = 'xenh-mc-sensitive';
-        const msg = document.createElement('div');
-        msg.textContent =
-          (tweet.visibility && tweet.visibility.interstitialText) || t('masonry_sensitive_mask');
-        mask.appendChild(msg);
-        const showBtn = document.createElement('button');
-        showBtn.type = 'button';
-        showBtn.className = 'xenh-masonry-tb-btn';
-        showBtn.textContent = t('masonry_sensitive_show');
-        showBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          revealedSensitiveKeys.add(entry.key);
-          if (typeof onToggleExpand === 'function') onToggleExpand(entry.key, { remount: true });
-        });
-        mask.appendChild(showBtn);
-        card.appendChild(mask);
-      } else {
-        // Text (in All mode)
-        if (contentMode !== 'media' && tweet.text) {
-          const textWrap = document.createElement('div');
-          textWrap.className = 'xenh-mc-text-wrap';
-          const textEl = document.createElement('div');
-          const isExp = expandedKeys.has(entry.key);
-          textEl.className = `xenh-mc-text${isExp ? '' : ' is-clamped'}`;
-          appendRichTweetText(
-            textEl,
-            { rawText: tweet.rawText, stripUrls: tweet.stripUrls, entities: tweet.entities },
-            actions.navigateSpa
-          );
-          textWrap.appendChild(textEl);
-          if (tweet.displayTextLength > 130 || tweet.isNoteTweet || (tweet.text.match(/\n/g) || []).length >= 4) {
-            const expBtn = document.createElement('button');
-            expBtn.type = 'button';
-            expBtn.className = 'xenh-mc-expand-btn';
-            expBtn.textContent = isExp ? t('masonry_collapse_text') : t('masonry_expand_text');
-            expBtn.addEventListener('click', (e) => {
-              e.stopPropagation();
-              if (expandedKeys.has(entry.key)) expandedKeys.delete(entry.key);
-              else expandedKeys.add(entry.key);
-              const nowExp = expandedKeys.has(entry.key);
-              textEl.classList.toggle('is-clamped', !nowExp);
-              expBtn.textContent = nowExp ? t('masonry_collapse_text') : t('masonry_expand_text');
-              if (typeof onToggleExpand === 'function') onToggleExpand(entry.key, { remount: false });
-            });
-            textWrap.appendChild(expBtn);
-          }
-          card.appendChild(textWrap);
+          authorLine.appendChild(hA);
         }
 
-        // Media Grid (aspect-locked before load)
-        if (tweet.media.length > 0) {
-          const metrics = layout.computeMediaBoxMetrics(tweet, colWidth, contentMode);
-          const mediaBox = document.createElement('div');
-          mediaBox.className = 'xenh-mc-media';
-          mediaBox.style.height = `${metrics.height}px`;
-          mediaBoxEl = mediaBox;
-
-          const count = Math.min(4, tweet.media.length);
-          const grid = document.createElement('div');
-          grid.className = `xenh-mc-media-grid is-count-${count}`;
-
-          for (let mi = 0; mi < count; mi++) {
-            const m = tweet.media[mi];
-            const cell = document.createElement('div');
-            cell.className = 'xenh-mc-media-cell';
-            if ((m.type === 'video' || m.type === 'animated_gif') && m.videoUrl) {
-              const { wrap, video } = buildVideoElement(m, entry.key, tweet, mi);
-              ownedVideos.push(video);
-              cell.appendChild(wrap);
-            } else {
-              const img = document.createElement('img');
-              img.className = 'xenh-mc-img';
-              img.src = colWidth > 430 ? m.displayUrl || m.poster : m.poster || m.displayUrl;
-              img.alt = m.alt || '';
-              img.loading = 'lazy';
-              img.decoding = 'async';
-              if (m.focusPos) img.style.objectPosition = m.focusPos;
-              cell.appendChild(img);
-
-              if (m.hlsOnly) {
-                const hlsOv = document.createElement('div');
-                hlsOv.className = 'xenh-mc-hls-overlay';
-                const pCircle = document.createElement('div');
-                pCircle.className = 'xenh-mc-hls-play';
-                pCircle.appendChild(createSvgIcon(ICONS.play, '20px'));
-                const pLbl = document.createElement('div');
-                pLbl.className = 'xenh-mc-hls-label';
-                pLbl.textContent = t('masonry_hls_notice');
-                hlsOv.appendChild(pCircle);
-                hlsOv.appendChild(pLbl);
-                cell.appendChild(hlsOv);
-                cell.addEventListener('click', (e) => {
-                  e.stopPropagation();
-                  actions.navigateSpa(tweet.tweetPath);
-                });
-              } else {
-                if (count === 1 && metrics.isTall) {
-                  const fade = document.createElement('div');
-                  fade.className = 'xenh-mc-tall-fade';
-                  cell.appendChild(fade);
-                  const badge = document.createElement('span');
-                  badge.className = 'xenh-mc-badge';
-                  badge.textContent = t('masonry_tall_badge');
-                  cell.appendChild(badge);
-                }
-                const mediaIdx = mi;
-                cell.addEventListener('click', (e) => {
-                  e.stopPropagation();
-                  if (typeof onOpenLightbox === 'function') onOpenLightbox(entry.key, mediaIdx);
-                });
-              }
-            }
-            grid.appendChild(cell);
-          }
-
-          mediaBox.appendChild(grid);
-          if (isMediaOnly) {
-            const ov = document.createElement('a');
-            ov.className = 'xenh-mc-media-author-ov';
-            ov.href = authorPath;
-            ov.addEventListener('click', (e) => {
+        if (targetTweet.createdAt) {
+          const rt = formatTweetRelativeTime(targetTweet.createdAt);
+          if (rt && rt.shortText) {
+            const dot = document.createElement('span');
+            dot.className = 'xenh-mc-dot';
+            dot.textContent = '·';
+            authorLine.appendChild(dot);
+            const tm = document.createElement('a');
+            tm.className = 'xenh-mc-time';
+            tm.href = targetTweet.tweetPath;
+            tm.textContent = rt.shortText;
+            if (rt.fullText) tm.title = rt.fullText;
+            tm.addEventListener('click', (e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
               e.preventDefault();
               e.stopPropagation();
-              actions.navigateSpa(authorPath);
+              actions.navigateSpa(targetTweet.tweetPath);
             });
-            if (tweet.avatar) {
-              const av = document.createElement('img');
-              av.className = 'xenh-mc-media-author-av';
-              av.src = tweet.avatar;
-              av.alt = '';
-              av.loading = 'lazy';
-              av.decoding = 'async';
-              ov.appendChild(av);
-            }
-            const nm = document.createElement('span');
-            nm.className = 'xenh-mc-media-author-name';
-            nm.textContent = tweet.authorName || tweet.authorHandle;
-            ov.appendChild(nm);
-            mediaBox.appendChild(ov);
+            authorLine.appendChild(tm);
           }
-          card.appendChild(mediaBox);
+        }
+        return authorLine;
+      };
+
+      const threadMediaRefs = [];
+      const buildMediaBoxForTweet = (targetTweet, targetColW, targetMode) => {
+        const metrics = layout.computeMediaBoxMetrics(targetTweet, targetColW, targetMode);
+        const mBox = document.createElement('div');
+        mBox.className = 'xenh-mc-media';
+        mBox.style.height = `${metrics.height}px`;
+
+        const count = Math.min(4, targetTweet.media.length);
+        const grid = document.createElement('div');
+        grid.className = `xenh-mc-media-grid is-count-${count}`;
+
+        for (let mi = 0; mi < count; mi++) {
+          const m = targetTweet.media[mi];
+          const cell = document.createElement('div');
+          cell.className = 'xenh-mc-media-cell';
+          if ((m.type === 'video' || m.type === 'animated_gif') && m.videoUrl) {
+            const { wrap, video } = buildVideoElement(m, entry.key, targetTweet, mi);
+            ownedVideos.push(video);
+            cell.appendChild(wrap);
+          } else {
+            const img = document.createElement('img');
+            img.className = 'xenh-mc-img';
+            img.src = targetColW > 430 ? m.displayUrl || m.poster : m.poster || m.displayUrl;
+            img.alt = m.alt || '';
+            img.loading = 'lazy';
+            img.decoding = 'async';
+            if (m.focusPos) img.style.objectPosition = m.focusPos;
+            cell.appendChild(img);
+
+            if (m.hlsOnly) {
+              const hlsOv = document.createElement('div');
+              hlsOv.className = 'xenh-mc-hls-overlay';
+              const pCircle = document.createElement('div');
+              pCircle.className = 'xenh-mc-hls-play';
+              pCircle.appendChild(createSvgIcon(ICONS.play, '20px'));
+              const pLbl = document.createElement('div');
+              pLbl.className = 'xenh-mc-hls-label';
+              pLbl.textContent = t('masonry_hls_notice');
+              hlsOv.appendChild(pCircle);
+              hlsOv.appendChild(pLbl);
+              cell.appendChild(hlsOv);
+              cell.addEventListener('click', (e) => {
+                e.stopPropagation();
+                actions.navigateSpa(targetTweet.tweetPath);
+              });
+            } else {
+              if (count === 1 && metrics.isTall) {
+                const fade = document.createElement('div');
+                fade.className = 'xenh-mc-tall-fade';
+                cell.appendChild(fade);
+                const badge = document.createElement('span');
+                badge.className = 'xenh-mc-badge';
+                badge.textContent = t('masonry_tall_badge');
+                cell.appendChild(badge);
+              }
+              const mediaIdx = mi;
+              const subTid = targetTweet.id;
+              cell.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (typeof onOpenLightbox === 'function') onOpenLightbox(entry.key, mediaIdx, subTid);
+              });
+            }
+          }
+          grid.appendChild(cell);
+        }
+        mBox.appendChild(grid);
+        return mBox;
+      };
+
+      if (!isMediaOnly && entry.pinned) {
+        const pinRow = document.createElement('div');
+        pinRow.className = 'xenh-mc-pinned';
+        pinRow.appendChild(createSvgIcon(ICONS.pin, '13px'));
+        const pinTxt = document.createElement('span');
+        pinTxt.textContent = t('masonry_pinned_post');
+        pinRow.appendChild(pinTxt);
+        card.appendChild(pinRow);
+      }
+
+      if (isThreadCard) {
+        const threadTweets = entry.threadTweetIds
+          .map((id) => store.getTweet(id))
+          .filter(Boolean);
+        const totalInThread = threadTweets.length;
+        const hiddenMiddle = totalInThread > 3 ? totalInThread - 2 : 0;
+        const displayList =
+          hiddenMiddle > 0 ? [threadTweets[0], threadTweets[totalInThread - 1]] : threadTweets;
+        const threadList = document.createElement('div');
+        threadList.className = 'xenh-mc-thread-list';
+
+        for (let ti = 0; ti < displayList.length; ti++) {
+          const subTw = displayList[ti];
+          const isLastItem = ti === displayList.length - 1;
+          const row = document.createElement('div');
+          row.className = `xenh-mc-thread-item${isLastItem ? ' is-last' : ''}`;
+
+          const rail = document.createElement('div');
+          rail.className = 'xenh-mc-thread-rail';
+          const subAuthorPath = subTw.authorHandle ? `/${subTw.authorHandle}` : subTw.tweetPath;
+          const avLink = document.createElement('a');
+          avLink.className = 'xenh-mc-avatar-link';
+          avLink.href = subAuthorPath;
+          avLink.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            actions.navigateSpa(subAuthorPath);
+          });
+          if (subTw.avatar) {
+            const av = document.createElement('img');
+            av.className = 'xenh-mc-avatar';
+            av.src = subTw.avatar;
+            av.alt = subTw.authorName;
+            av.loading = 'lazy';
+            av.decoding = 'async';
+            avLink.appendChild(av);
+          }
+          rail.appendChild(avLink);
+          if (!isLastItem) {
+            const line = document.createElement('div');
+            line.className = 'xenh-mc-thread-line';
+            rail.appendChild(line);
+          }
+          row.appendChild(rail);
+
+          const body = document.createElement('div');
+          body.className = 'xenh-mc-thread-body';
+
+          const subHdr = document.createElement('div');
+          subHdr.className = 'xenh-mc-thread-hdr';
+          subHdr.appendChild(buildAuthorInlineLine(subTw));
+          if (isLastItem) subHdr.appendChild(buildMoreBtnForTweet(subTw));
+          body.appendChild(subHdr);
+
+          const subRevealKey = `${entry.key}:${subTw.id}`;
+          const subNeedsMask =
+            (subTw.visibility && subTw.visibility.limited && !revealedSensitiveKeys.has(subRevealKey)) ||
+            (subTw.visibility &&
+              subTw.visibility.sensitive &&
+              !state.config.autoShowSensitiveContent &&
+              !revealedSensitiveKeys.has(subRevealKey));
+
+          if (subNeedsMask) {
+            const mask = document.createElement('div');
+            mask.className = 'xenh-mc-sensitive';
+            const msg = document.createElement('div');
+            msg.textContent =
+              (subTw.visibility && subTw.visibility.interstitialText) || t('masonry_sensitive_mask');
+            mask.appendChild(msg);
+            const showBtn = document.createElement('button');
+            showBtn.type = 'button';
+            showBtn.className = 'xenh-masonry-tb-btn';
+            showBtn.textContent = t('masonry_sensitive_show');
+            showBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              revealedSensitiveKeys.add(subRevealKey);
+              if (typeof onToggleExpand === 'function') onToggleExpand(entry.key, { remount: true });
+            });
+            mask.appendChild(showBtn);
+            body.appendChild(mask);
+          } else {
+            if (subTw.text) {
+              const txtEl = document.createElement('div');
+              txtEl.className = 'xenh-mc-text is-clamped';
+              appendRichTweetText(
+                txtEl,
+                { rawText: subTw.rawText, stripUrls: subTw.stripUrls, entities: subTw.entities },
+                actions.navigateSpa
+              );
+              body.appendChild(txtEl);
+            }
+            if (subTw.media.length > 0) {
+              const subColW = Math.max(160, colWidth - 32);
+              const subMBox = buildMediaBoxForTweet(subTw, subColW, 'all');
+              threadMediaRefs.push({ el: subMBox, tweet: subTw });
+              body.appendChild(subMBox);
+            }
+            if (subTw.visibility && subTw.visibility.softInterventionText) {
+              const sn = document.createElement('div');
+              sn.className = 'xenh-mc-soft-notice';
+              sn.textContent = subTw.visibility.softInterventionText;
+              body.appendChild(sn);
+            }
+          }
+
+          row.appendChild(body);
+          threadList.appendChild(row);
+
+          if (ti === 0 && hiddenMiddle > 0) {
+            const gapLink = document.createElement('a');
+            gapLink.className = 'xenh-mc-thread-gap';
+            gapLink.href = tweet.tweetPath;
+            const dots = document.createElement('span');
+            dots.className = 'xenh-mc-thread-gap-dots';
+            dots.textContent = '•••';
+            const gapTxt = document.createElement('span');
+            gapTxt.textContent = t('masonry_thread_more_count', { n: hiddenMiddle });
+            gapLink.appendChild(dots);
+            gapLink.appendChild(gapTxt);
+            gapLink.addEventListener('click', (e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              actions.navigateSpa(tweet.tweetPath);
+            });
+            threadList.appendChild(gapLink);
+          }
         }
 
-        // L2 Quoted Tweet or Link Card (All mode)
-        if (!isMediaOnly && tweet.quoted) {
-          const q = document.createElement('div');
-          q.className = 'xenh-mc-quote';
-          q.addEventListener('click', (e) => {
+        card.appendChild(threadList);
+
+        const moreThreadLink = document.createElement('a');
+        moreThreadLink.className = 'xenh-mc-thread-more';
+        moreThreadLink.href = tweet.tweetPath;
+        moreThreadLink.textContent = t('masonry_thread_show_full', { n: totalInThread });
+        moreThreadLink.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          actions.navigateSpa(tweet.tweetPath);
+        });
+        card.appendChild(moreThreadLink);
+      } else {
+        if (!isMediaOnly) {
+          if (entry.repostedBy) {
+            const rep = document.createElement('div');
+            rep.className = 'xenh-mc-repost';
+            rep.appendChild(createSvgIcon(ICONS.retweet, '13px'));
+            const repTxt = document.createElement('span');
+            repTxt.textContent = t('masonry_reposted_by', { name: entry.repostedBy });
+            rep.appendChild(repTxt);
+            card.appendChild(rep);
+          }
+
+          // Compact Single-Line Native Header
+          const hdr = document.createElement('div');
+          hdr.className = 'xenh-mc-header';
+
+          const avLink = document.createElement('a');
+          avLink.className = 'xenh-mc-avatar-link';
+          avLink.href = authorPath;
+          avLink.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
             e.stopPropagation();
-            if (tweet.quoted.tweetPath) actions.navigateSpa(tweet.quoted.tweetPath);
+            actions.navigateSpa(authorPath);
           });
-          const qHdr = document.createElement('div');
-          qHdr.className = 'xenh-mc-quote-hdr';
-          if (tweet.quoted.avatar) {
-            const qAv = document.createElement('img');
-            qAv.className = 'xenh-mc-quote-av';
-            qAv.src = tweet.quoted.avatar;
-            qAv.alt = '';
-            qAv.loading = 'lazy';
-            qAv.decoding = 'async';
-            qHdr.appendChild(qAv);
+          if (tweet.avatar) {
+            const av = document.createElement('img');
+            av.className = 'xenh-mc-avatar';
+            av.src = tweet.avatar;
+            av.alt = tweet.authorName;
+            av.loading = 'lazy';
+            av.decoding = 'async';
+            avLink.appendChild(av);
           }
-          const qName = document.createElement('span');
-          qName.className = 'xenh-mc-quote-name';
-          qName.textContent = tweet.quoted.authorName || tweet.quoted.authorHandle || '';
-          qHdr.appendChild(qName);
-          if (tweet.quoted.verified) {
-            const qv = createSvgIcon(ICONS.verified, '14px');
-            qv.style.color = tweet.quoted.verifiedType === 'Business' ? 'rgb(226, 183, 25)' : 'rgb(29, 155, 240)';
-            qv.style.flexShrink = '0';
-            qHdr.appendChild(qv);
+          hdr.appendChild(avLink);
+          hdr.appendChild(buildAuthorInlineLine(tweet));
+          hdr.appendChild(buildMoreBtnForTweet(tweet));
+          card.appendChild(hdr);
+
+          if (tweet.inReplyToScreenName) {
+            const repLine = document.createElement('div');
+            repLine.className = 'xenh-mc-replyto';
+            repLine.appendChild(document.createTextNode(t('likes_replying_to')));
+            const repA = document.createElement('a');
+            const repPath = `/${tweet.inReplyToScreenName}`;
+            repA.href = repPath;
+            repA.textContent = `@${tweet.inReplyToScreenName}`;
+            repA.addEventListener('click', (e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              actions.navigateSpa(repPath);
+            });
+            repLine.appendChild(repA);
+            card.appendChild(repLine);
           }
-          if (tweet.quoted.authorHandle) {
-            const qH = document.createElement('span');
-            qH.className = 'xenh-mc-quote-handle';
-            qH.textContent = `@${tweet.quoted.authorHandle}`;
-            qHdr.appendChild(qH);
+        }
+
+        // L4 Visibility / Sensitive Mask Guard
+        const needsMask =
+          (tweet.visibility && tweet.visibility.limited && !revealedSensitiveKeys.has(entry.key)) ||
+          (tweet.visibility &&
+            tweet.visibility.sensitive &&
+            !state.config.autoShowSensitiveContent &&
+            !revealedSensitiveKeys.has(entry.key));
+
+        if (needsMask) {
+          const mask = document.createElement('div');
+          mask.className = 'xenh-mc-sensitive';
+          const msg = document.createElement('div');
+          msg.textContent =
+            (tweet.visibility && tweet.visibility.interstitialText) || t('masonry_sensitive_mask');
+          mask.appendChild(msg);
+          const showBtn = document.createElement('button');
+          showBtn.type = 'button';
+          showBtn.className = 'xenh-masonry-tb-btn';
+          showBtn.textContent = t('masonry_sensitive_show');
+          showBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            revealedSensitiveKeys.add(entry.key);
+            if (typeof onToggleExpand === 'function') onToggleExpand(entry.key, { remount: true });
+          });
+          mask.appendChild(showBtn);
+          card.appendChild(mask);
+        } else {
+          // Text (in All mode)
+          if (contentMode !== 'media' && tweet.text) {
+            const textWrap = document.createElement('div');
+            textWrap.className = 'xenh-mc-text-wrap';
+            const textEl = document.createElement('div');
+            const isExp = expandedKeys.has(entry.key);
+            textEl.className = `xenh-mc-text${isExp ? '' : ' is-clamped'}`;
+            appendRichTweetText(
+              textEl,
+              { rawText: tweet.rawText, stripUrls: tweet.stripUrls, entities: tweet.entities },
+              actions.navigateSpa
+            );
+            textWrap.appendChild(textEl);
+            if (
+              tweet.displayTextLength > 130 ||
+              tweet.isNoteTweet ||
+              (tweet.text.match(/\n/g) || []).length >= 4
+            ) {
+              const expBtn = document.createElement('button');
+              expBtn.type = 'button';
+              expBtn.className = 'xenh-mc-expand-btn';
+              expBtn.textContent = isExp ? t('masonry_collapse_text') : t('masonry_expand_text');
+              expBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (expandedKeys.has(entry.key)) expandedKeys.delete(entry.key);
+                else expandedKeys.add(entry.key);
+                const nowExp = expandedKeys.has(entry.key);
+                textEl.classList.toggle('is-clamped', !nowExp);
+                expBtn.textContent = nowExp ? t('masonry_collapse_text') : t('masonry_expand_text');
+                if (typeof onToggleExpand === 'function') onToggleExpand(entry.key, { remount: false });
+              });
+              textWrap.appendChild(expBtn);
+            }
+            card.appendChild(textWrap);
           }
-          const qTxt = document.createElement('div');
-          qTxt.className = 'xenh-mc-quote-text';
-          qTxt.textContent = tweet.quoted.text;
-          q.appendChild(qHdr);
-          if (tweet.quoted.text) q.appendChild(qTxt);
-          card.appendChild(q);
-        } else if (!isMediaOnly && tweet.card) {
-          const lc = document.createElement('a');
-          lc.className = 'xenh-mc-linkcard';
-          lc.href = isSafeHttpUrl(tweet.card.url) ? tweet.card.url : '#';
-          lc.target = '_blank';
-          lc.rel = 'noopener noreferrer';
-          if (tweet.card.imgUrl) {
-            const limg = document.createElement('img');
-            limg.className = 'xenh-mc-linkcard-img';
-            limg.src = tweet.card.imgUrl;
-            limg.alt = '';
-            limg.loading = 'lazy';
-            limg.decoding = 'async';
-            lc.appendChild(limg);
+
+          // Media Grid (aspect-locked before load)
+          if (tweet.media.length > 0) {
+            const mediaBox = buildMediaBoxForTweet(tweet, colWidth, contentMode);
+            mediaBoxEl = mediaBox;
+            if (isMediaOnly) {
+              const ov = document.createElement('a');
+              ov.className = 'xenh-mc-media-author-ov';
+              ov.href = authorPath;
+              ov.addEventListener('click', (e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+                actions.navigateSpa(authorPath);
+              });
+              if (tweet.avatar) {
+                const av = document.createElement('img');
+                av.className = 'xenh-mc-media-author-av';
+                av.src = tweet.avatar;
+                av.alt = '';
+                av.loading = 'lazy';
+                av.decoding = 'async';
+                ov.appendChild(av);
+              }
+              const nm = document.createElement('span');
+              nm.className = 'xenh-mc-media-author-name';
+              nm.textContent = tweet.authorName || tweet.authorHandle;
+              ov.appendChild(nm);
+              mediaBox.appendChild(ov);
+            }
+            card.appendChild(mediaBox);
           }
-          const lbody = document.createElement('div');
-          lbody.className = 'xenh-mc-linkcard-body';
-          if (tweet.card.domain) {
-            const ld = document.createElement('div');
-            ld.className = 'xenh-mc-linkcard-domain';
-            ld.textContent = tweet.card.domain;
-            lbody.appendChild(ld);
+
+          // L2 Quoted Tweet or Link Card (All mode)
+          if (!isMediaOnly && tweet.quoted) {
+            const q = document.createElement('div');
+            q.className = 'xenh-mc-quote';
+            q.addEventListener('click', (e) => {
+              e.stopPropagation();
+              if (tweet.quoted.tweetPath) actions.navigateSpa(tweet.quoted.tweetPath);
+            });
+            const qHdr = document.createElement('div');
+            qHdr.className = 'xenh-mc-quote-hdr';
+            if (tweet.quoted.avatar) {
+              const qAv = document.createElement('img');
+              qAv.className = 'xenh-mc-quote-av';
+              qAv.src = tweet.quoted.avatar;
+              qAv.alt = '';
+              qAv.loading = 'lazy';
+              qAv.decoding = 'async';
+              qHdr.appendChild(qAv);
+            }
+            const qName = document.createElement('span');
+            qName.className = 'xenh-mc-quote-name';
+            qName.textContent = tweet.quoted.authorName || tweet.quoted.authorHandle || '';
+            qHdr.appendChild(qName);
+            if (tweet.quoted.verified) {
+              const qv = createSvgIcon(ICONS.verified, '14px');
+              qv.style.color =
+                tweet.quoted.verifiedType === 'Business' ? 'rgb(226, 183, 25)' : 'rgb(29, 155, 240)';
+              qv.style.flexShrink = '0';
+              qHdr.appendChild(qv);
+            }
+            if (tweet.quoted.authorHandle) {
+              const qH = document.createElement('span');
+              qH.className = 'xenh-mc-quote-handle';
+              qH.textContent = `@${tweet.quoted.authorHandle}`;
+              qHdr.appendChild(qH);
+            }
+            const qTxt = document.createElement('div');
+            qTxt.className = 'xenh-mc-quote-text';
+            qTxt.textContent = tweet.quoted.text;
+            q.appendChild(qHdr);
+            if (tweet.quoted.text) q.appendChild(qTxt);
+            card.appendChild(q);
+          } else if (!isMediaOnly && tweet.card) {
+            const lc = document.createElement('a');
+            lc.className = 'xenh-mc-linkcard';
+            lc.href = isSafeHttpUrl(tweet.card.url) ? tweet.card.url : '#';
+            lc.target = '_blank';
+            lc.rel = 'noopener noreferrer';
+            if (tweet.card.imgUrl) {
+              const limg = document.createElement('img');
+              limg.className = 'xenh-mc-linkcard-img';
+              limg.src = tweet.card.imgUrl;
+              limg.alt = '';
+              limg.loading = 'lazy';
+              limg.decoding = 'async';
+              lc.appendChild(limg);
+            }
+            const lbody = document.createElement('div');
+            lbody.className = 'xenh-mc-linkcard-body';
+            if (tweet.card.domain) {
+              const ld = document.createElement('div');
+              ld.className = 'xenh-mc-linkcard-domain';
+              ld.textContent = tweet.card.domain;
+              lbody.appendChild(ld);
+            }
+            const lt = document.createElement('div');
+            lt.className = 'xenh-mc-linkcard-title';
+            lt.textContent = tweet.card.title;
+            lbody.appendChild(lt);
+            lc.appendChild(lbody);
+            card.appendChild(lc);
           }
-          const lt = document.createElement('div');
-          lt.className = 'xenh-mc-linkcard-title';
-          lt.textContent = tweet.card.title;
-          lbody.appendChild(lt);
-          lc.appendChild(lbody);
-          card.appendChild(lc);
+
+          if (!isMediaOnly && tweet.visibility && tweet.visibility.softInterventionText) {
+            const sn = document.createElement('div');
+            sn.className = 'xenh-mc-soft-notice';
+            sn.textContent = tweet.visibility.softInterventionText;
+            card.appendChild(sn);
+          }
         }
       }
 
@@ -36464,6 +36928,14 @@
             const m = layout.computeMediaBoxMetrics(tweet, nextColW, nextMode);
             mediaBoxEl.style.height = `${m.height}px`;
           }
+          if (threadMediaRefs.length > 0) {
+            const subW = Math.max(160, nextColW - 32);
+            for (let i = 0; i < threadMediaRefs.length; i++) {
+              const ref = threadMediaRefs[i];
+              const m = layout.computeMediaBoxMetrics(ref.tweet, subW, 'all');
+              ref.el.style.height = `${m.height}px`;
+            }
+          }
         },
         destroy: () => {
           for (const v of ownedVideos) media.unregister(v);
@@ -36483,6 +36955,7 @@
     let overlay = null;
     let openedEntryKey = '';
     let currentEntryKey = '';
+    let currentTweetIdOverride = '';
     let currentMediaIdx = 0;
     let loadSeq = 0;
     let activeVideo = null;
@@ -36492,9 +36965,30 @@
 
     const getMediaEntries = () => store.getEntries('media');
 
+    const resolveMediaTweetForEntry = (entry, overrideTid = '') => {
+      if (!entry) return null;
+      if (overrideTid) {
+        const ot = store.getTweet(overrideTid);
+        if (ot && Array.isArray(ot.media) && ot.media.length > 0) return ot;
+      }
+      const primary = entry.tweetId ? store.getTweet(entry.tweetId) : null;
+      if (primary && Array.isArray(primary.media) && primary.media.length > 0) return primary;
+      if (entry.mediaTweetId) {
+        const mt = store.getTweet(entry.mediaTweetId);
+        if (mt && Array.isArray(mt.media) && mt.media.length > 0) return mt;
+      }
+      if (Array.isArray(entry.threadTweetIds)) {
+        for (let i = 0; i < entry.threadTweetIds.length; i++) {
+          const st = store.getTweet(entry.threadTweetIds[i]);
+          if (st && Array.isArray(st.media) && st.media.length > 0) return st;
+        }
+      }
+      return primary;
+    };
+
     const getCurrentContext = () => {
       const entry = store.getEntry(currentEntryKey);
-      const tweet = entry && entry.tweetId ? store.getTweet(entry.tweetId) : null;
+      const tweet = resolveMediaTweetForEntry(entry, currentTweetIdOverride);
       const list = tweet && Array.isArray(tweet.media) ? tweet.media : [];
       const m = list[currentMediaIdx] || list[0] || null;
       return { entry, tweet, list, m };
@@ -36529,9 +37023,10 @@
       const nextIdx = idx + (dir > 0 ? 1 : -1);
       if (nextIdx >= 0 && nextIdx < mEntries.length) {
         const nextEntry = mEntries[nextIdx];
-        const nextTw = nextEntry && nextEntry.tweetId ? store.getTweet(nextEntry.tweetId) : null;
+        const nextTw = resolveMediaTweetForEntry(nextEntry, '');
         if (!nextTw || !nextTw.media.length) return;
         currentEntryKey = nextEntry.key;
+        currentTweetIdOverride = nextTw.id;
         currentMediaIdx = dir > 0 ? 0 : nextTw.media.length - 1;
         origLoaded = false;
         renderSession();
@@ -36959,14 +37454,15 @@
       }, 120);
     };
 
-    const open = (entryKey, mediaIdx = 0) => {
+    const open = (entryKey, mediaIdx = 0, overrideTweetId = '') => {
       close({ immediate: true, navigateBack: false });
       const entry = store.getEntry(entryKey);
-      const tweet = entry && entry.tweetId ? store.getTweet(entry.tweetId) : null;
+      const tweet = resolveMediaTweetForEntry(entry, overrideTweetId);
       if (!tweet || !tweet.media.length) return;
 
       openedEntryKey = entryKey;
       currentEntryKey = entryKey;
+      currentTweetIdOverride = tweet.id;
       currentMediaIdx = Math.max(0, Math.min(mediaIdx, tweet.media.length - 1));
       origLoaded = false;
 
@@ -37077,6 +37573,7 @@
     };
     let hostEl = null;
     let rootEl = null;
+    let newPostsSlot = null;
     let stageWrap = null;
     let stageEl = null;
     let footerEl = null;
@@ -37102,6 +37599,7 @@
     let lastCanvasMode = '';
     let lastRenderedStoreVersion = -1;
     let markedProfileHdr = null;
+    let markedHomeComposer = null;
 
     const getPrefs = () => ({
       masonryContentMode: 'all',
@@ -37136,8 +37634,9 @@
       root.classList.add('xenh-masonry-wide-std');
       root.classList.toggle('xenh-masonry-wide-max', prefs.masonryCanvasMode === 'maximize');
 
-      // Protect Profile Header from stretching across 3440px+ ultrawide screens
+      // Protect Profile Header & Home Composer from stretching across 3440px+ ultrawide screens
       if (markedProfileHdr && !markedProfileHdr.isConnected) markedProfileHdr = null;
+      if (markedHomeComposer && !markedHomeComposer.isConnected) markedHomeComposer = null;
       if (!markedProfileHdr && hostEl && hostEl.parentElement) {
         const sibs = hostEl.parentElement.children;
         for (let i = 0; i < sibs.length; i++) {
@@ -37150,6 +37649,24 @@
             el.setAttribute('data-xenh-masonry-profile-hdr', '1');
             markedProfileHdr = el;
             break;
+          }
+        }
+      }
+      if (!markedHomeComposer && /^\/home\/?$/i.test(location.pathname)) {
+        const primary = getPrimaryColumn();
+        const colWrap = primary && primary.firstElementChild;
+        if (colWrap) {
+          const kids = colWrap.children;
+          for (let i = 0; i < kids.length; i++) {
+            const el = kids[i];
+            if (
+              el.querySelector &&
+              el.querySelector('[data-testid="tweetTextarea_0"], [data-testid="tweetButtonInline"]')
+            ) {
+              el.setAttribute('data-xenh-masonry-home-composer', '1');
+              markedHomeComposer = el;
+              break;
+            }
           }
         }
       }
@@ -37169,6 +37686,10 @@
       if (markedProfileHdr) {
         markedProfileHdr.removeAttribute('data-xenh-masonry-profile-hdr');
         markedProfileHdr = null;
+      }
+      if (markedHomeComposer) {
+        markedHomeComposer.removeAttribute('data-xenh-masonry-home-composer');
+        markedHomeComposer = null;
       }
     };
 
@@ -37295,8 +37816,8 @@
       actions,
       expandedKeys,
       revealedSensitiveKeys,
-      onOpenLightbox: (entryKey, mediaIdx) => {
-        if (lightbox) lightbox.open(entryKey, mediaIdx);
+      onOpenLightbox: (entryKey, mediaIdx, overrideTweetId) => {
+        if (lightbox) lightbox.open(entryKey, mediaIdx, overrideTweetId);
       },
       onToggleExpand: (entryKey, { remount } = {}) => {
         if (remount) {
@@ -37613,6 +38134,10 @@
       rootEl.className = 'xenh-masonry-root';
       syncThemeVars();
 
+      newPostsSlot = markMasonryOwn(document.createElement('div'));
+      newPostsSlot.className = 'xenh-masonry-newposts-slot';
+      rootEl.appendChild(newPostsSlot);
+
       stageWrap = markMasonryOwn(document.createElement('div'));
       stageWrap.className = 'xenh-masonry-stage-wrap';
       stageEl = markMasonryOwn(document.createElement('div'));
@@ -37738,6 +38263,7 @@
         rootEl = null;
       }
       hostEl = null;
+      newPostsSlot = null;
       stageWrap = null;
       stageEl = null;
       footerEl = null;
@@ -37750,11 +38276,61 @@
       lastRenderedStoreVersion = -1;
     };
 
+    const setNewPostsNotice = ({ count = 0, showGeneric = false, onApply = null } = {}) => {
+      if (!newPostsSlot) return;
+      const n = Math.max(0, Math.floor(Number(count) || 0));
+      if (n <= 0 && !showGeneric) {
+        if (newPostsSlot.childNodes.length > 0) newPostsSlot.replaceChildren();
+        return;
+      }
+      const stickyTop = getStickyInset() + 10;
+      newPostsSlot.style.setProperty('--xenh-masonry-sticky-top', `${stickyTop}px`);
+      const label = n > 0 ? t('masonry_new_posts_n', { n }) : t('masonry_new_posts_generic');
+      const sig = `${n}|${showGeneric ? 1 : 0}|${label}`;
+      if (newPostsSlot._xenhSig === sig && newPostsSlot.childNodes.length > 0) {
+        const existingBtn = newPostsSlot.firstElementChild;
+        if (existingBtn) existingBtn._xenhOnApply = onApply;
+        return;
+      }
+      newPostsSlot._xenhSig = sig;
+      newPostsSlot.replaceChildren();
+      const pill = markMasonryOwn(document.createElement('button'));
+      pill.type = 'button';
+      pill.className = 'xenh-masonry-newposts-pill';
+      pill.setAttribute('data-xenh-masonry-newposts', '1');
+      pill.appendChild(createSvgIcon(ICONS.arrowUp, '15px'));
+      const txt = document.createElement('span');
+      txt.textContent = label;
+      pill.appendChild(txt);
+      pill._xenhOnApply = onApply;
+      pill.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof pill._xenhOnApply === 'function') pill._xenhOnApply();
+      });
+      newPostsSlot.appendChild(pill);
+    };
+
+    const scrollToTop = () => {
+      if (!scrollAdapter) return;
+      const sc = scrollAdapter.getScrollerEl();
+      if (sc && sc.isConnected) {
+        try {
+          sc.scrollTo({ top: 0, behavior: 'smooth' });
+        } catch (_) {
+          sc.scrollTop = 0;
+        }
+      }
+      scheduleWindowRender();
+    };
+
     return {
       mount,
       dispose,
       reflowLayout,
       syncThemeVars,
+      setNewPostsNotice,
+      scrollToTop,
       isMounted: () => Boolean(rootEl && rootEl.isConnected),
       getHostEl: () => hostEl,
       captureCurrentAnchor: () => {
@@ -37783,9 +38359,9 @@
     };
   }
 
-  // ---- Phase 1B & Phase 2: Multi-Route Timeline Adapters, Redux Hydrator & Classic Fiber Pager ----
+  // ---- Phase 1B, Phase 2 & Phase 3: Multi-Route Timeline Adapters, Redux Hydrator & Classic Fiber Pager ----
   const MASONRY_TIMELINE_GQL_RE =
-    /\/graphql\/[^/]+\/(UserMedia|UserPhotoTimeline|UserVideoTimeline|Bookmarks|SearchTimeline|ListLatestTweetsTimeline|Likes)(?:[/?#]|$)/i;
+    /\/graphql\/[^/]+\/(HomeTimeline|HomeLatestTimeline|UserMedia|UserPhotoTimeline|UserVideoTimeline|Bookmarks|SearchTimeline|ListLatestTweetsTimeline|Likes)(?:[/?#]|$)/i;
 
   function parseGqlVariablesFromUrl(urlStr) {
     try {
@@ -37797,6 +38373,93 @@
     } catch (_) {
       return {};
     }
+  }
+
+  function parseGqlRequestVariables(urlStr, sendBody) {
+    const urlVars = parseGqlVariablesFromUrl(urlStr);
+    if (urlVars && Object.keys(urlVars).length > 0) return urlVars;
+    if (typeof sendBody === 'string' && sendBody.trim().startsWith('{')) {
+      try {
+        const bodyObj = JSON.parse(sendBody);
+        if (bodyObj && bodyObj.variables && typeof bodyObj.variables === 'object') {
+          return bodyObj.variables;
+        }
+      } catch (_) {}
+    }
+    return urlVars;
+  }
+
+  function isPromotedTimelineEntry(entryId, content, itemContent, rawTw) {
+    const eid = String(entryId || '');
+    if (/^(?:promoted|promotedTweet)[-_]/i.test(eid) || /promoted-tweet/i.test(eid)) return true;
+    if (content && typeof content === 'object') {
+      if (content.promotedMetadata) return true;
+      if (String(content.displayType || '') === 'Promoted') return true;
+      const inj = content.clientEventInfo?.details?.timelinesDetails?.injectionType;
+      if (inj && /promoted/i.test(String(inj))) return true;
+    }
+    if (itemContent && typeof itemContent === 'object') {
+      if (itemContent.promotedMetadata) return true;
+      if (String(itemContent.tweetDisplayType || '') === 'Promoted') return true;
+    }
+    if (rawTw && typeof rawTw === 'object' && rawTw.promotedMetadata) return true;
+    return false;
+  }
+
+  function isConversationModule(entryId, displayType) {
+    const eid = String(entryId || '');
+    const dt = String(displayType || '');
+    if (/VerticalConversation|Conversation/i.test(dt)) return true;
+    if (/^(?:home|profile)-conversation-/i.test(eid)) return true;
+    return false;
+  }
+
+  function isNonTweetTimelineModule(entryId) {
+    return /^(?:who-to-follow|who-to-subscribe|trend|promoted|topics|super-follow|cursor-)/i.test(
+      String(entryId || '')
+    );
+  }
+
+  function buildThreadAggregateNorm(norms, moduleEntryId, sortIndex, keyPrefix) {
+    if (!Array.isArray(norms) || norms.length === 0) return null;
+    if (norms.length === 1) {
+      const single = norms[0];
+      if (sortIndex) single.entry.sortIndex = String(sortIndex);
+      return single;
+    }
+    const focal = norms[norms.length - 1];
+    const threadTweetIds = [];
+    const extraTweets = [];
+    const extraViewers = [];
+    let mediaTweetId = '';
+    for (let i = 0; i < norms.length; i++) {
+      const n = norms[i];
+      if (!n || !n.tweet) continue;
+      threadTweetIds.push(n.tweet.id);
+      extraTweets.push(n.tweet);
+      if (n.viewer) extraViewers.push(n.viewer);
+      if (!mediaTweetId && Array.isArray(n.tweet.media) && n.tweet.media.length > 0) {
+        mediaTweetId = n.tweet.id;
+      }
+    }
+    const modKey = `${keyPrefix}:thread:${moduleEntryId || focal.tweet.id}`;
+    return {
+      entry: {
+        ...focal.entry,
+        key: modKey,
+        sortIndex: String(sortIndex || focal.entry.sortIndex || focal.tweet.id),
+        kind: 'thread',
+        tweetId: focal.tweet.id,
+        mediaTweetId: mediaTweetId || focal.tweet.id,
+        moduleId: String(moduleEntryId || ''),
+        threadTweetIds,
+        repostedBy: '',
+      },
+      tweet: focal.tweet,
+      viewer: focal.viewer,
+      extraTweets,
+      extraViewers,
+    };
   }
 
   let cachedClassicReduxRoot = null;
@@ -37885,6 +38548,10 @@
         views: tw.views || tw.ext_views || undefined,
         card: tw.card || undefined,
         note_tweet: tw.note_tweet || undefined,
+        tweet_interstitial: tw.tweet_interstitial || undefined,
+        soft_intervention_pivot: tw.soft_intervention_pivot || undefined,
+        limited_actions: tw.limited_actions || undefined,
+        mediaVisibilityResults: tw.mediaVisibilityResults || undefined,
       };
       if (depth === 0 && tw.quoted_status && twMap[String(tw.quoted_status)]) {
         const qInner = buildGqlLikeFromRedux(tw.quoted_status, 1);
@@ -37896,68 +38563,99 @@
     const items = [];
     const seen = new Set();
     let bottomCursor = '';
+    let topCursor = '';
     let hasTopCursorOnly = false;
 
-    const pushTid = (tid, entryId) => {
-      if (!tid) return;
-      if (typeof entryId === 'string' && /^promoted-/i.test(entryId)) return;
+    const buildNormFromTid = (tid, entryId, sortIndex, pinned = false) => {
+      if (!tid) return null;
+      if (isPromotedTimelineEntry(entryId, null, null, null)) return null;
       const rawTw = buildGqlLikeFromRedux(tid, 0);
-      if (!rawTw) return;
+      if (!rawTw) return null;
       const model = parseSingleTweetModel(rawTw, 0);
-      if (!model || !model.tweetId || seen.has(model.tweetId)) return;
+      if (!model || !model.tweetId || seen.has(model.tweetId)) return null;
       seen.add(model.tweetId);
       const rawRedux = twMap[String(model.tweetId)] || twMap[String(tid)];
       model.favorited =
         rawRedux && typeof rawRedux.favorited === 'boolean' ? rawRedux.favorited : null;
       const norm = normalizeLegacyTweetToMasonry(model, keyPrefix);
-      if (norm) items.push(norm);
+      if (!norm) return null;
+      if (sortIndex) norm.entry.sortIndex = String(sortIndex);
+      if (pinned) norm.entry.pinned = true;
+      return norm;
     };
 
-    const inspectReduxEntry = (entry) => {
+    const inspectReduxEntry = (entry, { pinned = false } = {}) => {
       if (!entry || typeof entry !== 'object') return;
       const eid = String(entry.entryId || '');
-      if (/^promoted-/i.test(eid)) return;
       const c = entry.content;
       if (!c || typeof c !== 'object') return;
-      if (c.promotedMetadata) return;
+      if (isPromotedTimelineEntry(eid, c, null, null)) return;
       const eType = String(entry.type || '');
+      const sortIdx = String(entry.sortIndex || '');
       if (eType === 'timelineCursor') {
         const curType = String(c.cursorType || '');
         if (curType === 'Bottom' || /^cursor-bottom-/i.test(eid)) {
           bottomCursor = String(c.value || '');
         } else if (curType === 'Top' || /^cursor-top-/i.test(eid)) {
+          topCursor = String(c.value || '');
           hasTopCursorOnly = true;
         }
         return;
       }
       if (eType === 'tweet') {
-        pushTid(c.id || c.tweetId, eid);
+        const norm = buildNormFromTid(c.id || c.tweetId, eid, sortIdx, pinned);
+        if (norm) items.push(norm);
         return;
       }
       if (eType === 'timelineModule' && Array.isArray(c.items)) {
+        if (isNonTweetTimelineModule(eid)) return;
+        const isConv = isConversationModule(eid, c.displayType);
+        const modNorms = [];
         for (let j = 0; j < c.items.length; j++) {
           const it = c.items[j];
           if (!it || typeof it !== 'object') continue;
           const itEid = String(it.entryId || eid);
-          if (/^promoted-/i.test(itEid)) continue;
-          const ic = it.content;
-          if (!ic || ic.promotedMetadata) continue;
-          if (it.type === 'tweet') pushTid(ic.id || ic.tweetId, itEid);
+          const ic = it.content || (it.item && it.item.content);
+          const itType = String(it.type || (it.item && it.item.type) || '');
+          if (!ic || isPromotedTimelineEntry(itEid, ic, null, null)) continue;
+          if (itType === 'tweet') {
+            const norm = buildNormFromTid(ic.id || ic.tweetId, itEid, sortIdx, false);
+            if (norm) modNorms.push(norm);
+          }
+        }
+        if (modNorms.length === 0) return;
+        if (isConv && modNorms.length >= 2) {
+          const agg = buildThreadAggregateNorm(modNorms, eid, sortIdx, keyPrefix);
+          if (agg) {
+            if (pinned) agg.entry.pinned = true;
+            items.push(agg);
+          }
+        } else {
+          for (let j = 0; j < modNorms.length; j++) {
+            if (pinned && j === 0) modNorms[j].entry.pinned = true;
+            items.push(modNorms[j]);
+          }
         }
       }
     };
 
-    if (urt.pinnedEntry) inspectReduxEntry(urt.pinnedEntry);
+    if (urt.pinnedEntry) inspectReduxEntry(urt.pinnedEntry, { pinned: true });
     for (let i = 0; i < urt.entries.length; i++) inspectReduxEntry(urt.entries[i]);
 
-    return { items, bottomCursor, hasTopCursorOnly };
+    return { items, bottomCursor, topCursor, hasTopCursorOnly, hasShowAlert: false };
   }
 
   function findMasonryTimelineSection(primary, routeKind) {
     if (!primary) return null;
-    // Find page-level header tablist (strictly outside any <section> so tweet media carousels never match)
+    // Find page-level header tablist (outside any <section>, and for /home strictly containing [role="tab"]
+    // so the tweet composer toolbar [role="tablist"] is never mistaken for the For You / Following tablist)
     const tablists = Array.from(primary.querySelectorAll('[role="tablist"]'));
-    const headerTablist = tablists.find((el) => !el.closest('section')) || null;
+    const headerTablist =
+      tablists.find((el) => {
+        if (el.closest('section')) return false;
+        if (routeKind === 'home') return Boolean(el.querySelector('[role="tab"]'));
+        return true;
+      }) || null;
 
     // On /i/history (Bookmarks), clicking "Search bookmarks" removes the tablist and shows a search input
     // without changing the URL; yield cleanly so native bookmark search stays unobstructed.
@@ -38009,16 +38707,19 @@
       null;
     if (!timeline || !Array.isArray(timeline.instructions)) return null;
 
+    const pinnedItems = [];
     const items = [];
     const seen = new Set();
     let bottomCursor = '';
+    let topCursor = '';
     let hasTopCursorOnly = false;
+    let hasShowAlert = false;
 
-    const pushRawTweet = (rawTw, entryId) => {
-      if (!rawTw || typeof rawTw !== 'object') return;
-      if (typeof entryId === 'string' && /^promoted-/i.test(entryId)) return;
+    const buildNormFromRawTweet = (rawTw, entryId, sortIndex, pinned = false) => {
+      if (!rawTw || typeof rawTw !== 'object') return null;
+      if (isPromotedTimelineEntry(entryId, null, null, rawTw)) return null;
       const model = parseSingleTweetModel(rawTw, 0);
-      if (!model || !model.tweetId || seen.has(model.tweetId)) return;
+      if (!model || !model.tweetId || seen.has(model.tweetId)) return null;
       seen.add(model.tweetId);
       // Do not inherit Likes' default favorited=true assumption on generic timelines:
       // re-read explicit boolean from raw tweet perspective/legacy so unknown stays null.
@@ -38026,46 +38727,77 @@
       const rawFav = unwrapped?.perspective?.favorited ?? unwrapped?.legacy?.favorited;
       model.favorited = typeof rawFav === 'boolean' ? rawFav : null;
       const norm = normalizeLegacyTweetToMasonry(model, keyPrefix);
-      if (norm) items.push(norm);
+      if (!norm) return null;
+      if (sortIndex) norm.entry.sortIndex = String(sortIndex);
+      if (pinned) norm.entry.pinned = true;
+      return norm;
     };
 
-    const inspectEntry = (entry) => {
+    const inspectEntry = (entry, { pinned = false } = {}) => {
       if (!entry || typeof entry !== 'object') return;
       const eid = String(entry.entryId || entry.entry_id || '');
-      if (/^promoted-/i.test(eid)) return;
       const c = entry.content;
       if (!c || typeof c !== 'object') return;
+      if (isPromotedTimelineEntry(eid, c, null, null)) return;
+      const sortIdx = String(entry.sortIndex || entry.sort_index || '');
       const cType = String(c.entryType || c.__typename || '');
       const curType = String(c.cursorType || c.cursor_type || '');
       if (cType === 'TimelineTimelineCursor' || curType === 'Bottom' || curType === 'Top') {
         if (curType === 'Bottom' || /^cursor-bottom-/i.test(eid)) {
           bottomCursor = String(c.value || '');
         } else if (curType === 'Top' || /^cursor-top-/i.test(eid)) {
+          topCursor = String(c.value || '');
           hasTopCursorOnly = true;
         }
         return;
       }
+      const targetArr = pinned ? pinnedItems : items;
       if (cType === 'TimelineTimelineModule' && Array.isArray(c.items)) {
+        if (isNonTweetTimelineModule(eid)) return;
+        const isConv = isConversationModule(eid, c.displayType);
+        const modNorms = [];
         for (let j = 0; j < c.items.length; j++) {
           const modIt = c.items[j];
           const modEid = String((modIt && modIt.entryId) || eid);
           const ic = modIt && modIt.item && modIt.item.itemContent;
-          if (!ic || ic.promotedMetadata) continue;
-          pushRawTweet(ic.tweet_results && ic.tweet_results.result, modEid);
+          if (!ic || isPromotedTimelineEntry(modEid, modIt && modIt.item, ic, null)) continue;
+          const rawTw = ic.tweet_results && ic.tweet_results.result;
+          const norm = buildNormFromRawTweet(rawTw, modEid, sortIdx, false);
+          if (norm) modNorms.push(norm);
+        }
+        if (modNorms.length === 0) return;
+        if (isConv && modNorms.length >= 2) {
+          const agg = buildThreadAggregateNorm(modNorms, eid, sortIdx, keyPrefix);
+          if (agg) {
+            if (pinned) agg.entry.pinned = true;
+            targetArr.push(agg);
+          }
+        } else {
+          for (let j = 0; j < modNorms.length; j++) {
+            if (pinned && j === 0) modNorms[j].entry.pinned = true;
+            targetArr.push(modNorms[j]);
+          }
         }
         return;
       }
       const ic = c.itemContent || c.content;
-      if (!ic || ic.promotedMetadata) return;
-      pushRawTweet(ic.tweet_results && ic.tweet_results.result, eid);
+      if (!ic || isPromotedTimelineEntry(eid, c, ic, null)) return;
+      const norm = buildNormFromRawTweet(ic.tweet_results && ic.tweet_results.result, eid, sortIdx, pinned);
+      if (norm) targetArr.push(norm);
     };
 
     for (let i = 0; i < timeline.instructions.length; i++) {
       const instr = timeline.instructions[i];
       if (!instr || typeof instr !== 'object') continue;
       const iType = String(instr.type || instr.__typename || '');
+      if (iType === 'TimelineShowAlert') {
+        if (String(instr.alertType || '').toLowerCase() === 'newtweets' || instr.richText) {
+          hasShowAlert = true;
+        }
+        continue;
+      }
       if (iType === 'TimelinePinEntry' && instr.entry) {
-        inspectEntry(instr.entry);
+        inspectEntry(instr.entry, { pinned: true });
       } else if (iType === 'TimelineReplaceEntry' && instr.entry) {
         inspectEntry(instr.entry);
       } else if (Array.isArray(instr.entries)) {
@@ -38073,28 +38805,39 @@
       }
       const modItems = instr.moduleItems || instr.module_items;
       if (Array.isArray(modItems)) {
+        const modEntryId = String(instr.moduleEntryId || '');
+        if (isNonTweetTimelineModule(modEntryId)) continue;
+        const isConv = isConversationModule(modEntryId, '');
+        const modNorms = [];
         for (let j = 0; j < modItems.length; j++) {
           const modIt = modItems[j];
-          const modEid = String((modIt && modIt.entryId) || '');
+          const modEid = String((modIt && modIt.entryId) || modEntryId);
           const ic = modIt && modIt.item && modIt.item.itemContent;
-          if (!ic || ic.promotedMetadata) continue;
-          pushRawTweet(ic.tweet_results && ic.tweet_results.result, modEid);
+          if (!ic || isPromotedTimelineEntry(modEid, modIt && modIt.item, ic, null)) continue;
+          const norm = buildNormFromRawTweet(ic.tweet_results && ic.tweet_results.result, modEid, '', false);
+          if (norm) modNorms.push(norm);
+        }
+        if (isConv && modNorms.length >= 2) {
+          const agg = buildThreadAggregateNorm(modNorms, modEntryId, '', keyPrefix);
+          if (agg) items.push(agg);
+        } else {
+          for (let j = 0; j < modNorms.length; j++) items.push(modNorms[j]);
         }
       }
     }
 
-    return { items, bottomCursor, hasTopCursorOnly };
+    const combinedItems = pinnedItems.length > 0 ? [...pinnedItems, ...items] : items;
+    return { items: combinedItems, bottomCursor, topCursor, hasTopCursorOnly, hasShowAlert };
   }
 
   function findClassicTimelineController(sectionEl) {
     if (!sectionEl) return null;
-    const cell = sectionEl.querySelector('[data-testid="cellInnerDiv"]');
-    if (!cell) return null;
+    const startEl = sectionEl.querySelector('[data-testid="cellInnerDiv"]') || sectionEl;
     let cur = null;
     try {
-      for (const k of Object.keys(cell)) {
+      for (const k of Object.keys(startEl)) {
         if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) {
-          cur = cell[k];
+          cur = startEl[k];
           break;
         }
       }
@@ -38102,13 +38845,19 @@
       return null;
     }
     let onNearBottom = null;
+    let onNearBottomFallback = null;
+    let onRefresh = null;
     let bottomFetchStatus = null;
     let timelineId = '';
     for (let d = 0; cur && d < 95; d++, cur = cur.return) {
       const p = cur.memoizedProps;
       if (!p || typeof p !== 'object') continue;
-      if (!onNearBottom && typeof p.onNearBottom === 'function' && cur.stateNode) {
-        onNearBottom = p.onNearBottom;
+      if (typeof p.onNearBottom === 'function') {
+        if (!onNearBottom && cur.stateNode) onNearBottom = p.onNearBottom;
+        if (!onNearBottomFallback) onNearBottomFallback = p.onNearBottom;
+      }
+      if (!onRefresh && typeof p.onRefresh === 'function') {
+        onRefresh = p.onRefresh;
       }
       if (p.timelineId && typeof p.fetchBottom === 'function') {
         timelineId = String(p.timelineId);
@@ -38116,7 +38865,8 @@
         break;
       }
     }
-    return onNearBottom ? { onNearBottom, bottomFetchStatus, timelineId } : null;
+    const nearBottomFn = onNearBottom || onNearBottomFallback;
+    return nearBottomFn ? { onNearBottom: nearBottomFn, onRefresh, bottomFetchStatus, timelineId } : null;
   }
 
   function createNativeSectionGuard() {
@@ -38175,6 +38925,113 @@
     let lastLikesSig = '';
     let lastTimelineSig = '';
     let timelineRateLimitedUntil = 0;
+    let homeTabObserver = null;
+    let homeTabObservedEl = null;
+    let homeTabClickHandler = null;
+    let homeTabSyncTimer = 0;
+
+    const getTimelineCooldownUntil = (uid) => {
+      const accountUid = String(uid || getLoggedInUserId() || '').trim();
+      const acctUntil = accountUid ? getAccountCooldownUntil(accountUid, 'timeline') : 0;
+      return Math.max(acctUntil, timelineRateLimitedUntil);
+    };
+
+    const detachHomeTabWatcher = () => {
+      if (homeTabSyncTimer) {
+        clearTimeout(homeTabSyncTimer);
+        homeTabSyncTimer = 0;
+      }
+      if (homeTabObserver) {
+        try {
+          homeTabObserver.disconnect();
+        } catch (_) {}
+        homeTabObserver = null;
+      }
+      if (homeTabObservedEl && homeTabClickHandler) {
+        try {
+          homeTabObservedEl.removeEventListener('click', homeTabClickHandler, true);
+        } catch (_) {}
+      }
+      homeTabObservedEl = null;
+      homeTabClickHandler = null;
+    };
+
+    const attachHomeTabWatcher = (tablistEl) => {
+      if (!tablistEl || !tablistEl.isConnected) {
+        detachHomeTabWatcher();
+        return;
+      }
+      if (homeTabObservedEl === tablistEl && homeTabObserver) return;
+      detachHomeTabWatcher();
+      homeTabObservedEl = tablistEl;
+      const scheduleHomeTabSync = (delay = 0) => {
+        if (homeTabSyncTimer) clearTimeout(homeTabSyncTimer);
+        homeTabSyncTimer = setTimeout(() => {
+          homeTabSyncTimer = 0;
+          if (/^\/home\/?$/i.test(location.pathname)) {
+            syncTimelinePage(null);
+          } else {
+            detachHomeTabWatcher();
+          }
+        }, delay);
+      };
+      homeTabClickHandler = (e) => {
+        const tgt = e && e.target;
+        if (tgt && tgt.closest && tgt.closest('[role="tab"]')) {
+          scheduleHomeTabSync(30);
+          setTimeout(() => {
+            if (/^\/home\/?$/i.test(location.pathname)) syncTimelinePage(null);
+          }, 180);
+        }
+      };
+      tablistEl.addEventListener('click', homeTabClickHandler, true);
+      if (typeof MutationObserver === 'function') {
+        homeTabObserver = new MutationObserver(() => scheduleHomeTabSync(16));
+        homeTabObserver.observe(tablistEl, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['aria-selected'],
+        });
+      }
+    };
+
+    const resolveHomeTabState = (primaryEl) => {
+      const primary = primaryEl || getPrimaryColumn() || document.querySelector('main');
+      if (primary) {
+        const tablists = Array.from(primary.querySelectorAll('[role="tablist"]'));
+        const headerTablist =
+          tablists.find((el) => !el.closest('section') && Boolean(el.querySelector('[role="tab"]'))) ||
+          null;
+        if (headerTablist) {
+          const tabs = Array.from(headerTablist.querySelectorAll('[role="tab"]'));
+          if (tabs.length >= 2) {
+            const selectedIdx = tabs.findIndex(
+              (el) => String(el.getAttribute('aria-selected') || '').toLowerCase() === 'true'
+            );
+            if (selectedIdx === 0) {
+              return { homeTab: 'for_you', expectedTimelineId: 'home-graphQL' };
+            }
+            if (selectedIdx === 1) {
+              return { homeTab: 'following', expectedTimelineId: 'home-graphQL-latest' };
+            }
+            if (selectedIdx >= 2) {
+              // User selected a pinned list / custom tab on /home; yield cleanly to native X
+              return null;
+            }
+          }
+        }
+        // Fallback when tablist is not yet mounted: check active native section controller timelineId
+        const sec = primary.querySelector('section[role="region"]');
+        const ctrl = sec ? findClassicTimelineController(sec) : null;
+        if (ctrl && ctrl.timelineId === 'home-graphQL-latest') {
+          return { homeTab: 'following', expectedTimelineId: 'home-graphQL-latest' };
+        }
+        if (ctrl && ctrl.timelineId === 'home-graphQL') {
+          return { homeTab: 'for_you', expectedTimelineId: 'home-graphQL' };
+        }
+      }
+      return { homeTab: 'for_you', expectedTimelineId: 'home-graphQL' };
+    };
 
     const getOrCreateTimelineSession = (feedKey, accountUid, routeMeta = null) => {
       let sess = timelineSessions.get(feedKey);
@@ -38185,12 +39042,16 @@
         if (routeMeta && routeMeta.capabilities) {
           sess.capabilities = routeMeta.capabilities;
         }
+        if (routeMeta && routeMeta.expectedTimelineId) {
+          sess.expectedTimelineId = routeMeta.expectedTimelineId;
+        }
         return sess;
       }
       sess = {
         feedKey,
         routeKind: (routeMeta && routeMeta.kind) || '',
         pageKey: (routeMeta && routeMeta.pageKey) || '',
+        expectedTimelineId: (routeMeta && routeMeta.expectedTimelineId) || '',
         capabilities: (routeMeta && routeMeta.capabilities) || {
           nativePagination: true,
           directPagination: true,
@@ -38201,6 +39062,12 @@
         viewers: [],
         seenIds: new Set(),
         bottomCursor: '',
+        topCursor: '',
+        knownBottomCursors: new Set(),
+        knownTopCursors: new Set(),
+        pendingTopItems: [],
+        pendingTopSeenIds: new Set(),
+        hasNewAlert: false,
         reachedEnd: false,
         loading: false,
         error: '',
@@ -38246,6 +39113,23 @@
       const uid = String(getLoggedInUserId() || '');
       const pathname = String(location.pathname || '');
       const search = String(location.search || '');
+
+      // 0. Home Timeline (/home — For You & Following tabs without href/URL change)
+      if (/^\/home\/?$/i.test(pathname)) {
+        const tabState = resolveHomeTabState();
+        if (!tabState) return null;
+        return {
+          kind: 'home',
+          pageKey: 'home',
+          homeTab: tabState.homeTab,
+          expectedTimelineId: tabState.expectedTimelineId,
+          feedKey: `home:${tabState.homeTab}:${uid}`,
+          // Phase 3 policy: Home strictly prefers native onNearBottom() pagination + passive capture.
+          capabilities: { nativePagination: true, directPagination: false },
+          accountUid: uid,
+          handle: '',
+        };
+      }
 
       // 1. Bookmarks (/i/bookmarks or Classic X redirect /i/history)
       if (/^\/i\/(?:bookmarks|history)\/?$/i.test(pathname)) {
@@ -38375,22 +39259,170 @@
       });
     };
 
-    const ingestParsedPayload = (sess, parsed, reqCursor = '') => {
+    const collectNormTweetIds = (norm) => {
+      if (!norm) return [];
+      const ids = [];
+      if (norm.entry && Array.isArray(norm.entry.threadTweetIds) && norm.entry.threadTweetIds.length > 0) {
+        for (let i = 0; i < norm.entry.threadTweetIds.length; i++) {
+          ids.push(String(norm.entry.threadTweetIds[i]));
+        }
+      } else if (norm.tweet && norm.tweet.id) {
+        ids.push(String(norm.tweet.id));
+      }
+      return ids;
+    };
+
+    const appendNormTweetsAndViewers = (sess, norm, { prepend = false } = {}) => {
+      const twList =
+        Array.isArray(norm.extraTweets) && norm.extraTweets.length > 0
+          ? norm.extraTweets
+          : norm.tweet
+            ? [norm.tweet]
+            : [];
+      const vwList =
+        Array.isArray(norm.extraViewers) && norm.extraViewers.length > 0
+          ? norm.extraViewers
+          : norm.viewer
+            ? [norm.viewer]
+            : [];
+      if (prepend) {
+        for (let i = twList.length - 1; i >= 0; i--) sess.tweets.unshift(twList[i]);
+        for (let i = vwList.length - 1; i >= 0; i--) sess.viewers.unshift(vwList[i]);
+      } else {
+        for (let i = 0; i < twList.length; i++) sess.tweets.push(twList[i]);
+        for (let i = 0; i < vwList.length; i++) sess.viewers.push(vwList[i]);
+      }
+    };
+
+    const syncNewPostsNotice = (sess) => {
+      if (!view.isMounted()) return;
+      if (!sess || activeMode !== 'timeline' || !activeTimelineCtx || activeTimelineCtx.feedKey !== sess.feedKey) {
+        view.setNewPostsNotice({ count: 0, showGeneric: false });
+        return;
+      }
+      const count = Array.isArray(sess.pendingTopItems) ? sess.pendingTopItems.length : 0;
+      const showGeneric = Boolean(sess.hasNewAlert && count === 0);
+      view.setNewPostsNotice({
+        count,
+        showGeneric,
+        onApply: () => applyPendingTopItems(sess),
+      });
+    };
+
+    const applyPendingTopItems = (sess) => {
+      if (!sess) return;
+      const pending = Array.isArray(sess.pendingTopItems) ? sess.pendingTopItems : [];
+      if (pending.length === 0) {
+        sess.hasNewAlert = false;
+        syncNewPostsNotice(sess);
+        // If only a generic alert arrived without cached payload, trigger native refresh if available
+        if (activeTimelineCtx && activeTimelineCtx.nativeSec) {
+          const ctrl = findClassicTimelineController(activeTimelineCtx.nativeSec);
+          if (ctrl && typeof ctrl.onRefresh === 'function') {
+            try {
+              ctrl.onRefresh();
+            } catch (_) {}
+          }
+        }
+        view.scrollToTop();
+        return;
+      }
+      const toPrepend = [];
+      for (let i = 0; i < pending.length; i++) {
+        const norm = pending[i];
+        const ids = collectNormTweetIds(norm);
+        if (ids.length === 0 || ids.every((id) => sess.seenIds.has(id))) continue;
+        for (let k = 0; k < ids.length; k++) sess.seenIds.add(ids[k]);
+        toPrepend.push(norm);
+      }
+      sess.pendingTopItems = [];
+      sess.pendingTopSeenIds.clear();
+      sess.hasNewAlert = false;
+
+      if (toPrepend.length > 0) {
+        // Keep pinned entries ahead of newly prepended regular posts
+        let insertAt = 0;
+        while (insertAt < sess.entries.length && sess.entries[insertAt] && sess.entries[insertAt].pinned) {
+          insertAt++;
+        }
+        for (let i = toPrepend.length - 1; i >= 0; i--) {
+          const norm = toPrepend[i];
+          sess.entries.splice(insertAt, 0, norm.entry);
+          appendNormTweetsAndViewers(sess, norm, { prepend: true });
+        }
+        sess.updatedAt = Date.now();
+        pushTimelineSessionToStore(sess, { forceReplace: true });
+      }
+      syncNewPostsNotice(sess);
+      view.scrollToTop();
+    };
+
+    const compareSortIndexDesc = (a, b) => {
+      const sa = String(a || '').trim();
+      const sb = String(b || '').trim();
+      if (!/^\d+$/.test(sa) || !/^\d+$/.test(sb)) return 0;
+      if (sa.length !== sb.length) return sa.length > sb.length ? 1 : -1;
+      if (sa === sb) return 0;
+      return sa > sb ? 1 : -1;
+    };
+
+    const ingestParsedPayload = (sess, parsed, reqCursor = '', { isTopPoll = false } = {}) => {
       if (!parsed) return 0;
+
+      if (parsed.topCursor) {
+        sess.topCursor = parsed.topCursor;
+        sess.knownTopCursors.add(parsed.topCursor);
+      }
+
+      // Top poll / refresh isolation: buffer new posts for the top "Show N new posts" pill,
+      // NEVER append to the bottom tail, NEVER clobber bottomCursor/reachedEnd, 0px layout shift.
+      if (isTopPoll) {
+        let addedTop = 0;
+        const fresh = [];
+        for (let i = 0; i < parsed.items.length; i++) {
+          const norm = parsed.items[i];
+          const ids = collectNormTweetIds(norm);
+          if (ids.length === 0) continue;
+          if (ids.every((id) => sess.seenIds.has(id) || sess.pendingTopSeenIds.has(id))) continue;
+          for (let k = 0; k < ids.length; k++) sess.pendingTopSeenIds.add(ids[k]);
+          fresh.push(norm);
+          addedTop++;
+        }
+        if (fresh.length > 0) {
+          sess.pendingTopItems = [...fresh, ...sess.pendingTopItems].slice(0, 200);
+        }
+        if (parsed.hasShowAlert) sess.hasNewAlert = true;
+        sess.updatedAt = Date.now();
+        syncNewPostsNotice(sess);
+        return addedTop;
+      }
+
       let added = 0;
+      const newPinned = [];
       for (let i = 0; i < parsed.items.length; i++) {
         const norm = parsed.items[i];
-        if (!norm || !norm.tweet || sess.seenIds.has(norm.tweet.id)) continue;
-        sess.seenIds.add(norm.tweet.id);
-        sess.entries.push(norm.entry);
-        sess.tweets.push(norm.tweet);
-        sess.viewers.push(norm.viewer);
+        const ids = collectNormTweetIds(norm);
+        if (ids.length === 0 || ids.every((id) => sess.seenIds.has(id))) continue;
+        for (let k = 0; k < ids.length; k++) sess.seenIds.add(ids[k]);
+        if (norm.entry && norm.entry.pinned && sess.entries.length > 0) {
+          newPinned.push(norm);
+        } else {
+          sess.entries.push(norm.entry);
+          appendNormTweetsAndViewers(sess, norm, { prepend: false });
+        }
         added++;
+      }
+      if (newPinned.length > 0) {
+        for (let i = newPinned.length - 1; i >= 0; i--) {
+          sess.entries.unshift(newPinned[i].entry);
+          appendNormTweetsAndViewers(sess, newPinned[i], { prepend: true });
+        }
       }
       if (added > 0) sess.emptyPages = 0;
       else if (reqCursor) sess.emptyPages++;
 
       if (parsed.bottomCursor) {
+        sess.knownBottomCursors.add(parsed.bottomCursor);
         const isTerminalCursor =
           parsed.bottomCursor.startsWith('0|') || parsed.bottomCursor.startsWith('-1|');
         const stalled = Boolean(reqCursor && parsed.bottomCursor === reqCursor);
@@ -38404,6 +39436,9 @@
       } else if (added === 0 && sess.entries.length > 0 && !parsed.hasTopCursorOnly && reqCursor) {
         sess.reachedEnd = true;
       }
+      if (parsed.hasShowAlert && sess.entries.length > 0) {
+        sess.hasNewAlert = true;
+      }
       sess.loading = false;
       sess.nativePendingUntil = 0;
       sess.error = '';
@@ -38411,15 +39446,18 @@
       return added;
     };
 
-    const ingestParsedTimelinePage = (sess, rawData, reqCursor = '') => {
+    const ingestParsedTimelinePage = (sess, rawData, reqCursor = '', opts = {}) => {
       const parsed = parseMasonryTimelinePayload(rawData, `tl:${sess.feedKey}`);
-      return ingestParsedPayload(sess, parsed, reqCursor);
+      return ingestParsedPayload(sess, parsed, reqCursor, opts);
     };
 
-    const hydrateSessionFromClassicRedux = (sess, nativeSec) => {
+    const hydrateSessionFromClassicRedux = (sess, nativeSec, preferredTimelineId = '') => {
       if (!sess || !nativeSec) return 0;
-      const ctrl = findClassicTimelineController(nativeSec);
-      const timelineId = ctrl && ctrl.timelineId ? ctrl.timelineId : '';
+      let timelineId = String(preferredTimelineId || sess.expectedTimelineId || '');
+      if (!timelineId) {
+        const ctrl = findClassicTimelineController(nativeSec);
+        timelineId = ctrl && ctrl.timelineId ? ctrl.timelineId : '';
+      }
       if (!timelineId) return 0;
       const parsed = parseClassicReduxTimeline(timelineId, `tl:${sess.feedKey}`);
       if (!parsed || parsed.items.length === 0) return 0;
@@ -38431,12 +39469,27 @@
       const sess = timelineSessions.get(activeTimelineCtx.feedKey);
       if (!sess || sess.loading || sess.reachedEnd) return;
       const now = Date.now();
-      if (timelineRateLimitedUntil > now) return;
+      const myUid = getLoggedInUserId();
+      const cdUntil = getTimelineCooldownUntil(myUid);
+      if (cdUntil > now) {
+        // Strict cooldown guard: never switch pagination methods while timeline cooldown is active
+        const waitSec = Math.max(5, Math.ceil((cdUntil - now) / 1000));
+        sess.error = t('likes_rl_err', { sec: waitSec });
+        sess.loading = false;
+        sess.nativePendingUntil = 0;
+        pushTimelineSessionToStore(sess);
+        return;
+      }
       if (sess.nativePendingUntil > now) return;
 
       // Priority 1: Classic X native pagination callback (onNearBottom) — 0 scrollY movement, official headers!
       const ctrl = findClassicTimelineController(activeTimelineCtx.nativeSec);
-      if (ctrl) {
+      const expectedTlId =
+        (activeTimelineCtx.route && activeTimelineCtx.route.expectedTimelineId) ||
+        sess.expectedTimelineId ||
+        '';
+      const ctrlMatchesRoute = !expectedTlId || !ctrl || !ctrl.timelineId || ctrl.timelineId === expectedTlId;
+      if (ctrl && ctrlMatchesRoute) {
         if (ctrl.bottomFetchStatus === 'loading') return;
         sess.loading = true;
         sess.error = '';
@@ -38461,7 +39514,6 @@
       // Priority 2: Direct pagination via captured endpoint + bottomCursor (only for routes verified Direct-capable)
       if (!sess.capabilities || !sess.capabilities.directPagination) return;
       if (!sess.lastReqMeta || !sess.bottomCursor) return;
-      const myUid = getLoggedInUserId();
       if (!myUid) return;
       const reqCursor = sess.bottomCursor;
       sess.loading = true;
@@ -38482,14 +39534,21 @@
         if (getLoggedInUserId() !== myUid || !timelineSessions.has(sess.feedKey)) return;
         if (!res.ok || !res.data) {
           if (res.status === 429) {
-            timelineRateLimitedUntil = res.rateLimitedUntil || Date.now() + 60_000;
-            const waitSec = Math.max(5, Math.ceil((timelineRateLimitedUntil - Date.now()) / 1000));
+            const nextUntil = res.rateLimitedUntil || Date.now() + 2 * 60_000;
+            timelineRateLimitedUntil = Math.max(timelineRateLimitedUntil, nextUntil);
+            setAccountCooldown(myUid, 'timeline', nextUntil, {
+              handle: getLoggedInHandle(),
+              source: 'direct',
+              reason: 'HTTP 429',
+            });
+            const waitSec = Math.max(5, Math.ceil((nextUntil - Date.now()) / 1000));
             sess.error = t('likes_rl_err', { sec: waitSec });
           } else {
             sess.error = t('likes_net_err');
           }
           return;
         }
+        resetAccountCooldownStrikes(myUid, 'timeline');
         ingestParsedTimelinePage(sess, res.data, reqCursor);
       } catch (_) {
         sess.error = t('likes_net_err');
@@ -38547,6 +39606,7 @@
 
     const pageKeyForGqlOp = (opName) => {
       if (!opName) return '';
+      if (/^(?:HomeTimeline|HomeLatestTimeline)$/i.test(opName)) return 'home';
       if (/^(?:UserMedia|UserPhotoTimeline|UserVideoTimeline)$/i.test(opName)) return 'profileMedia';
       if (/^Bookmarks$/i.test(opName)) return 'bookmarks';
       if (/^SearchTimeline$/i.test(opName)) return 'search';
@@ -38561,6 +39621,27 @@
       if (!m) return false;
       const pk = pageKeyForGqlOp(m[1]);
       return Boolean(pk && isPageEnabled(pk));
+    };
+
+    const onTimelineNetworkStatus = (urlStr, status, cooldownUntil, errMsg) => {
+      if (cooldownUntil > Date.now()) {
+        timelineRateLimitedUntil = Math.max(timelineRateLimitedUntil, cooldownUntil);
+      }
+      if (activeMode !== 'timeline' || !activeTimelineCtx) return;
+      const sess = timelineSessions.get(activeTimelineCtx.feedKey);
+      if (!sess) return;
+      if (cooldownUntil > Date.now()) {
+        const waitSec = Math.max(5, Math.ceil((cooldownUntil - Date.now()) / 1000));
+        sess.loading = false;
+        sess.nativePendingUntil = 0;
+        sess.error = t('likes_rl_err', { sec: waitSec });
+        pushTimelineSessionToStore(sess);
+      } else if (status >= 400 && sess.loading) {
+        sess.loading = false;
+        sess.nativePendingUntil = 0;
+        sess.error = errMsg || t('likes_net_err');
+        pushTimelineSessionToStore(sess);
+      }
     };
 
     const observeGqlResponse = (urlStr, raw, sendBody, method, routeHref, reqAccountUid) => {
@@ -38583,12 +39664,32 @@
         } catch (_) {}
       }
 
-      const vars = parseGqlVariablesFromUrl(urlStr);
+      const vars = parseGqlRequestVariables(urlStr, sendBody);
       const reqCursor = typeof vars.cursor === 'string' ? vars.cursor : '';
+      const reqContext = String(vars.requestContext || '').toLowerCase();
+      const reqMethod = String(method || 'GET').toUpperCase();
       let feedKey = '';
       let routeMeta = null;
 
-      if (/^(?:UserMedia|UserPhotoTimeline|UserVideoTimeline)$/i.test(opName)) {
+      if (/^HomeTimeline$/i.test(opName)) {
+        feedKey = `home:for_you:${liveUid}`;
+        routeMeta = {
+          kind: 'home',
+          pageKey: 'home',
+          homeTab: 'for_you',
+          expectedTimelineId: 'home-graphQL',
+          capabilities: { nativePagination: true, directPagination: false },
+        };
+      } else if (/^HomeLatestTimeline$/i.test(opName)) {
+        feedKey = `home:following:${liveUid}`;
+        routeMeta = {
+          kind: 'home',
+          pageKey: 'home',
+          homeTab: 'following',
+          expectedTimelineId: 'home-graphQL-latest',
+          capabilities: { nativePagination: true, directPagination: false },
+        };
+      } else if (/^(?:UserMedia|UserPhotoTimeline|UserVideoTimeline)$/i.test(opName)) {
         const m = reqPath.match(/^\/([A-Za-z0-9_]{1,15})\/media\/?$/i);
         if (!m) return;
         const handle = m[1];
@@ -38669,11 +39770,51 @@
 
       if (!feedKey) return;
       const sess = getOrCreateTimelineSession(feedKey, liveUid, routeMeta);
-      sess.lastReqMeta = { url: urlStr, method: method || 'GET', opName };
-      ingestParsedTimelinePage(sess, raw, reqCursor);
+      const parsed = parseMasonryTimelinePayload(raw, `tl:${sess.feedKey}`);
+      if (!parsed) return;
+
+      // Distinguish Top polling (cursorType: Top / GET refresh / ptr) from Bottom pagination
+      // so background Home top polls never pollute the bottom tail or cause mid-reading jumps.
+      const isKnownTopCursor = Boolean(
+        reqCursor && (reqCursor === sess.topCursor || sess.knownTopCursors.has(reqCursor))
+      );
+      const isKnownBottomCursor = Boolean(
+        reqCursor && (reqCursor === sess.bottomCursor || sess.knownBottomCursors.has(reqCursor))
+      );
+      let isNewerSortOrder = false;
+      if (sess.entries.length > 0 && parsed.items.length > 0 && !isKnownBottomCursor) {
+        const existingTopEntry = sess.entries.find((e) => e && !e.pinned) || sess.entries[0];
+        const incomingFirst = parsed.items.find((it) => it && it.entry && !it.entry.pinned);
+        if (existingTopEntry && incomingFirst && incomingFirst.entry) {
+          isNewerSortOrder = compareSortIndexDesc(incomingFirst.entry.sortIndex, existingTopEntry.sortIndex) > 0;
+        }
+      }
+      const isHomeOp = /^(?:HomeTimeline|HomeLatestTimeline)$/i.test(opName);
+      const isTopPoll = Boolean(
+        sess.entries.length > 0 &&
+          (isKnownTopCursor ||
+            (isHomeOp && !isKnownBottomCursor && (reqContext === 'ptr' || reqContext === 'poll')) ||
+            (isHomeOp && reqCursor && !isKnownBottomCursor && reqMethod === 'GET') ||
+            (isHomeOp && !isKnownBottomCursor && isNewerSortOrder))
+      );
+
+      if (!isTopPoll) {
+        sess.lastReqMeta = { url: urlStr, method: reqMethod, opName };
+      }
+      ingestParsedPayload(sess, parsed, reqCursor, { isTopPoll });
 
       if (activeMode === 'timeline' && activeTimelineCtx && activeTimelineCtx.feedKey === feedKey) {
-        pushTimelineSessionToStore(sess);
+        if (!isTopPoll) pushTimelineSessionToStore(sess);
+        syncNewPostsNotice(sess);
+      } else if (isHomeOp && /^\/home\/?$/i.test(location.pathname)) {
+        // After a tab switch on /home (For You <-> Following), X may mount the new <section>
+        // right when HomeTimeline/HomeLatestTimeline resolves; re-sync immediately on next frames.
+        setTimeout(() => {
+          if (/^\/home\/?$/i.test(location.pathname)) syncTimelinePage(null);
+        }, 40);
+        setTimeout(() => {
+          if (/^\/home\/?$/i.test(location.pathname)) syncTimelinePage(null);
+        }, 240);
       }
     };
 
@@ -38757,8 +39898,17 @@
 
     const syncTimelinePage = (preRoute) => {
       if (!isSupportedFrontend()) return;
+      const isHomePath = /^\/home\/?$/i.test(location.pathname);
+      if (!isHomePath) detachHomeTabWatcher();
       const tlRoute = resolveTimelineRoute(preRoute);
       if (!tlRoute) {
+        // Keep watching /home tablist even while a pinned custom list tab is active so switching back
+        // to For You / Following re-activates Masonry immediately without a URL change.
+        if (isHomePath && state.config.enableMasonryFeed && isPageEnabled('home')) {
+          const primary = getPrimaryColumn() || document.querySelector('main');
+          const found = findMasonryTimelineSection(primary, 'home');
+          if (found && found.tablist) attachHomeTabWatcher(found.tablist);
+        }
         if (activeMode === 'timeline') {
           deactivate({ restoreWindowScroll: false });
         } else {
@@ -38769,6 +39919,7 @@
       }
 
       if (!state.config.enableMasonryFeed || !isPageEnabled(tlRoute.pageKey)) {
+        detachHomeTabWatcher();
         if (activeMode === 'timeline') {
           deactivate({ restoreWindowScroll: true });
         } else {
@@ -38781,6 +39932,9 @@
       const primary = getPrimaryColumn() || document.querySelector('main');
       if (!primary) return;
       const { nativeSec, tablist, bookmarkSearchActive } = findMasonryTimelineSection(primary, tlRoute.kind);
+      if (tlRoute.kind === 'home' && tablist) {
+        attachHomeTabWatcher(tablist);
+      }
       if (bookmarkSearchActive || !nativeSec || !nativeSec.parentElement) {
         if (activeMode === 'timeline') {
           deactivate({ restoreWindowScroll: false });
@@ -38832,7 +39986,7 @@
       // Cold-start rescue: if Masonry was toggled on after page 1 already loaded in Classic X,
       // hydrate losslessly from Classic X Redux store before mounting (0 extra network calls).
       if (sess.entries.length === 0) {
-        hydrateSessionFromClassicRedux(sess, nativeSec);
+        hydrateSessionFromClassicRedux(sess, nativeSec, tlRoute.expectedTimelineId || '');
       }
 
       const justMounted = !view.isMounted() || view.getHostEl() !== hostEl;
@@ -38840,9 +39994,11 @@
         view.mount(hostEl);
       }
       pushTimelineSessionToStore(sess, { forceReplace: switchedFeed || justMounted });
+      syncNewPostsNotice(sess);
 
       // Level 1 (Hot) & Level 2 (Reflow) SPA Back Recovery:
       // Ensure wide canvas reflow settles first, then scroll directly back to the saved ReadingAnchor.
+      // If switching feeds to an unvisited tab/route without a saved anchor, reset scroll to top.
       if ((switchedFeed || justMounted) && sess.savedAnchor && sess.entries.length > 0) {
         const saved = sess.savedAnchor;
         requestAnimationFrame(() => {
@@ -38851,6 +40007,9 @@
             view.restoreAnchor(saved);
           }
         });
+      } else if (switchedFeed && !sess.savedAnchor) {
+        const sc = document.querySelector('main[role="main"]');
+        if (sc) sc.scrollTop = 0;
       }
 
       // Secondary cold-start rescue if Redux was also empty while native cells already exist
@@ -38866,6 +40025,7 @@
 
     const deactivate = ({ restoreWindowScroll = true } = {}) => {
       saveCurrentAnchor();
+      if (!/^\/home\/?$/i.test(location.pathname)) detachHomeTabWatcher();
       // Unconditionally call idempotent view.dispose() even if React already detached rootEl
       // so global scroll-lock, wide classes, and document listeners never leak on SPA unmount.
       view.dispose({ restoreWindowScroll });
@@ -38957,6 +40117,7 @@
       isFreshLikesSync,
       wantsObserveGqlUrl,
       observeGqlResponse,
+      onTimelineNetworkStatus,
       syncLikes,
       syncTimelinePage,
       syncProfileMediaPage: syncTimelinePage,
@@ -38965,20 +40126,29 @@
       onAccountChange,
       onRouteChange,
       onConfigChange,
-      getDebugStats: () => ({
-        active: view.isMounted(),
-        activeMode,
-        routeKind: activeTimelineCtx && activeTimelineCtx.route ? activeTimelineCtx.route.kind : '',
-        cachedSessions: timelineSessions.size,
-        store: {
-          feedKey: store.getFeedKey(),
-          allCount: store.getAllCount(),
-          mediaCount: store.getMediaCount(),
-          version: store.getVersion(),
-          meta: store.getMeta(),
-        },
-        view: view.getDebugStats(),
-      }),
+      getDebugStats: () => {
+        const activeSess =
+          activeMode === 'timeline' && activeTimelineCtx
+            ? timelineSessions.get(activeTimelineCtx.feedKey)
+            : null;
+        return {
+          active: view.isMounted(),
+          activeMode,
+          routeKind: activeTimelineCtx && activeTimelineCtx.route ? activeTimelineCtx.route.kind : '',
+          homeTab: activeTimelineCtx && activeTimelineCtx.route ? activeTimelineCtx.route.homeTab || '' : '',
+          cachedSessions: timelineSessions.size,
+          pendingTopCount: activeSess && Array.isArray(activeSess.pendingTopItems) ? activeSess.pendingTopItems.length : 0,
+          timelineCooldownUntil: getTimelineCooldownUntil(getLoggedInUserId()),
+          store: {
+            feedKey: store.getFeedKey(),
+            allCount: store.getAllCount(),
+            mediaCount: store.getMediaCount(),
+            version: store.getVersion(),
+            meta: store.getMeta(),
+          },
+          view: view.getDebugStats(),
+        };
+      },
     };
   }
 
@@ -43090,6 +44260,12 @@
       container.classList.add('is-masonry-dimmed');
     }
     const pageDefs = [
+      {
+        key: 'home',
+        titleKey: 'masonry_page_home_t',
+        descKey: 'masonry_page_home_d',
+        icon: ICONS.home,
+      },
       {
         key: 'profileMedia',
         titleKey: 'masonry_page_profile_media_t',

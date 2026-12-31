@@ -34362,6 +34362,8 @@
     let containerWidth = 0;
     let columnCount = 1;
     let colWidth = 360;
+    let gridWidth = 360;
+    let offsetX = 0;
     let gap = ALL_MODE_GAP;
     let contentMode = 'all';
     let totalHeight = 0;
@@ -34472,7 +34474,7 @@
         key: entry.key,
         col,
         idxInCol: colArr.length,
-        x: Math.round(col * (colWidth + gap)),
+        x: Math.round(offsetX + col * (colWidth + gap)),
         top,
         width: colWidth,
         height: h,
@@ -34490,6 +34492,8 @@
       getTweet,
       containerWidth: nextContainerW,
       columnCount: nextCols,
+      colWidth: explicitColW,
+      offsetX: explicitOffsetX,
       gap: nextGap,
       contentMode: nextMode = 'all',
       expandedKeys,
@@ -34500,7 +34504,19 @@
       gap = nextGap !== undefined ? Math.max(0, Number(nextGap) || 0) : defaultGap;
       containerWidth = Math.max(260, Math.floor(Number(nextContainerW) || 600));
       columnCount = Math.max(1, Math.min(14, Math.floor(Number(nextCols) || 1)));
-      colWidth = Math.max(180, Math.floor((containerWidth - gap * (columnCount - 1)) / columnCount));
+      const maxFitColW = Math.max(
+        180,
+        Math.floor((containerWidth - gap * (columnCount - 1)) / columnCount)
+      );
+      colWidth =
+        explicitColW !== undefined && Number(explicitColW) > 0
+          ? Math.max(180, Math.min(maxFitColW, Math.floor(Number(explicitColW))))
+          : maxFitColW;
+      gridWidth = columnCount * colWidth + gap * (columnCount - 1);
+      offsetX =
+        explicitOffsetX !== undefined
+          ? Math.max(0, Math.floor(Number(explicitOffsetX) || 0))
+          : Math.max(0, Math.floor((containerWidth - gridWidth) / 2));
 
       columns = Array.from({ length: columnCount }, () => []);
       colBottoms = new Array(columnCount).fill(0);
@@ -34516,6 +34532,8 @@
         layoutEpoch,
         columnCount,
         colWidth,
+        gridWidth,
+        offsetX,
         totalHeight,
         shortestColumnBottom,
       };
@@ -34662,6 +34680,8 @@
         containerWidth,
         columnCount,
         colWidth,
+        gridWidth,
+        offsetX,
         gap,
         contentMode,
         totalHeight,
@@ -37069,6 +37089,9 @@
     let renderRaf = 0;
     let lastLayoutWidth = 0;
     let lastLayoutCols = 0;
+    let lastLayoutColWidth = 0;
+    let lastLayoutOffsetX = 0;
+    let lastHasItems = false;
     let lastCardWidthPref = 0;
     let lastRenderedStoreVersion = -1;
     let markedProfileHdr = null;
@@ -37345,22 +37368,58 @@
 
     let colDividerEls = [];
 
-    const syncColumnDividers = (colCount, colW, mode) => {
+    const syncColumnDividers = (colCount, colW, offsetX, gridW, mode, hasItems) => {
       if (!stageEl) return;
-      const want = mode === 'media' ? 0 : Math.max(0, colCount - 1);
-      while (colDividerEls.length > want) {
+      const positions = [];
+      if (hasItems && mode !== 'media' && colCount > 0) {
+        const showOuterBorders = offsetX >= 8;
+        if (showOuterBorders) positions.push(offsetX);
+        for (let i = 1; i < colCount; i++) {
+          positions.push(offsetX + i * colW);
+        }
+        if (showOuterBorders) positions.push(offsetX + gridW - 1);
+      }
+      while (colDividerEls.length > positions.length) {
         const el = colDividerEls.pop();
         if (el) el.remove();
       }
-      while (colDividerEls.length < want) {
+      while (colDividerEls.length < positions.length) {
         const d = markMasonryOwn(document.createElement('div'));
         d.className = 'xenh-masonry-col-divider';
         stageEl.appendChild(d);
         colDividerEls.push(d);
       }
-      for (let i = 0; i < colDividerEls.length; i++) {
-        colDividerEls[i].style.left = `${(i + 1) * colW}px`;
+      for (let i = 0; i < positions.length; i++) {
+        colDividerEls[i].style.left = `${positions[i]}px`;
       }
+    };
+
+    const computeCenteredGridGeometry = (availW, prefs, itemCount) => {
+      const cardPref = Math.max(260, Math.min(520, Number(prefs.masonryCardWidth) || 360));
+      const fixedCols = Number(prefs.masonryColumns) || 0;
+      const targetCols =
+        fixedCols > 0
+          ? Math.max(1, Math.min(fixedCols, Math.max(1, Math.floor(availW / 240))))
+          : layout.computeAutoColumns(availW, cardPref, 'all');
+      const effectiveCols = itemCount > 0 ? Math.min(targetCols, itemCount) : targetCols;
+
+      let maxColW = 560;
+      if (itemCount === 1) {
+        maxColW = Math.max(560, cardPref);
+      } else if (itemCount > 1 && itemCount < targetCols) {
+        const fullColW = Math.floor(availW / targetCols);
+        maxColW = Math.min(560, Math.max(420, cardPref, Math.min(fullColW, 520)));
+      } else if (fixedCols > 0) {
+        maxColW = 560;
+      } else {
+        maxColW = Math.min(560, Math.max(480, Math.round(cardPref * 1.35)));
+      }
+
+      const fitColW = Math.max(180, Math.floor(availW / effectiveCols));
+      const colW = Math.max(180, Math.min(fitColW, maxColW));
+      const gridW = effectiveCols * colW;
+      const offsetX = Math.max(0, Math.floor((availW - gridW) / 2));
+      return { effectiveCols, colW, gridW, offsetX };
     };
 
     const reflowLayout = ({ force = false, preserveAnchor = true } = {}) => {
@@ -37368,17 +37427,17 @@
       applyCanvasClasses();
       const prefs = getPrefs();
       const availW = Math.max(280, Math.floor(stageEl.clientWidth || stageWrap.clientWidth || 600));
-      const targetCols =
-        prefs.masonryColumns > 0
-          ? prefs.masonryColumns
-          : layout.computeAutoColumns(availW, prefs.masonryCardWidth, 'all');
+      const entries = store.getEntries('all');
+      const hasItems = entries.length > 0;
+      const geom = computeCenteredGridGeometry(availW, prefs, entries.length);
       const needsFullReflow =
         force ||
+        hasItems !== lastHasItems ||
         Math.abs(availW - lastLayoutWidth) >= 2 ||
-        targetCols !== lastLayoutCols ||
+        geom.effectiveCols !== lastLayoutCols ||
+        geom.colW !== lastLayoutColWidth ||
+        geom.offsetX !== lastLayoutOffsetX ||
         prefs.masonryCardWidth !== lastCardWidthPref;
-
-      const entries = store.getEntries('all');
 
       if (needsFullReflow) {
         const stickyInset = getStickyInset();
@@ -37388,23 +37447,28 @@
           preserveAnchor && hasScrolledIntoFeed
             ? layout.captureAnchor(preSnap.rawLocalTop, stickyInset)
             : null;
-        const widthChanged = Math.abs(availW - lastLayoutWidth) >= 2 || targetCols !== lastLayoutCols;
+        const cardWidthChanged = geom.colW !== lastLayoutColWidth;
 
         const res = layout.layoutAll({
           entries,
           getTweet: store.getTweet,
           containerWidth: availW,
-          columnCount: targetCols,
+          columnCount: geom.effectiveCols,
+          colWidth: geom.colW,
+          offsetX: geom.offsetX,
           contentMode: 'all',
           expandedKeys,
         });
         lastLayoutWidth = availW;
-        lastLayoutCols = targetCols;
+        lastLayoutCols = res.columnCount;
+        lastLayoutColWidth = res.colWidth;
+        lastLayoutOffsetX = res.offsetX;
+        lastHasItems = hasItems;
         lastCardWidthPref = prefs.masonryCardWidth;
         stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
-        syncColumnDividers(res.columnCount, res.colWidth, 'all');
+        syncColumnDividers(res.columnCount, res.colWidth, res.offsetX, res.gridWidth, 'all', hasItems);
 
-        if (widthChanged) {
+        if (cardWidthChanged) {
           for (const mounted of mountedCards.values()) {
             if (typeof mounted.updateWidth === 'function') {
               mounted.updateWidth(res.colWidth, 'all');
@@ -37585,6 +37649,9 @@
       footerEl = null;
       lastLayoutWidth = 0;
       lastLayoutCols = 0;
+      lastLayoutColWidth = 0;
+      lastLayoutOffsetX = 0;
+      lastHasItems = false;
       lastRenderedStoreVersion = -1;
     };
 

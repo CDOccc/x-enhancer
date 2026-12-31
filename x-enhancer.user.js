@@ -1556,6 +1556,9 @@
       runStep('applyInlineWhoToFollowHiding', applyInlineWhoToFollowHiding);
       runStep('applyDiscoverMoreHiding', applyDiscoverMoreHiding);
       runStep('applyExploreWhatsHappeningHiding', applyExploreWhatsHappeningHiding);
+      if (changedKey === 'hideExploreWhatsHappening') {
+        runStep('refreshClassicExplore', refreshClassicExplore);
+      }
     }
     if (changedKey === 'expandProfileMediaTabs' || changedKey === 'all') {
       if (!state.config.expandProfileMediaTabs) {
@@ -1602,6 +1605,7 @@
       changedKey === 'masonryCardWidth' ||
       changedKey === 'masonryCanvasMode' ||
       changedKey === 'masonryPages' ||
+      changedKey === 'autoShowSensitiveContent' ||
       changedKey === 'profileLikesAutoplayVideos' ||
       changedKey === 'language' ||
       changedKey === 'all'
@@ -2301,14 +2305,11 @@
       ko: '활성화된 페이지를 다중 열 메이슨리와 분할 라이트박스로 탐색합니다. 끄면 원래 단일 열로 즉시 복원됩니다.',
       es: 'Explora las páginas activas en cuadrícula multicolumna con visor dividido. Desactívalo para volver al diseño original.',
     },
-    masonry_xweb_unsupported: {
-      'zh-CN': '瀑布视图暂仅支持经典版 X 页面，当前新版页面暂未适配',
-      'zh-TW': '瀑布檢視暫僅支援經典版 X 頁面，目前新版頁面尚未適配',
-      en: 'Masonry view currently supports Classic X only and is not yet available on the new X web frontend',
-      ja: 'メイソンリー表示は現在クラシック版 X のみ対応しています（新版 X は未対応です）',
-      ko: '메이슨리 보기는 현재 클래식 X에서만 지원되며 새 X 웹 화면은 아직 지원되지 않습니다',
-      es: 'La vista Masonry solo es compatible con el X clásico por ahora',
-    },
+    masonry_empty_home: { 'zh-CN': '暂无首页帖子', 'zh-TW': '暫無首頁貼文', en: 'No home posts yet', ja: 'ホームにポストはありません', ko: '홈 게시물이 없습니다', es: 'No hay publicaciones en Inicio' },
+    masonry_empty_bookmarks: { 'zh-CN': '暂无书签', 'zh-TW': '暫無書籤', en: 'No bookmarks yet', ja: 'ブックマークはありません', ko: '북마크가 없습니다', es: 'No hay elementos guardados' },
+    masonry_empty_search: { 'zh-CN': '未找到相关帖子', 'zh-TW': '找不到相關貼文', en: 'No matching posts', ja: '該当するポストはありません', ko: '일치하는 게시물이 없습니다', es: 'No se encontraron publicaciones' },
+    masonry_empty_list: { 'zh-CN': '列表暂无帖子', 'zh-TW': '列表暫無貼文', en: 'No posts in this list', ja: 'リストにポストはありません', ko: '리스트에 게시물이 없습니다', es: 'No hay publicaciones en esta lista' },
+    masonry_empty_profile_media: { 'zh-CN': '暂无媒体帖子', 'zh-TW': '暫無媒體貼文', en: 'No media posts', ja: 'メディア付きポストはありません', ko: '미디어 게시물이 없습니다', es: 'No hay publicaciones multimedia' },
     set_masonryCanvasMode_t: {
       'zh-CN': '画布宽度',
       'zh-TW': '畫布寬度',
@@ -4580,16 +4581,68 @@
     };
   }
 
+  // Reversible Relay overlay. Only a suffix made exclusively of recommendations and
+  // cursors is safe to terminate. Re-evaluate on every native store publication.
+  function exploreBoundary(rows) {
+    const first = rows.findIndex(row => row.component === 'tweets_for_you');
+    if (first < 0 || !rows.some(row => row.cursor === 'Bottom')) return false;
+    return rows.slice(first).every(row =>
+      row.component === 'tweets_for_you' || row.cursor === 'Top' || row.cursor === 'Bottom');
+  }
+
+  let exploreOverlay = null;
+  function releaseExploreOverlay() {
+    const overlay = exploreOverlay;
+    exploreOverlay = null;
+    try { overlay?.handle.dispose(); } catch (_) {}
+  }
+
+  function syncExploreRelay(adapter) {
+    if (adapter && exploreOverlay?.id === adapter.id && exploreOverlay.env === adapter.env) return;
+    releaseExploreOverlay();
+    if (!adapter || typeof adapter.env.applyUpdate !== 'function') return;
+    const { id, env, source, record } = adapter;
+    const rows = Array.from(record.entries.__refs, ref => {
+      const c = source.get(source.get(ref)?.content?.__ref);
+      return { component: source.get(c?.client_event_info?.__ref)?.component, cursor: c?.cursor_type };
+    });
+    if (!exploreBoundary(rows)) return;
+    const update = new rawWin.Object();
+    update.storeUpdater = exportToPage(proxy => {
+      const timeline = proxy.get(id);
+      const entries = timeline?.getLinkedRecords('entries');
+      if (!entries) return;
+      const descriptors = Array.from(entries, entry => {
+        const content = entry?.getLinkedRecord('content');
+        return { component: content?.getLinkedRecord('client_event_info')?.getValue('component'),
+          cursor: content?.getValue('cursor_type') };
+      });
+      if (!exploreBoundary(descriptors)) return;
+      const kept = entries.filter((_, i) =>
+        descriptors[i].component !== 'tweets_for_you' && descriptors[i].cursor !== 'Bottom');
+      timeline.setLinkedRecords(kept, 'entries');
+      timeline.setValue(kept.length, 'entry_count');
+      timeline.setValue(null, 'bottom_cursor');
+      timeline.setValue(true, 'is_terminated_at_bottom');
+    });
+    exploreOverlay = { id, env, handle: env.applyUpdate(update) };
+  }
+
   function patchExplorePageJson(rawText) {
-    if (!state.config.hideExploreWhatsHappening) return rawText;
+    if (!state.config.hideExploreWhatsHappening || !isExploreForYouRoute()) return rawText;
     if (!rawText || typeof rawText !== 'string' || !rawText.includes('tweets_for_you')) {
       return rawText;
     }
     try {
       const data = JSON.parse(rawText);
-      const instructions =
-        data?.data?.explore_page?.body?.initialTimeline?.timeline?.timeline?.instructions;
+      const body = data?.data?.explore_page?.body;
+      const instructions = (body?.initialTimeline || body?.initial_timeline)?.timeline?.timeline?.instructions;
       if (!Array.isArray(instructions) || instructions.length === 0) return rawText;
+      const rows = instructions.flatMap(ins => ins?.entries || []).map(({ content }) => ({
+        component: (content?.clientEventInfo || content?.client_event_info)?.component,
+        cursor: content?.cursorType || content?.cursor_type,
+      }));
+      if (!exploreBoundary(rows)) return rawText;
       let changed = false;
       for (let i = 0; i < instructions.length; i++) {
         const ins = instructions[i];
@@ -4598,15 +4651,16 @@
         let removedTarget = false;
         for (let j = 0; j < ins.entries.length; j++) {
           const entry = ins.entries[j];
-          const ce = entry?.content?.clientEventInfo;
+          const ce = entry?.content?.clientEventInfo || entry?.content?.client_event_info;
           if (ce && ce.component === 'tweets_for_you') {
             removedTarget = true;
             continue;
           }
           filtered.push(entry);
         }
-        if (removedTarget) {
-          ins.entries = filtered.filter((entry) => entry?.content?.cursorType !== 'Bottom');
+        const remaining = filtered.filter(({content}) => (content?.cursorType || content?.cursor_type) !== 'Bottom');
+        if (removedTarget || remaining.length !== filtered.length) {
+          ins.entries = remaining;
           changed = true;
         }
       }
@@ -5167,7 +5221,7 @@
         masonryFeature &&
         typeof masonryFeature.onTimelineNetworkStatus === 'function'
       ) {
-        masonryFeature.onTimelineNetworkStatus(meta.url, status, 0, cls.errorMsg);
+        masonryFeature.onTimelineNetworkStatus(meta.masonryTicket, status, 0, cls.errorMsg);
       }
       return;
     }
@@ -5184,7 +5238,7 @@
       masonryFeature &&
       typeof masonryFeature.onTimelineNetworkStatus === 'function'
     ) {
-      masonryFeature.onTimelineNetworkStatus(meta.url, status, nextUntil, cls.errorMsg);
+      masonryFeature.onTimelineNetworkStatus(meta.masonryTicket, status, nextUntil, cls.errorMsg);
     }
 
     if ((category === 'follow' || category === 'block') && targetUserId && isRetryEnabledForCategory(category)) {
@@ -5312,6 +5366,11 @@
                 meta.kind === 'other_gql')
             ) {
               meta.sendBody = serializeRequestBodySafe(body);
+              if (meta.masonryAccountUid) {
+                meta.routeHref = location.href;
+                meta.masonryAccountUid = getLoggedInUserId();
+                meta.masonryTicket = masonryFeature.beginRequest(meta.url, meta.sendBody);
+              }
               if (meta.sendBody) {
                 observeAnyGqlOpen(meta.url, meta.sendBody);
                 if (meta.kind === 'profile_gql') observeProfileGqlOpen(meta.url, meta.sendBody);
@@ -5495,7 +5554,7 @@
                   meta.sendBody,
                   meta.method || 'GET',
                   meta.routeHref || '',
-                  meta.masonryAccountUid || ''
+                  meta.masonryTicket
                 );
               }
               return raw;
@@ -5554,7 +5613,7 @@
                 meta.sendBody,
                 meta.method || 'GET',
                 meta.routeHref || '',
-                meta.masonryAccountUid || ''
+                meta.masonryTicket
               );
             }
             return raw;
@@ -5692,6 +5751,7 @@
             sendBody,
             dispatchedAt: Date.now(),
             accountUid: fetchAccountUid,
+            masonryTicket: masonryWanted ? masonryFeature.beginRequest(urlStr, sendBody) : null,
             accountHandle:
               kind === 'follow_write' ||
               kind === 'block_write' ||
@@ -5821,7 +5881,7 @@
                           sendBody,
                           reqMethod,
                           fetchRouteHref,
-                          masonryAccountUid
+                          meta.masonryTicket
                         );
                       }
                     }),
@@ -15097,7 +15157,7 @@
         top: 0 !important;
         height: 100% !important;
       }
-      html.xenh-masonry-scroll-lock main[role="main"][data-xenh-masonry-scroller="1"] {
+      html.xenh-masonry-scroll-lock main[data-xenh-masonry-scroller="1"] {
         height: 100vh !important;
         max-height: 100vh !important;
         overflow-y: auto !important;
@@ -15120,6 +15180,7 @@
         max-width: var(--xenh-masonry-shell-w, none) !important;
         min-width: 0 !important;
       }
+      html.xenh-masonry-wide-std main[data-xenh-masonry-scroller="1"]:not([role]),
       html.xenh-masonry-wide-std [data-testid="primaryColumn"] {
         width: var(--xenh-masonry-primary-w, 100%) !important;
         max-width: var(--xenh-masonry-primary-w, none) !important;
@@ -30794,18 +30855,20 @@
         ? legacy.extended_entities.media
         : null) ||
       (legacy.entities && Array.isArray(legacy.entities.media) ? legacy.entities.media : []);
-    const hasMediaSensitiveWarn = rawMediaForSens.some(
+    const hasMediaSensitiveWarn = rawMediaForSens.concat(tw.media_entities2 || [], tw.media_entities || []).some(
       (m) =>
         m &&
         typeof m === 'object' &&
-        (Boolean(m.ext_sensitive_media_warning) ||
+        (Boolean(m.possibly_sensitive || m.ext_sensitive_media_warning) ||
           Boolean(m.sensitive_media_warning && Object.values(m.sensitive_media_warning).some(Boolean)))
     );
     const blurredMediaInterstitial =
+      rawVisWrapper?.media_visibility_results?.blurred_image_interstitial ||
+      tw.media_visibility_results?.blurred_image_interstitial ||
       rawVisWrapper?.mediaVisibilityResults?.blurred_image_interstitial ||
       tw.mediaVisibilityResults?.blurred_image_interstitial ||
       null;
-    const tweetInterstitial = rawVisWrapper?.tweetInterstitial || tw.tweet_interstitial || null;
+    const tweetInterstitial = rawVisWrapper?.tweetInterstitial || rawVisWrapper?.tweet_interstitial || tw.tweet_interstitial || null;
     const softPivot = rawVisWrapper?.softInterventionPivot || tw.soft_intervention_pivot || null;
     const visibility = {
       limited: Boolean(tweetInterstitial || blurredMediaInterstitial),
@@ -30823,7 +30886,8 @@
 
     let retweetedBy = '';
     const retweetedRaw =
-      (depth === 0 && (legacy.retweeted_status_result?.result || tw.retweeted_status_result?.result)) || null;
+      (depth === 0 && (legacy.retweeted_status_result?.result || legacy.retweeted_status_results?.result ||
+        tw.retweeted_status_result?.result || tw.retweeted_status_results?.result)) || null;
     if (retweetedRaw) {
       const inner = parseSingleTweetModel(retweetedRaw, 1);
       if (inner) {
@@ -30871,6 +30935,11 @@
       urls: rawUrlEntities,
     };
     const media = extractTweetMediaList(tw);
+    if (media.length && !visibility.sensitive &&
+        typeof legacy.possibly_sensitive !== 'boolean' && typeof tw.possibly_sensitive !== 'boolean' &&
+        !tw.media_entities2?.every?.(item => typeof item?.possibly_sensitive === 'boolean')) {
+      visibility.sensitive = null;
+    }
 
     // Collect media t.co URLs & quoted tweet t.co URLs to strip from displayed text (matches native X)
     const stripUrls = new Set();
@@ -31040,11 +31109,21 @@
 
     il.accountUid = myUid;
     il.handle = route.handle;
+    il.rateLimitedUntil = getAccountCooldownUntil(myUid, 'timeline');
+    if (il.rateLimitedUntil > Date.now()) {
+      il.errorKind = 'ratelimit';
+      il.error = t('likes_rl_err', { sec: Math.ceil((il.rateLimitedUntil - Date.now()) / 1000) });
+      renderInlineLikesFeed(route);
+      return;
+    }
     il.loading = true;
     il.lastAttemptAt = Date.now();
     il.error = '';
     il.errorKind = '';
     const gen = il.generation;
+    const viewerRevision = masonryFeature.viewerRevision();
+    const current = () => gen === il.generation && getLoggedInUserId() === myUid &&
+      il.handle === route.handle && isInlineLikesViewRequested();
     const cursorToUse = reset ? '' : il.bottomCursor;
     renderInlineLikesFeed(route);
 
@@ -31129,7 +31208,7 @@
       const preferXweb =
         isNewXWebFrontend() || Boolean(state.likesQueryMeta?.Likes?.isXweb);
       let r = preferXweb ? await requestXwebLikes() : await requestClassicLikes(false);
-      if (gen !== il.generation) return;
+      if (!current()) return;
 
       // On stale queryId (404/400/422), try x-web script bundle self-healing, then fallback frontend endpoint or rescan webpack chunks
       if (!r.ok && (r.status === 404 || r.status === 400 || r.status === 422)) {
@@ -31149,7 +31228,7 @@
             }
           }
           const healed = await scanXWebScriptsForQueryIds(['likesQuery'], true);
-          if (gen !== il.generation) return;
+          if (!current()) return;
           const nextXwebQid =
             (healed && healed.likesQuery) ||
             (state.likesQueryMeta?.Likes?.isXweb && state.likesQueryMeta.Likes.queryId) ||
@@ -31157,11 +31236,11 @@
             DEFAULT_XWEB_LIKES_GQL_ID;
           if (nextXwebQid && nextXwebQid !== prevXwebQid) {
             r = await requestXwebLikes();
-            if (gen !== il.generation) return;
+            if (!current()) return;
           }
           if (!r.ok && (r.status === 404 || r.status === 400 || r.status === 422)) {
             r = await requestClassicLikes(false);
-            if (gen !== il.generation) return;
+            if (!current()) return;
             if (
               !r.ok &&
               (r.status === 404 || r.status === 400) &&
@@ -31175,13 +31254,14 @@
           state.likesGqlCache = null;
           r = await requestClassicLikes(true);
         }
-        if (gen !== il.generation) return;
+        if (!current()) return;
       }
 
       if (!r.ok || !r.data) {
         if (r.status === 429) {
           const until = r.rateLimitedUntil || Date.now() + 60_000;
           il.rateLimitedUntil = until;
+          setAccountCooldown(myUid, 'timeline', until, { source: 'likes', reason: 'HTTP 429' });
           const waitSec = Math.max(5, Math.ceil((until - Date.now()) / 1000));
           il.error = t('likes_rl_err', { sec: waitSec });
           il.errorKind = 'ratelimit';
@@ -31205,6 +31285,7 @@
 
       let added = 0;
       for (const tw of parsed.tweets) {
+        tw.viewerRevision = viewerRevision;
         if (!il.seenIds.has(tw.tweetId)) {
           il.seenIds.add(tw.tweetId);
           il.items.push(tw);
@@ -31228,22 +31309,20 @@
       il.bottomCursor = validNext ? nextCursor : '';
       il.reachedEnd = !validNext;
       il.loadedAt = Date.now();
+    } catch (_) {
+      if (current()) {
+        il.error = t('likes_net_err');
+        il.errorKind = 'network';
+      }
     } finally {
       if (gen === il.generation) {
         il.loading = false;
-        renderInlineLikesFeed(route);
+        if (current()) renderInlineLikesFeed(route);
       }
     }
   }
 
   async function toggleInlineTweetLike(model, btn, countEl) {
-    const myUid = getLoggedInUserId();
-    if (!myUid || !model || !model.tweetId) return;
-    const prevLiked = Boolean(model.favorited);
-    const prevCount = Number(model.favoriteCount) || 0;
-    const nextLiked = !prevLiked;
-    const nextCount = Math.max(0, prevCount + (nextLiked ? 1 : -1));
-
     const applyVisual = (liked, cnt) => {
       model.favorited = liked;
       model.favoriteCount = cnt;
@@ -31257,60 +31336,10 @@
       }
       if (countEl) countEl.textContent = formatCompactNumber(cnt);
     };
-
-    applyVisual(nextLiked, nextCount);
-    btn.disabled = true;
-
-    try {
-      const opName = nextLiked ? 'FavoriteTweet' : 'UnfavoriteTweet';
-      const meta = state.likesQueryMeta && state.likesQueryMeta[opName];
-      const useCaptured = Boolean(meta && meta.queryId && meta.base);
-      const qid = useCaptured ? meta.queryId : resolveLikesQueryId(opName);
-      const reqOpName = useCaptured && meta.opName ? meta.opName : opName;
-      const base = useCaptured ? meta.base : `${location.origin}/i/api/graphql`;
-      let ok = false;
-
-      if (qid) {
-        const res = await xApi(`${base}/${qid}/${reqOpName}`, {
-          method: 'POST',
-          contentType: 'application/json',
-          body: JSON.stringify({
-            variables: { tweet_id: model.tweetId },
-            queryId: qid,
-          }),
-          expectedAccountUid: myUid,
-        });
-        ok = Boolean(res.ok && !hasGraphqlErrors(res.data));
-      }
-
-      if (!ok) {
-        const restEp = nextLiked
-          ? `${location.origin}/i/api/1.1/favorites/create.json`
-          : `${location.origin}/i/api/1.1/favorites/destroy.json`;
-        const res2 = await xApi(restEp, {
-          method: 'POST',
-          contentType: 'application/x-www-form-urlencoded',
-          body: `id=${encodeURIComponent(model.tweetId)}`,
-          expectedAccountUid: myUid,
-        });
-        ok = Boolean(res2.ok);
-      }
-
-      if (!ok) {
-        applyVisual(prevLiked, prevCount);
-        showToast(nextLiked ? t('likes_like_fail') : t('likes_unlike_fail'));
-      }
-    } finally {
-      btn.disabled = false;
-    }
+    return masonryFeature.toggleLegacy(model, 'Like', applyVisual);
   }
 
   async function toggleInlineTweetBookmark(model, btn) {
-    const myUid = getLoggedInUserId();
-    if (!myUid || !model || !model.tweetId) return;
-    const prevBm = Boolean(model.bookmarked);
-    const nextBm = !prevBm;
-
     const applyVisual = (bm) => {
       model.bookmarked = bm;
       btn.classList.toggle('is-bookmarked', bm);
@@ -31322,39 +31351,7 @@
         iconWrap.replaceChildren(createSvgIcon(bm ? ICONS.bookmarkFilled : ICONS.bookmark, '18.75px'));
       }
     };
-
-    applyVisual(nextBm);
-    btn.disabled = true;
-
-    try {
-      const opName = nextBm ? 'CreateBookmark' : 'DeleteBookmark';
-      const meta = state.likesQueryMeta && state.likesQueryMeta[opName];
-      const useCaptured = Boolean(meta && meta.queryId && meta.base);
-      const qid = useCaptured ? meta.queryId : resolveLikesQueryId(opName);
-      const reqOpName = useCaptured && meta.opName ? meta.opName : opName;
-      const base = useCaptured ? meta.base : `${location.origin}/i/api/graphql`;
-      let ok = false;
-      if (qid) {
-        const res = await xApi(`${base}/${qid}/${reqOpName}`, {
-          method: 'POST',
-          contentType: 'application/json',
-          body: JSON.stringify({
-            variables: { tweet_id: model.tweetId },
-            queryId: qid,
-          }),
-          expectedAccountUid: myUid,
-        });
-        ok = Boolean(res.ok && !hasGraphqlErrors(res.data));
-      }
-      if (!ok) {
-        applyVisual(prevBm);
-        showToast(nextBm ? t('likes_bm_add_fail') : t('likes_bm_del_fail'));
-      } else {
-        showToast(nextBm ? t('likes_bm_added') : t('likes_bm_removed'));
-      }
-    } finally {
-      btn.disabled = false;
-    }
+    return masonryFeature.toggleLegacy(model, 'Bookmark', applyVisual);
   }
 
   function openInlineLikesImageLightbox(photos, startIdx, model) {
@@ -32966,6 +32963,21 @@
     }
     main.appendChild(head);
 
+    if (!canShowTweet(model)) {
+      const reveal = document.createElement('button');
+      reveal.type = 'button';
+      reveal.textContent = t('masonry_sensitive_mask') + ' · ' + t('masonry_sensitive_show');
+      reveal.addEventListener('click', event => {
+        event.stopPropagation();
+        if (!card.isConnected || String(state.inlineLikes.accountUid) !== String(getLoggedInUserId())) return;
+        revealTweet(model);
+        card.replaceWith(renderInlineLikesTweetCard(model, onSpaNavigate));
+      });
+      main.appendChild(reveal);
+      row.appendChild(main);
+      card.appendChild(row);
+      return card;
+    }
     if (model.inReplyToScreenName) {
       const repLine = document.createElement('div');
       repLine.className = 'xenh-plikes-replying';
@@ -33043,7 +33055,7 @@
     }
 
     // Quoted Tweet
-    if (model.quotedTweet) {
+    if (model.quotedTweet && canShowTweet(model.quotedTweet)) {
       const qt = model.quotedTweet;
       const qBox = document.createElement('div');
       qBox.className = 'xenh-plikes-quote';
@@ -33636,9 +33648,9 @@
   function ensureInlineLikesFeedMounted(primary, tablist) {
     inlineLikesViewMounted = true;
     const nativeSec = findProfileTimelineSection(primary, tablist);
-    if (nativeSec && nativeSec.getAttribute('data-xenh-likes-hidden-section') !== '1') {
-      nativeSec.setAttribute('data-xenh-likes-hidden-section', '1');
-    }
+    const likes = state.inlineLikes;
+    const ready = Boolean(likes.items.length || (likes.reachedEnd && !likes.error));
+    if (nativeSec && !ready) nativeSec.removeAttribute('data-xenh-likes-hidden-section');
 
     let feedEl = document.getElementById('xenh-profile-likes-feed');
     if (!feedEl) {
@@ -33650,8 +33662,16 @@
     applyThemeVarsToInlineLikesFeed(feedEl, tablist);
 
     if (nativeSec && nativeSec.parentElement) {
-      if (feedEl.parentElement !== nativeSec.parentElement || nativeSec.nextSibling !== feedEl) {
-        nativeSec.parentElement.insertBefore(feedEl, nativeSec.nextSibling);
+      if (feedEl.parentElement !== nativeSec.parentElement || feedEl.nextSibling !== nativeSec) {
+        nativeSec.parentElement.insertBefore(feedEl, nativeSec);
+      }
+      if (ready && !nativeSec.hasAttribute('data-xenh-likes-hidden-section')) {
+        requestAnimationFrame(() => {
+          if (feedEl.isConnected && isInlineLikesViewRequested() &&
+              feedEl.querySelector('.xenh-masonry-card, .xenh-plikes-card, .xenh-plikes-footer:not(:empty)')) {
+            nativeSec.setAttribute('data-xenh-likes-hidden-section', '1');
+          }
+        });
       }
     } else if (!feedEl.isConnected) {
       const navHost = tablist ? tablist.closest('nav') || tablist : null;
@@ -33680,14 +33700,15 @@
     const feedEl = ensureInlineLikesFeedMounted(primary, tablist);
     if (!feedEl) return;
 
-    if (typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isActiveForLikes()) {
+    if (typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isActiveForLikes() &&
+        state.inlineLikes.items.length) {
       masonryFeature.syncLikes({ route, hostEl: feedEl, tablist, anchorLink });
       return;
     }
     if (typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isMounted()) {
       masonryFeature.deactivate({ restoreWindowScroll: true });
     }
-    if (typeof masonryFeature !== 'undefined' && masonryFeature && !isNewXWebFrontend()) {
+    if (typeof masonryFeature !== 'undefined' && masonryFeature && state.config.enableMasonryFeed) {
       ensureMasonryStyles();
     }
 
@@ -33837,6 +33858,10 @@
   }
 
   function deactivateInlineLikesView(tablist, { keepSectionHidden = false } = {}) {
+    if (state.inlineLikes.loading && !isInlineLikesViewRequested()) {
+      state.inlineLikes.generation++;
+      state.inlineLikes.loading = false;
+    }
     wasInlineLikesActive = false;
     if (typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isMountedForLikes()) {
       masonryFeature.deactivate({ restoreWindowScroll: !keepSectionHidden });
@@ -34598,7 +34623,7 @@
       ) {
         const existingFeed = document.getElementById('xenh-profile-likes-feed');
         const wantMasonry = Boolean(
-          typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isActiveForLikes()
+          il.items.length && typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isActiveForLikes()
         );
         if (wantMasonry) {
           if (existingFeed && existingFeed.isConnected && masonryFeature.isFreshLikesSync(route)) {
@@ -34647,6 +34672,25 @@
 
   // ---- Core Layer (Pure JS: ZERO window / DOM / React / GraphQL deps) -----
   function createFeedStore() {
+    let revision = 0;
+    const reconcile = v => {
+      const current = viewerById.get(v.id);
+      if (!current) return;
+      let changed = false;
+      for (const field of Object.keys(viewerActions)) {
+        const action = current.actions[field];
+        const incoming = v.revision ?? revision;
+        if (action?.busy || (action && incoming < action.revision)) continue;
+        const count = viewerActions[field][0];
+        if (action && typeof v[field] === 'boolean') action.revision = incoming;
+        for (const prop of [field, count]) {
+          if (typeof v[prop] !== (prop === field ? 'boolean' : 'number') || current[prop] === v[prop]) continue;
+          current[prop] = v[prop];
+          changed = true;
+        }
+      }
+      if (changed) emit({ type: 'viewer', tweetId: v.id, viewer: current });
+    };
     let feedKey = '';
     let accountUid = '';
     let version = 0;
@@ -34722,7 +34766,7 @@
           viewerById.clear();
         } else if (viewerById.size > 400) {
           for (const [vid, vst] of viewerById.entries()) {
-            if (!vst || vst.actionVersion === 0) viewerById.delete(vid);
+            if (!vst || !Object.keys(vst.actions).length) viewerById.delete(vid);
           }
         }
         structuralChange = true;
@@ -34743,16 +34787,9 @@
             favoriteCount: typeof v.favoriteCount === 'number' ? v.favoriteCount : null,
             retweetCount: typeof v.retweetCount === 'number' ? v.retweetCount : null,
             bookmarkCount: typeof v.bookmarkCount === 'number' ? v.bookmarkCount : null,
-            actionVersion: 0,
+            actions: {},
           });
-        } else if (existing.actionVersion === 0) {
-          if (typeof v.favorited === 'boolean') existing.favorited = v.favorited;
-          if (typeof v.bookmarked === 'boolean') existing.bookmarked = v.bookmarked;
-          if (typeof v.retweeted === 'boolean') existing.retweeted = v.retweeted;
-          if (typeof v.favoriteCount === 'number') existing.favoriteCount = v.favoriteCount;
-          if (typeof v.retweetCount === 'number') existing.retweetCount = v.retweetCount;
-          if (typeof v.bookmarkCount === 'number') existing.bookmarkCount = v.bookmarkCount;
-        }
+        } else reconcile(v);
       }
 
       for (const entry of normalizedEntries) {
@@ -34808,7 +34845,7 @@
       return { version, switched, appendedCount: appendedKeys.length, metaChanged };
     };
 
-    const setViewerState = (tweetId, patch, { expectedVersion } = {}) => {
+    const setViewerState = (tweetId, patch, { expectedVersion, busy = false } = {}) => {
       const id = String(tweetId || '');
       if (!id || !patch || typeof patch !== 'object') return { ok: false, version: 0 };
       const cur = viewerById.get(id) || {
@@ -34818,20 +34855,23 @@
         favoriteCount: null,
         retweetCount: null,
         bookmarkCount: null,
-        actionVersion: 0,
+        actions: {},
       };
-      if (expectedVersion !== undefined && cur.actionVersion !== expectedVersion) {
-        return { ok: false, version: cur.actionVersion, current: { ...cur } };
+      const field = Object.keys(viewerActions).find(key => key in patch);
+      if (!field) return { ok: false };
+      const previous = cur.actions[field]?.version || 0;
+      if (expectedVersion !== undefined && previous !== expectedVersion) {
+        return { ok: false, version: previous, current: { ...cur } };
       }
       const prev = { ...cur };
       const next = {
         ...cur,
         ...patch,
-        actionVersion: cur.actionVersion + 1,
+        actions: { ...cur.actions, [field]: { version: previous + 1, busy, revision: ++revision } },
       };
       viewerById.set(id, next);
       emit({ type: 'viewer', tweetId: id, viewer: next, prev });
-      return { ok: true, version: next.actionVersion, prev, next };
+      return { ok: true, version: previous + 1, prev, next };
     };
 
     const getEntries = (contentMode) => (contentMode === 'media' ? mediaEntries : entries);
@@ -34854,6 +34894,8 @@
       reset,
       syncSnapshot,
       setViewerState,
+      reconcile,
+      revision: () => revision,
       getFeedKey: () => feedKey,
       getAccountUid: () => accountUid,
       getVersion: () => version,
@@ -35280,8 +35322,9 @@
   }
 
   function resolveMasonryScrollerEl() {
-    const main = document.querySelector('main[role="main"]');
+    const main = document.querySelector('main[role="main"], main');
     if (!main) return null;
+    if (!main.hasAttribute('role')) return main;
     const parent = main.parentElement;
     if (
       parent &&
@@ -35472,6 +35515,21 @@
     };
   }
 
+  const revealedTweets = new Set();
+  function revealKey(tweet) {
+    return JSON.stringify([String(getLoggedInUserId() || ''), String(tweet.id || tweet.tweetId || '')]);
+  }
+  function revealTweet(tweet) {
+    if (tweet && (tweet.id || tweet.tweetId) && getLoggedInUserId()) revealedTweets.add(revealKey(tweet));
+  }
+  function canShowTweet(tweet) {
+    if (!tweet || !(tweet.id || tweet.tweetId)) return false;
+    const v = tweet.visibility;
+    if (v && v.limited === false && (v.sensitive === false ||
+        (v.sensitive === true && state.config.autoShowSensitiveContent))) return true;
+    return revealedTweets.has(revealKey(tweet));
+  }
+
   function normalizeLegacyTweetToMasonry(model, keyPrefix = 'likes') {
     if (!model || !model.tweetId) return null;
     const tweetId = String(model.tweetId);
@@ -35490,7 +35548,7 @@
       tweetId,
       repostedBy: String(model.retweetedBy || ''),
       promoted: false,
-      visibility: model.visibility || { limited: false, sensitive: false, interstitialText: '' },
+      visibility: model.visibility || null,
     };
 
     const tweet = {
@@ -35512,6 +35570,7 @@
       quoted: model.quotedTweet
         ? {
             id: String(model.quotedTweet.tweetId || ''),
+            visibility: model.quotedTweet.visibility || null,
             authorName: String(model.quotedTweet.name || ''),
             authorHandle: String(model.quotedTweet.screenName || ''),
             avatar: String(model.quotedTweet.avatar || ''),
@@ -35532,6 +35591,7 @@
 
     const viewer = {
       id: tweetId,
+      revision: model.viewerRevision || 0,
       favorited: typeof model.favorited === 'boolean' ? model.favorited : null,
       bookmarked: typeof model.bookmarked === 'boolean' ? model.bookmarked : null,
       retweeted: typeof model.retweeted === 'boolean' ? model.retweeted : null,
@@ -35543,22 +35603,95 @@
     return { entry, tweet, viewer };
   }
 
-  function createMasonryActions({ store, getSpaContext }) {
-    const syncLegacyLikesItem = (tweetId, patch) => {
-      const items = state.inlineLikes && state.inlineLikes.items;
-      if (!Array.isArray(items)) return;
-      for (let i = 0; i < items.length; i++) {
-        if (items[i] && items[i].tweetId === tweetId) {
-          if (typeof patch.favorited === 'boolean') items[i].favorited = patch.favorited;
-          if (typeof patch.favoriteCount === 'number') items[i].favoriteCount = patch.favoriteCount;
-          if (typeof patch.retweeted === 'boolean') items[i].retweeted = patch.retweeted;
-          if (typeof patch.retweetCount === 'number') items[i].retweetCount = patch.retweetCount;
-          if (typeof patch.bookmarked === 'boolean') items[i].bookmarked = patch.bookmarked;
-          break;
+  const viewerActions = {
+    favorited: ['favoriteCount', 'FavoriteTweet', 'UnfavoriteTweet', 'likes_like_fail', 'likes_unlike_fail'],
+    retweeted: ['retweetCount', 'CreateRetweet', 'DeleteRetweet', 'masonry_repost_fail', 'masonry_unrepost_fail'],
+    bookmarked: ['bookmarkCount', 'CreateBookmark', 'DeleteBookmark', 'likes_bm_add_fail', 'likes_bm_del_fail'],
+  };
+
+  async function sendViewerIntent(uid, id, field, wanted) {
+    const op = viewerActions[field][wanted ? 1 : 2];
+    const meta = state.likesQueryMeta?.[op];
+    const captured = meta?.queryId && meta.base;
+    const queryId = captured ? meta.queryId : resolveLikesQueryId(op);
+    const base = captured ? meta.base : location.origin + '/i/api/graphql';
+    const variables = field === 'retweeted'
+      ? { [wanted ? 'tweet_id' : 'source_tweet_id']: id, dark_request: false }
+      : { tweet_id: id };
+    const options = { method: 'POST', expectedAccountUid: uid };
+    if (queryId) {
+      const result = await xApi(base + '/' + queryId + '/' + (captured && meta.opName || op), {
+        ...options, contentType: 'application/json', body: JSON.stringify({ variables, queryId }),
+      });
+      if (result.ok) return Boolean(result.data && !hasGraphqlErrors(result.data));
+      // Never replay an ambiguous write, timeout or rate limit.
+      if (result.status !== 404) return false;
+    }
+    if (field === 'bookmarked' || String(getLoggedInUserId()) !== uid) return false;
+    const path = field === 'retweeted'
+      ? 'statuses/' + (wanted ? 'retweet/' : 'unretweet/') + encodeURIComponent(id)
+      : 'favorites/' + (wanted ? 'create' : 'destroy');
+    const res = await xApi(location.origin + '/i/api/1.1/' + path + '.json', {
+      ...options, contentType: 'application/x-www-form-urlencoded',
+      body: field === 'favorited' ? 'id=' + encodeURIComponent(id) : '',
+    });
+    return Boolean(res.ok && !hasGraphqlErrors(res.data));
+  }
+
+  function createViewerQueue(store, send) {
+    const pending = new Map();
+    const toggle = async (id, field, model, render) => {
+      const uid = String(getLoggedInUserId() || '');
+      if (!uid || !id || (model && String(state.inlineLikes.accountUid) !== uid)) return;
+      if (!model && store.getAccountUid() !== uid) return;
+      const key = JSON.stringify([uid, id, field]);
+      const count = viewerActions[field][0];
+      const current = model || store.getViewer(id) || store.getTweet(id);
+      if (!current) return;
+      let job = pending.get(key);
+      const running = Boolean(job);
+      if (!job) {
+        const initial = Boolean(current[field]);
+        job = { confirmed: initial, desired: initial, initial, count: Number(current[count]) || 0 };
+        pending.set(key, job);
+      }
+      if (render) job.render = render;
+      const valid = () => pending.get(key) === job && String(getLoggedInUserId()) === uid;
+      const publish = (busy) => {
+        const patch = { [field]: job.desired,
+          [count]: Math.max(0, job.count + Number(job.desired) - Number(job.initial)) };
+        if (store.getAccountUid() === uid) store.setViewerState(id, patch, { busy });
+        if (String(state.inlineLikes?.accountUid) === uid) {
+          const item = state.inlineLikes.items.find(it => it.tweetId === id);
+          if (item) Object.assign(item, patch);
+          job.render?.(job.desired, patch[count]);
         }
+      };
+      job.desired = !job.desired;
+      publish(true);
+      if (running) return;
+      try {
+        while (valid() && job.desired !== job.confirmed) {
+          const requested = job.desired;
+          let ok = false;
+          try { ok = await send(uid, id, field, requested); } catch (_) {}
+          if (!valid()) return;
+          if (ok) job.confirmed = requested;
+          else {
+            if (job.desired === requested) showToast(t(viewerActions[field][requested ? 3 : 4]));
+            job.desired = job.confirmed;
+          }
+        }
+        if (valid()) publish(false);
+      } finally {
+        if (pending.get(key) === job) pending.delete(key);
       }
     };
+    return { toggle, clear: () => pending.clear() };
+  }
 
+  function createMasonryActions({ store, getSpaContext }) {
+    const queue = createViewerQueue(store, sendViewerIntent);
     let activePopoverCleanup = null;
     let activePopoverAnchor = null;
 
@@ -35660,171 +35793,12 @@
       };
     };
 
-    const toggleRetweet = async (tweetId) => {
-      const myUid = getLoggedInUserId();
-      if (!myUid || !tweetId) return;
-      const cur = store.getViewer(tweetId);
-      const tw = store.getTweet(tweetId);
-      const prevRt = Boolean(cur && cur.retweeted);
-      const prevCount =
-        cur && typeof cur.retweetCount === 'number'
-          ? cur.retweetCount
-          : Number(tw && tw.retweetCount) || 0;
-      const nextRt = !prevRt;
-      const nextCount = Math.max(0, prevCount + (nextRt ? 1 : -1));
-      const optimistic = store.setViewerState(tweetId, {
-        retweeted: nextRt,
-        retweetCount: nextCount,
-      });
-      if (!optimistic.ok) return;
-      syncLegacyLikesItem(tweetId, { retweeted: nextRt, retweetCount: nextCount });
-
-      const opName = nextRt ? 'CreateRetweet' : 'DeleteRetweet';
-      const meta = state.likesQueryMeta && state.likesQueryMeta[opName];
-      const useCaptured = Boolean(meta && meta.queryId && meta.base);
-      const qid = useCaptured ? meta.queryId : resolveLikesQueryId(opName);
-      const reqOpName = useCaptured && meta.opName ? meta.opName : opName;
-      const base = useCaptured ? meta.base : `${location.origin}/i/api/graphql`;
-      let ok = false;
-      try {
-        if (qid) {
-          const variables = nextRt
-            ? { tweet_id: tweetId, dark_request: false }
-            : { source_tweet_id: tweetId, dark_request: false };
-          const res = await xApi(`${base}/${qid}/${reqOpName}`, {
-            method: 'POST',
-            contentType: 'application/json',
-            body: JSON.stringify({ variables, queryId: qid }),
-            expectedAccountUid: myUid,
-          });
-          ok = Boolean(res.ok && !hasGraphqlErrors(res.data));
-        }
-        if (!ok) {
-          const restEp = nextRt
-            ? `${location.origin}/i/api/1.1/statuses/retweet/${encodeURIComponent(tweetId)}.json`
-            : `${location.origin}/i/api/1.1/statuses/unretweet/${encodeURIComponent(tweetId)}.json`;
-          const res2 = await xApi(restEp, {
-            method: 'POST',
-            contentType: 'application/x-www-form-urlencoded',
-            body: '',
-            expectedAccountUid: myUid,
-          });
-          ok = Boolean(res2.ok);
-        }
-      } catch (_) {
-        ok = false;
-      }
-
-      if (!ok) {
-        store.setViewerState(
-          tweetId,
-          { retweeted: prevRt, retweetCount: prevCount },
-          { expectedVersion: optimistic.version }
-        );
-        syncLegacyLikesItem(tweetId, { retweeted: prevRt, retweetCount: prevCount });
-        showToast(nextRt ? t('masonry_repost_fail') : t('masonry_unrepost_fail'));
-      }
-    };
-
-    const toggleLike = async (tweetId) => {
-      const myUid = getLoggedInUserId();
-      if (!myUid || !tweetId) return;
-      const cur = store.getViewer(tweetId);
-      const prevLiked = Boolean(cur && cur.favorited);
-      const prevCount = Number(cur && cur.favoriteCount) || 0;
-      const nextLiked = !prevLiked;
-      const nextCount = Math.max(0, prevCount + (nextLiked ? 1 : -1));
-      const optimistic = store.setViewerState(tweetId, {
-        favorited: nextLiked,
-        favoriteCount: nextCount,
-      });
-      if (!optimistic.ok) return;
-      syncLegacyLikesItem(tweetId, { favorited: nextLiked, favoriteCount: nextCount });
-
-      const opName = nextLiked ? 'FavoriteTweet' : 'UnfavoriteTweet';
-      const meta = state.likesQueryMeta && state.likesQueryMeta[opName];
-      const useCaptured = Boolean(meta && meta.queryId && meta.base);
-      const qid = useCaptured ? meta.queryId : resolveLikesQueryId(opName);
-      const reqOpName = useCaptured && meta.opName ? meta.opName : opName;
-      const base = useCaptured ? meta.base : `${location.origin}/i/api/graphql`;
-      let ok = false;
-      try {
-        if (qid) {
-          const res = await xApi(`${base}/${qid}/${reqOpName}`, {
-            method: 'POST',
-            contentType: 'application/json',
-            body: JSON.stringify({ variables: { tweet_id: tweetId }, queryId: qid }),
-            expectedAccountUid: myUid,
-          });
-          ok = Boolean(res.ok && !hasGraphqlErrors(res.data));
-        }
-        if (!ok) {
-          const restEp = nextLiked
-            ? `${location.origin}/i/api/1.1/favorites/create.json`
-            : `${location.origin}/i/api/1.1/favorites/destroy.json`;
-          const res2 = await xApi(restEp, {
-            method: 'POST',
-            contentType: 'application/x-www-form-urlencoded',
-            body: `id=${encodeURIComponent(tweetId)}`,
-            expectedAccountUid: myUid,
-          });
-          ok = Boolean(res2.ok);
-        }
-      } catch (_) {
-        ok = false;
-      }
-
-      if (!ok) {
-        store.setViewerState(
-          tweetId,
-          { favorited: prevLiked, favoriteCount: prevCount },
-          { expectedVersion: optimistic.version }
-        );
-        syncLegacyLikesItem(tweetId, { favorited: prevLiked, favoriteCount: prevCount });
-        showToast(nextLiked ? t('likes_like_fail') : t('likes_unlike_fail'));
-      }
-    };
-
-    const toggleBookmark = async (tweetId) => {
-      const myUid = getLoggedInUserId();
-      if (!myUid || !tweetId) return;
-      const cur = store.getViewer(tweetId);
-      const prevBm = Boolean(cur && cur.bookmarked);
-      const nextBm = !prevBm;
-      const optimistic = store.setViewerState(tweetId, { bookmarked: nextBm });
-      if (!optimistic.ok) return;
-      syncLegacyLikesItem(tweetId, { bookmarked: nextBm });
-
-      const opName = nextBm ? 'CreateBookmark' : 'DeleteBookmark';
-      const meta = state.likesQueryMeta && state.likesQueryMeta[opName];
-      const useCaptured = Boolean(meta && meta.queryId && meta.base);
-      const qid = useCaptured ? meta.queryId : resolveLikesQueryId(opName);
-      const reqOpName = useCaptured && meta.opName ? meta.opName : opName;
-      const base = useCaptured ? meta.base : `${location.origin}/i/api/graphql`;
-      let ok = false;
-      try {
-        if (qid) {
-          const res = await xApi(`${base}/${qid}/${reqOpName}`, {
-            method: 'POST',
-            contentType: 'application/json',
-            body: JSON.stringify({ variables: { tweet_id: tweetId }, queryId: qid }),
-            expectedAccountUid: myUid,
-          });
-          ok = Boolean(res.ok && !hasGraphqlErrors(res.data));
-        }
-      } catch (_) {
-        ok = false;
-      }
-      if (!ok) {
-        store.setViewerState(tweetId, { bookmarked: prevBm }, { expectedVersion: optimistic.version });
-        syncLegacyLikesItem(tweetId, { bookmarked: prevBm });
-        showToast(nextBm ? t('likes_bm_add_fail') : t('likes_bm_del_fail'));
-      } else {
-        showToast(nextBm ? t('likes_bm_added') : t('likes_bm_removed'));
-      }
-    };
+    const toggleRetweet = id => queue.toggle(id, 'retweeted');
+    const toggleLike = id => queue.toggle(id, 'favorited');
+    const toggleBookmark = id => queue.toggle(id, 'bookmarked');
 
     const buildDownloadBundle = (tweet, singleMediaIdx = -1) => {
+      if (!canShowTweet(tweet)) return null;
       if (!tweet || !Array.isArray(tweet.media) || tweet.media.length === 0) return null;
       const allItems = tweet.media
         .filter((m) => m && m.origUrl)
@@ -35875,6 +35849,7 @@
       toggleLike,
       toggleRetweet,
       toggleBookmark,
+      queue,
       openPopover,
       closePopover,
       buildDownloadBundle,
@@ -36372,7 +36347,6 @@
     media,
     actions,
     expandedKeys,
-    revealedSensitiveKeys,
     onOpenLightbox,
     onToggleExpand,
     onPinChange,
@@ -36786,13 +36760,7 @@
           if (isLastItem) subHdr.appendChild(buildMoreBtnForTweet(subTw));
           body.appendChild(subHdr);
 
-          const subRevealKey = `${entry.key}:${subTw.id}`;
-          const subNeedsMask =
-            (subTw.visibility && subTw.visibility.limited && !revealedSensitiveKeys.has(subRevealKey)) ||
-            (subTw.visibility &&
-              subTw.visibility.sensitive &&
-              !state.config.autoShowSensitiveContent &&
-              !revealedSensitiveKeys.has(subRevealKey));
+          const subNeedsMask = !canShowTweet(subTw);
 
           if (subNeedsMask) {
             const mask = document.createElement('div');
@@ -36807,7 +36775,7 @@
             showBtn.textContent = t('masonry_sensitive_show');
             showBtn.addEventListener('click', (e) => {
               e.stopPropagation();
-              revealedSensitiveKeys.add(subRevealKey);
+              revealTweet(subTw);
               if (typeof onToggleExpand === 'function') onToggleExpand(entry.key, { remount: true });
             });
             mask.appendChild(showBtn);
@@ -36931,12 +36899,7 @@
         }
 
         // L4 Visibility / Sensitive Mask Guard
-        const needsMask =
-          (tweet.visibility && tweet.visibility.limited && !revealedSensitiveKeys.has(entry.key)) ||
-          (tweet.visibility &&
-            tweet.visibility.sensitive &&
-            !state.config.autoShowSensitiveContent &&
-            !revealedSensitiveKeys.has(entry.key));
+        const needsMask = !canShowTweet(tweet);
 
         if (needsMask) {
           const mask = document.createElement('div');
@@ -36951,7 +36914,7 @@
           showBtn.textContent = t('masonry_sensitive_show');
           showBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            revealedSensitiveKeys.add(entry.key);
+            revealTweet(tweet);
             if (typeof onToggleExpand === 'function') onToggleExpand(entry.key, { remount: true });
           });
           mask.appendChild(showBtn);
@@ -37024,7 +36987,7 @@
           }
 
           // L2 Quoted Tweet or Link Card (All mode)
-          if (!isMediaOnly && tweet.quoted) {
+          if (!isMediaOnly && canShowTweet(tweet.quoted)) {
             const q = document.createElement('div');
             q.className = 'xenh-mc-quote';
             q.addEventListener('click', (e) => {
@@ -37299,7 +37262,7 @@
         actRight.appendChild(copyBtn);
       }
 
-      if (state.config.enableMediaDownloadBtn && tweet.media.length > 0) {
+      if (state.config.enableMediaDownloadBtn && canShowTweet(tweet) && tweet.media.length > 0) {
         const bundle = actions.buildDownloadBundle(tweet, -1);
         if (bundle) {
           const dlBtn = document.createElement('button');
@@ -37392,27 +37355,28 @@
     let keyHandler = null;
     let origLoaded = false;
 
-    const getMediaEntries = () => store.getEntries('media');
+    const getMediaEntries = () => store.getEntries('media').filter(entry => resolveMediaTweetForEntry(entry));
 
     const resolveMediaTweetForEntry = (entry, overrideTid = '') => {
       if (!entry) return null;
       if (overrideTid) {
         const ot = store.getTweet(overrideTid);
-        if (ot && Array.isArray(ot.media) && ot.media.length > 0) return ot;
+        if (![entry.tweetId, ...(entry.threadTweetIds || [])].includes(overrideTid)) return null;
+        return canShowTweet(ot) && ot.media?.length ? ot : null;
       }
       const primary = entry.tweetId ? store.getTweet(entry.tweetId) : null;
-      if (primary && Array.isArray(primary.media) && primary.media.length > 0) return primary;
+      if (canShowTweet(primary) && primary.media?.length) return primary;
       if (entry.mediaTweetId) {
         const mt = store.getTweet(entry.mediaTweetId);
-        if (mt && Array.isArray(mt.media) && mt.media.length > 0) return mt;
+        if (canShowTweet(mt) && mt.media?.length) return mt;
       }
       if (Array.isArray(entry.threadTweetIds)) {
         for (let i = 0; i < entry.threadTweetIds.length; i++) {
           const st = store.getTweet(entry.threadTweetIds[i]);
-          if (st && Array.isArray(st.media) && st.media.length > 0) return st;
+          if (canShowTweet(st) && st.media?.length) return st;
         }
       }
-      return primary;
+      return null;
     };
 
     const getCurrentContext = () => {
@@ -37428,7 +37392,7 @@
       if (dir < 0 && currentMediaIdx > 0) return true;
       if (dir > 0 && currentMediaIdx < list.length - 1) return true;
       const mEntries = getMediaEntries();
-      const idx = store.getMediaOrderIndex(currentEntryKey);
+      const idx = mEntries.findIndex(entry => entry.key === currentEntryKey);
       if (idx < 0) return false;
       return dir < 0 ? idx > 0 : idx < mEntries.length - 1;
     };
@@ -37448,7 +37412,7 @@
         return;
       }
       const mEntries = getMediaEntries();
-      const idx = store.getMediaOrderIndex(currentEntryKey);
+      const idx = mEntries.findIndex(entry => entry.key === currentEntryKey);
       const nextIdx = idx + (dir > 0 ? 1 : -1);
       if (nextIdx >= 0 && nextIdx < mEntries.length) {
         const nextEntry = mEntries[nextIdx];
@@ -37471,9 +37435,9 @@
         targetMedia = list[currentMediaIdx - 1];
       } else {
         const mEntries = getMediaEntries();
-        const idx = store.getMediaOrderIndex(currentEntryKey);
+        const idx = mEntries.findIndex(entry => entry.key === currentEntryKey);
         const nextEntry = mEntries[idx + (dir > 0 ? 1 : -1)];
-        const nextTw = nextEntry && nextEntry.tweetId ? store.getTweet(nextEntry.tweetId) : null;
+        const nextTw = resolveMediaTweetForEntry(nextEntry);
         if (nextTw && nextTw.media.length) {
           targetMedia = dir > 0 ? nextTw.media[0] : nextTw.media[nextTw.media.length - 1];
         }
@@ -37572,7 +37536,7 @@
       const topbar = document.createElement('div');
       topbar.className = 'xenh-mlb-topbar';
       const mEntries = getMediaEntries();
-      const orderIdx = store.getMediaOrderIndex(currentEntryKey);
+      const orderIdx = mEntries.findIndex(entry => entry.key === currentEntryKey);
       const counter = document.createElement('span');
       counter.className = 'xenh-mlb-pill is-static';
       counter.textContent =
@@ -37588,6 +37552,7 @@
         origBtn.textContent = t('masonry_lb_view_orig');
         origBtn.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (!canShowTweet(tweet) || getCurrentContext().m !== m) return;
           origLoaded = true;
           const mainImg = stage.querySelector('.xenh-mlb-img');
           if (mainImg) mainImg.src = m.origUrl;
@@ -37745,7 +37710,7 @@
           sideBody.appendChild(metaDiv);
         }
       }
-      if (tweet.quoted) {
+      if (canShowTweet(tweet.quoted)) {
         const q = document.createElement('div');
         q.className = 'xenh-mc-quote';
         q.style.margin = '0';
@@ -38026,7 +37991,6 @@
     const mountedCards = new Map(); // entryKey -> { el, tweetId, syncViewer, updateWidth, destroy }
     const pinnedReasons = new Map(); // entryKey -> Set<reason>
     const expandedKeys = new Set();
-    const revealedSensitiveKeys = new Set();
     const pendingMeasures = new Map();
     let measureRaf = 0;
     let renderRaf = 0;
@@ -38237,7 +38201,9 @@
         empty.textContent =
           prefs.masonryContentMode === 'media' && store.getAllCount() > 0
             ? t('masonry_no_media')
-            : t('likes_empty');
+            : t(({ home: 'masonry_empty_home', profile_media: 'masonry_empty_profile_media',
+                bookmarks: 'masonry_empty_bookmarks', search: 'masonry_empty_search',
+                list: 'masonry_empty_list' })[store.getFeedKey().split(':')[0]] || 'likes_empty');
         footerEl.appendChild(empty);
       } else if (meta.reachedEnd) {
         const end = document.createElement('div');
@@ -38259,7 +38225,6 @@
       media,
       actions,
       expandedKeys,
-      revealedSensitiveKeys,
       onOpenLightbox: (entryKey, mediaIdx, overrideTweetId) => {
         if (lightbox) lightbox.open(entryKey, mediaIdx, overrideTweetId);
       },
@@ -38829,7 +38794,7 @@
 
   // ---- Phase 1B, Phase 2 & Phase 3: Multi-Route Timeline Adapters, Redux Hydrator & Classic Fiber Pager ----
   const MASONRY_TIMELINE_GQL_RE =
-    /\/graphql\/[^/]+\/(HomeTimeline|HomeLatestTimeline|UserMedia|UserPhotoTimeline|UserVideoTimeline|Bookmarks|SearchTimeline|ListLatestTweetsTimeline|Likes)(?:[/?#]|$)/i;
+    /\/graphql\/[^/]+\/(HomeTimeline|HomeLatestTimeline(?:Query)?|UserMedia|UserPhotoTimeline|UserVideoTimeline|Bookmarks|BookmarkTimeline|SearchTimeline|SearchByRawQuery|ListLatestTweetsTimeline|ListTimeline|Likes(?:Query)?)(?:[/?#]|$)/i;
 
   function parseGqlVariablesFromUrl(urlStr) {
     try {
@@ -38861,13 +38826,13 @@
     const eid = String(entryId || '');
     if (/^(?:promoted|promotedTweet)[-_]/i.test(eid) || /promoted-tweet/i.test(eid)) return true;
     if (content && typeof content === 'object') {
-      if (content.promotedMetadata) return true;
+      if (content.promotedMetadata || content.promoted_metadata) return true;
       if (String(content.displayType || '') === 'Promoted') return true;
       const inj = content.clientEventInfo?.details?.timelinesDetails?.injectionType;
       if (inj && /promoted/i.test(String(inj))) return true;
     }
     if (itemContent && typeof itemContent === 'object') {
-      if (itemContent.promotedMetadata) return true;
+      if (itemContent.promotedMetadata || itemContent.promoted_metadata) return true;
       if (String(itemContent.tweetDisplayType || '') === 'Promoted') return true;
     }
     if (rawTw && typeof rawTw === 'object' && rawTw.promotedMetadata) return true;
@@ -39121,6 +39086,86 @@
     return { items, bottomCursor: atBottom ? '' : bottomCursor, topCursor, hasTopCursorOnly, hasShowAlert: false, atBottom };
   }
 
+  // Read only the Relay timeline owned by the mounted row, never a global "latest" query.
+  function relayTimelineFor(section) {
+    const row = section?.querySelector('li[data-index]');
+    if (!row) return null;
+    try {
+      let fiber = getReactFiber(row);
+      // The general detector can still be throttled after probing the empty app shell.
+      const env = walkFiber(row, 100, node => findRelayEnvOnFiber(node) || undefined) || getRelayEnvironment();
+      const source = env?.getStore()?.getSource();
+      if (!source) return null;
+      for (let depth = 0; fiber && depth < 100; depth++, fiber = fiber.return) {
+        const props = fiber.memoizedProps;
+        const id = props?.timeline?.__id;
+        if (!id || typeof props.fetchPage !== 'function') continue;
+        const record = source.get(id);
+        if (!record?.entries?.__refs) continue;
+        const cache = fiber.updateQueue?.memoCache?.data || [];
+        let controller = null;
+        for (const group of cache) {
+          for (const item of group || []) {
+            if (typeof item?.fetchBottom === 'function' && typeof item.isBottomLoading === 'boolean') {
+              controller = item;
+              break;
+            }
+          }
+          if (controller) break;
+        }
+        const operation = props.timeline.__fragmentOwner?.node?.params?.name || '';
+        return { env, source, record, id, controller, operation };
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function readRelayEntries(source, refs) {
+    const seen = new Set();
+    const expand = (value, depth) => {
+      if (!value || typeof value !== 'object') return value;
+      if (depth > 22) return null;
+      if (value.__refs) return Array.from(value.__refs, id => expand({ __ref: id }, depth));
+      if (value.__ref) {
+        if (seen.has(value.__ref)) return null;
+        seen.add(value.__ref);
+        const result = expand(source.get(value.__ref), depth + 1);
+        seen.delete(value.__ref);
+        return result;
+      }
+      if (Array.isArray(value)) return Array.from(value, v => expand(v, depth + 1));
+      const result = Object.create(null);
+      for (const field of getPageObjectKeys(value)) {
+        if (field === '__id' || field.startsWith('$') || field.startsWith('__is')) continue;
+        const key = field.split('(')[0];
+        if (/^(feedback_info|client_event_info|reply_to_results|reply_to_user_results|community_results|grok_.*)$/.test(key)) continue;
+        result[key] = expand(value[field], depth + 1);
+      }
+      return result;
+    };
+    return Array.from(refs, id => expand({ __ref: id }, 0)).filter(Boolean);
+  }
+
+  function relayTimelinePage(adapter, prefix, previousRefs) {
+    const { source, record } = adapter;
+    const refs = Array.from(record.entries.__refs);
+    // Media pages extend a single module in place instead of adding new entry refs.
+    const fresh = previousRefs ? refs.filter(id => !previousRefs.has(id) ||
+      source.get(source.get(id)?.content?.__ref)?.__typename === 'TimelineTimelineModule') : refs;
+    const pinned = new Set(record.pinned_entry_ids || []);
+    const entries = readRelayEntries(source, fresh);
+    const instructions = entries.filter(e => pinned.has(e.entry_id))
+      .map(entry => ({ type: 'TimelinePinEntry', entry }));
+    instructions.push({ entries });
+    const parsed = parseMasonryTimelinePayload({ data: { home: { home_timeline_urt: { instructions } } } }, prefix);
+    if (!parsed) return null;
+    parsed.atBottom = record.is_terminated_at_bottom === true;
+    parsed.bottomCursor = record.bottom_cursor || '';
+    parsed.topCursor = record.top_cursor || '';
+    parsed.refs = new Set(refs);
+    return parsed;
+  }
+
   function findMasonryTimelineSection(primary, routeKind) {
     if (!primary) return null;
     // Find page-level header tablist (outside any <section>, and for /home strictly containing [role="tab"]
@@ -39142,6 +39187,8 @@
       if (hasBmSearchInput) return { nativeSec: null, tablist: null, bookmarkSearchActive: true };
     }
 
+    const row = primary.querySelector('section li[data-index]');
+    if (row) return { nativeSec: row.closest('section'), tablist: headerTablist };
     if (routeKind === 'lists') {
       const sections = Array.from(primary.querySelectorAll('section'));
       for (const sec of sections) {
@@ -39200,7 +39247,9 @@
       // Do not inherit Likes' default favorited=true assumption on generic timelines:
       // re-read explicit boolean from raw tweet perspective/legacy so unknown stays null.
       const unwrapped = unwrapTweetResultObj(rawTw);
-      const rawFav = unwrapped?.perspective?.favorited ?? unwrapped?.legacy?.favorited;
+      const original = unwrapTweetResultObj(unwrapped?.legacy?.retweeted_status_results?.result ||
+        unwrapped?.legacy?.retweeted_status_result?.result || unwrapped?.retweeted_status_result?.result) || unwrapped;
+      const rawFav = original?.perspective?.favorited ?? original?.legacy?.favorited;
       model.favorited = typeof rawFav === 'boolean' ? rawFav : null;
       const norm = normalizeLegacyTweetToMasonry(model, keyPrefix);
       if (!norm) return null;
@@ -39230,12 +39279,12 @@
       const targetArr = pinned ? pinnedItems : items;
       if (cType === 'TimelineTimelineModule' && Array.isArray(c.items)) {
         if (isNonTweetTimelineModule(eid)) return;
-        const isConv = isConversationModule(eid, c.displayType);
+        const isConv = isConversationModule(eid, c.displayType || c.display_type);
         const modNorms = [];
         for (let j = 0; j < c.items.length; j++) {
           const modIt = c.items[j];
-          const modEid = String((modIt && modIt.entryId) || eid);
-          const ic = modIt && modIt.item && modIt.item.itemContent;
+          const modEid = String(modIt?.entryId || modIt?.entry_id || eid);
+          const ic = modIt?.item?.itemContent || modIt?.item?.content;
           if (!ic || isPromotedTimelineEntry(modEid, modIt && modIt.item, ic, null)) continue;
           const rawTw = ic.tweet_results && ic.tweet_results.result;
           const norm = buildNormFromRawTweet(rawTw, modEid, sortIdx, false);
@@ -39281,14 +39330,14 @@
       }
       const modItems = instr.moduleItems || instr.module_items;
       if (Array.isArray(modItems)) {
-        const modEntryId = String(instr.moduleEntryId || '');
+        const modEntryId = String(instr.moduleEntryId || instr.module_entry_id || '');
         if (isNonTweetTimelineModule(modEntryId)) continue;
         const isConv = isConversationModule(modEntryId, '');
         const modNorms = [];
         for (let j = 0; j < modItems.length; j++) {
           const modIt = modItems[j];
-          const modEid = String((modIt && modIt.entryId) || modEntryId);
-          const ic = modIt && modIt.item && modIt.item.itemContent;
+          const modEid = String(modIt?.entryId || modIt?.entry_id || modEntryId);
+          const ic = modIt?.item?.itemContent || modIt?.item?.content;
           if (!ic || isPromotedTimelineEntry(modEid, modIt && modIt.item, ic, null)) continue;
           const norm = buildNormFromRawTweet(ic.tweet_results && ic.tweet_results.result, modEid, '', false);
           if (norm) modNorms.push(norm);
@@ -39344,10 +39393,10 @@
     };
     // Start from sectionEl first (closer to timeline controller fiber), fallback to first cellInnerDiv
     const fromSec = inspectFrom(sectionEl);
-    if (fromSec && (fromSec.fetchBottom || fromSec.onNearBottom)) return fromSec;
+    if (fromSec && fromSec.onRefresh && fromSec.fetchBottom) return fromSec;
     const cell = sectionEl.querySelector('[data-testid="cellInnerDiv"]');
     const fromCell = cell ? inspectFrom(cell) : null;
-    return fromCell || fromSec;
+    return fromCell?.fetchBottom ? fromCell : fromSec || fromCell;
   }
 
   function getClassicReduxTimelineStatus(timelineId) {
@@ -39410,6 +39459,16 @@
   function createMasonryFeature() {
     const MAX_CACHED_SESSIONS = 5;
     const store = createFeedStore();
+    store.subscribe(event => {
+      if (event.type !== 'viewer' || store.getAccountUid() !== state.inlineLikes.accountUid) return;
+      const item = state.inlineLikes.items.find(tw => tw.tweetId === event.tweetId);
+      if (!item) return;
+      for (const field of Object.keys(viewerActions)) {
+        const count = viewerActions[field][0];
+        if (typeof event.viewer[field] === 'boolean') item[field] = event.viewer[field];
+        if (typeof event.viewer[count] === 'number') item[count] = event.viewer[count];
+      }
+    });
     const layout = createMasonryLayoutEngine();
     const media = createMediaPlaybackController({
       getAutoplayEnabled: () => Boolean(state.config.profileLikesAutoplayVideos),
@@ -39422,7 +39481,6 @@
     let activeTimelineCtx = null; // { route, feedKey, hostEl, nativeSec, tablist, anchorLink }
     let lastLikesSig = '';
     let lastTimelineSig = '';
-    let timelineRateLimitedUntil = 0;
     let homeTabObserver = null;
     let homeTabObservedEl = null;
     let homeTabClickHandler = null;
@@ -39430,8 +39488,7 @@
 
     const getTimelineCooldownUntil = (uid) => {
       const accountUid = String(uid || getLoggedInUserId() || '').trim();
-      const acctUntil = accountUid ? getAccountCooldownUntil(accountUid, 'timeline') : 0;
-      return Math.max(acctUntil, timelineRateLimitedUntil);
+      return accountUid ? getAccountCooldownUntil(accountUid, 'timeline') : 0;
     };
 
     const detachHomeTabWatcher = () => {
@@ -39595,15 +39652,10 @@
     };
 
     const buildSearchFeedKey = (rawQuery, product, searchStr, uid) => {
-      const qNorm = String(rawQuery || '').trim().toLowerCase();
-      let filterFlags = '';
-      try {
-        const sp = new URLSearchParams(searchStr || '');
-        const pf = sp.get('pf') === 'on' ? ':pf' : '';
-        const lf = sp.get('lf') === 'on' ? ':lf' : '';
-        filterFlags = pf + lf;
-      } catch (_) {}
-      return `search:${product}:${qNorm}${filterFlags}:${uid}`;
+      const params = new URLSearchParams(searchStr);
+      for (const name of ['q', 'f', 'src']) params.delete(name);
+      params.sort();
+      return 'search:' + JSON.stringify([uid, product, rawQuery, [...params]]);
     };
 
     const resolveTimelineRoute = (preRoute) => {
@@ -39657,9 +39709,9 @@
       if (/^\/search\/?$/i.test(pathname)) {
         try {
           const sp = new URLSearchParams(search);
-          const q = String(sp.get('q') || '').trim();
+          const q = String(sp.get('q') || '');
           const product = normalizeSearchProduct(sp.get('f'));
-          if (q && product) {
+          if (q.trim() && product) {
             return {
               kind: 'search',
               pageKey: 'search',
@@ -39732,7 +39784,7 @@
     });
 
     const pushTimelineSessionToStore = (sess, { forceReplace = false } = {}) => {
-      if (!sess || !activeTimelineCtx || activeTimelineCtx.feedKey !== sess.feedKey) return;
+      if (!sess || timelineSessions.get(sess.feedKey) !== sess || activeTimelineCtx?.feedKey !== sess.feedKey) return;
       const firstKey = sess.entries[0] ? sess.entries[0].key : '';
       const lastKey = sess.entries.length > 0 ? sess.entries[sess.entries.length - 1].key : '';
       const sig = `${sess.feedKey}|${sess.entries.length}|${firstKey}|${lastKey}|${sess.loading ? 1 : 0}|${sess.error}|${sess.reachedEnd ? 1 : 0}|${sess.bottomCursor}`;
@@ -39864,8 +39916,17 @@
       return sa > sb ? 1 : -1;
     };
 
-    const ingestParsedPayload = (sess, parsed, reqCursor = '', { isTopPoll = false } = {}) => {
+    const ingestParsedPayload = (sess, parsed, reqCursor = '', { isTopPoll = false, viewerRevision = 0 } = {}) => {
       if (!parsed) return 0;
+      for (const item of parsed.items) {
+        for (const viewer of item.extraViewers || [item.viewer]) {
+          if (!viewer) continue;
+          viewer.revision = viewerRevision;
+          if (sess.seenIds.has(viewer.id) && store.getAccountUid() === sess.accountUid) {
+            store.reconcile(viewer);
+          }
+        }
+      }
 
       if (parsed.topCursor) {
         sess.topCursor = parsed.topCursor;
@@ -39966,6 +40027,8 @@
     };
 
     const requestTimelineDirectPage = async (sess, myUid, { allowHomeEmergency = false } = {}) => {
+      const epoch = generation;
+      if (!owns(sess, epoch) || sess.relayId || getTimelineCooldownUntil(myUid) > Date.now()) return false;
       const canDirect = Boolean(
         sess &&
           ((sess.capabilities && sess.capabilities.directPagination) ||
@@ -39974,6 +40037,7 @@
       if (!canDirect) return false;
       if (!sess.lastReqMeta || !sess.bottomCursor || !myUid) return false;
       const reqCursor = sess.bottomCursor;
+      const viewerRevision = store.revision();
       const method = String(sess.lastReqMeta.method || 'GET').toUpperCase();
       sess.loading = true;
       sess.error = '';
@@ -40001,11 +40065,10 @@
           timeoutMs: 15_000,
           expectedAccountUid: myUid,
         });
-        if (getLoggedInUserId() !== myUid || !timelineSessions.has(sess.feedKey)) return false;
+        if (!owns(sess, epoch) || sess.bottomCursor !== reqCursor) return false;
         if (!res.ok || !res.data) {
           if (res.status === 429) {
             const nextUntil = res.rateLimitedUntil || Date.now() + 2 * 60_000;
-            timelineRateLimitedUntil = Math.max(timelineRateLimitedUntil, nextUntil);
             setAccountCooldown(myUid, 'timeline', nextUntil, {
               handle: getLoggedInHandle(),
               source: 'direct',
@@ -40019,28 +40082,99 @@
           return false;
         }
         resetAccountCooldownStrikes(myUid, 'timeline');
-        const added = ingestParsedTimelinePage(sess, res.data, reqCursor);
+        const added = ingestParsedTimelinePage(sess, res.data, reqCursor, { viewerRevision });
         if (added === 0 && !sess.reachedEnd && sess.bottomCursor && sess.emptyPages < 3) {
           setTimeout(() => {
-            if (activeMode === 'timeline' && activeTimelineCtx && activeTimelineCtx.feedKey === sess.feedKey) {
+            if (owns(sess, epoch) && activeTimelineCtx?.feedKey === sess.feedKey) {
               requestTimelineNextPage({ fromUserClick: false });
             }
           }, 260);
         }
         return true;
       } catch (_) {
-        sess.error = t('likes_net_err');
+        if (owns(sess, epoch)) sess.error = t('likes_net_err');
         return false;
       } finally {
-        sess.loading = false;
-        pushTimelineSessionToStore(sess);
+        if (owns(sess, epoch)) {
+          sess.loading = false;
+          pushTimelineSessionToStore(sess);
+        }
+      }
+    };
+
+    const readRelayPage = (sess, adapter, cursor = '', revision = 0) => {
+      if (!adapter || (sess.relayId && adapter.id !== sess.relayId)) return false;
+      const page = relayTimelinePage(adapter, 'tl:' + sess.feedKey, sess.relayRefs);
+      if (!page || (!page.items.length && !sess.entries.length)) return false;
+      sess.relayId = adapter.id;
+      sess.relayRefs = page.refs;
+      const top = Boolean(!cursor && sess.entries.length && sess.routeKind === 'home' &&
+        page.bottomCursor === sess.bottomCursor);
+      ingestParsedPayload(sess, page, cursor, { isTopPoll: top, viewerRevision: revision });
+      return true;
+    };
+
+    const requestRelayBottom = async (sess, section) => {
+      const epoch = generation;
+      const revision = store.revision();
+      const cursor = sess.bottomCursor;
+      const adapter = relayTimelineFor(section);
+      if (!adapter?.controller || adapter.id !== sess.relayId) {
+        deactivate({ restoreWindowScroll: true });
+        return;
+      }
+      sess.loading = true;
+      sess.error = '';
+      pushTimelineSessionToStore(sess);
+      try {
+        if (!adapter.record.is_terminated_at_bottom && adapter.record.bottom_cursor === cursor &&
+            !adapter.controller.isBottomLoading) {
+          // X's own near-bottom handler invokes this controller with no arguments.
+          const pending = adapter.controller.fetchBottom();
+          if (pending?.then) {
+            let timer;
+            try {
+              await Promise.race([pending, new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error('Relay timeout')), 15000);
+              })]);
+            } finally {
+              clearTimeout(timer);
+            }
+          }
+        }
+        for (let i = 0; i < 80; i++) {
+          await new Promise(resolve => setTimeout(resolve, 150));
+          if (!owns(sess, epoch) || !sess.loading) return;
+          const next = relayTimelineFor(section);
+          if (!next || next.id !== adapter.id) break;
+          if (next.record.is_terminated_at_bottom || next.record.bottom_cursor !== cursor) {
+            if (readRelayPage(sess, next, cursor, revision)) {
+              if (!sess.reachedEnd && sess.emptyPages > 0 && sess.emptyPages < 3) {
+                setTimeout(() => {
+                  if (owns(sess, epoch)) requestTimelineNextPage();
+                }, 260);
+              }
+              return;
+            }
+            break;
+          }
+        }
+        throw new Error('No Relay cursor progress');
+      } catch (_) {
+        if (owns(sess, epoch)) sess.error = t('likes_net_err');
+      } finally {
+        if (owns(sess, epoch)) {
+          sess.loading = false;
+          pushTimelineSessionToStore(sess);
+        }
       }
     };
 
     const requestTimelineNextPage = async ({ fromUserClick = false } = {}) => {
       if (activeMode !== 'timeline' || !activeTimelineCtx) return;
       const sess = timelineSessions.get(activeTimelineCtx.feedKey);
-      if (!sess || sess.loading || sess.reachedEnd) return;
+      const epoch = generation;
+      if (!sess || !owns(sess, epoch) || sess.loading || sess.reachedEnd || (sess.error && !fromUserClick)) return;
       const now = Date.now();
       const myUid = getLoggedInUserId();
       const cdUntil = getTimelineCooldownUntil(myUid);
@@ -40057,13 +40191,10 @@
 
       // Refresh nativeSec if React replaced the hidden <section>
       if (!activeTimelineCtx.nativeSec || !activeTimelineCtx.nativeSec.isConnected) {
-        const primary = getPrimaryColumn() || document.querySelector('main');
-        const refound = findMasonryTimelineSection(primary, activeTimelineCtx.route && activeTimelineCtx.route.kind);
-        if (refound && refound.nativeSec && refound.nativeSec.isConnected) {
-          activeTimelineCtx.nativeSec = refound.nativeSec;
-          sectionGuard.hide(refound.nativeSec);
-        }
+        syncTimelinePage();
+        return;
       }
+      if (sess.relayId) return requestRelayBottom(sess, activeTimelineCtx.nativeSec);
 
       // Priority 1: Classic X native pagination callback (fetchBottom / onNearBottom) — 0 scrollY movement, official headers!
       const ctrl = findClassicTimelineController(activeTimelineCtx.nativeSec);
@@ -40100,7 +40231,7 @@
         ctrl && ctrlMatchesRoute && (typeof ctrl.fetchBottom === 'function' || typeof ctrl.onNearBottom === 'function')
       );
       if (canNativeFetch) {
-        if (ctrl.bottomFetchStatus === 'loading' && !fromUserClick) return;
+        if (ctrl.bottomFetchStatus === 'loading') return;
         const prevCount = sess.entries.length;
         const prevCursor = sess.bottomCursor;
         sess.loading = true;
@@ -40109,6 +40240,7 @@
         pushTimelineSessionToStore(sess);
 
         const settleNativeAttempt = async (rawNativeResult) => {
+          if (!owns(sess, epoch) || !sess.loading || sess.bottomCursor !== prevCursor) return;
           if (activeMode !== 'timeline' || !activeTimelineCtx || activeTimelineCtx.feedKey !== sess.feedKey) {
             sess.loading = false;
             sess.nativePendingUntil = 0;
@@ -40141,11 +40273,11 @@
             sess.loading = false;
             sess.nativePendingUntil = 0;
             const ok = await requestTimelineDirectPage(sess, myUid, { allowHomeEmergency: true });
-            if (ok) return;
+            if (ok || !owns(sess, epoch)) return;
             if (empty === true) {
               sess.bottomCursor = '';
               sess.reachedEnd = true;
-            }
+            } else if (!sess.error) sess.error = t('likes_net_err');
             pushTimelineSessionToStore(sess);
             return;
           }
@@ -40155,8 +40287,7 @@
             sess.loading = false;
             sess.nativePendingUntil = 0;
             if (sess.entries.length === prevCount && sess.bottomCursor === prevCursor) {
-              const ok = await requestTimelineDirectPage(sess, myUid, { allowHomeEmergency: true });
-              if (ok) return;
+              sess.error = t('likes_net_err');
             }
             pushTimelineSessionToStore(sess);
           }
@@ -40189,7 +40320,7 @@
               return;
             }
           }
-          if (typeof ctrl.onNearBottom === 'function') {
+          if (typeof ctrl.fetchBottom !== 'function' && typeof ctrl.onNearBottom === 'function') {
             ctrl.onNearBottom();
             setTimeout(() => {
               if (sess.loading && Date.now() >= sess.nativePendingUntil - 300) {
@@ -40198,22 +40329,26 @@
             }, 4800);
             return;
           }
+          setTimeout(() => settleNativeAttempt(null), 5500);
+          return;
         } catch (_) {
-          sess.loading = false;
-          sess.nativePendingUntil = 0;
+          settleNativeAttempt(null);
+          return;
         }
       }
 
       // Priority 2: Direct pagination via captured endpoint + bottomCursor (with /home emergency fallback if native unavailable)
       const directOk = await requestTimelineDirectPage(sess, myUid, { allowHomeEmergency: true });
-      if (!directOk && fromUserClick) {
+      if (!directOk && owns(sess, epoch) && !sess.error) {
+        sess.error = t('likes_net_err');
+        pushTimelineSessionToStore(sess);
+      }
+      if (!directOk && fromUserClick && owns(sess, epoch)) {
         try {
           console.warn('[X-Enhancer] Masonry loadMore fallback exhausted:', {
             routeKind: sess.routeKind,
-            feedKey: sess.feedKey,
             hasSec: Boolean(activeTimelineCtx.nativeSec && activeTimelineCtx.nativeSec.isConnected),
             hasCtrl: Boolean(ctrl),
-            ctrlTimelineId: ctrl ? ctrl.timelineId : '',
             expectedTlId,
             ctrlMatchesRoute,
             hasFetchBottom: Boolean(ctrl && typeof ctrl.fetchBottom === 'function'),
@@ -40248,7 +40383,7 @@
       },
     });
 
-    const isSupportedFrontend = () => !isNewXWebFrontend();
+    const isSupportedFrontend = () => Boolean(document.querySelector('main, [data-testid="primaryColumn"]'));
 
     const isPageEnabled = (pageKey) => {
       const pages = state.config.masonryPages;
@@ -40274,30 +40409,64 @@
 
     const pageKeyForGqlOp = (opName) => {
       if (!opName) return '';
-      if (/^(?:HomeTimeline|HomeLatestTimeline)$/i.test(opName)) return 'home';
+      if (/^(?:HomeTimeline|HomeLatestTimeline(?:Query)?)$/i.test(opName)) return 'home';
       if (/^(?:UserMedia|UserPhotoTimeline|UserVideoTimeline)$/i.test(opName)) return 'profileMedia';
-      if (/^Bookmarks$/i.test(opName)) return 'bookmarks';
-      if (/^SearchTimeline$/i.test(opName)) return 'search';
-      if (/^ListLatestTweetsTimeline$/i.test(opName)) return 'lists';
-      if (/^Likes$/i.test(opName)) return 'profileLikes';
+      if (/^(?:Bookmarks|BookmarkTimeline)$/i.test(opName)) return 'bookmarks';
+      if (/^(?:SearchTimeline|SearchByRawQuery)$/i.test(opName)) return 'search';
+      if (/^(?:ListLatestTweetsTimeline|ListTimeline)$/i.test(opName)) return 'lists';
+      if (/^Likes(?:Query)?$/i.test(opName)) return 'profileLikes';
       return '';
     };
 
     const wantsObserveGqlUrl = (urlStr) => {
-      if (!isSupportedFrontend() || !state.config.enableMasonryFeed || !urlStr) return false;
+      if (!state.config.enableMasonryFeed || !urlStr) return false;
       const m = urlStr.match(MASONRY_TIMELINE_GQL_RE);
       if (!m) return false;
       const pk = pageKeyForGqlOp(m[1]);
       return Boolean(pk && isPageEnabled(pk));
     };
 
-    const onTimelineNetworkStatus = (urlStr, status, cooldownUntil, errMsg) => {
-      if (cooldownUntil > Date.now()) {
-        timelineRateLimitedUntil = Math.max(timelineRateLimitedUntil, cooldownUntil);
+    const tickets = new Map();
+    let generation = 0;
+    const invalidateRequests = () => {
+      generation++;
+      tickets.clear();
+      for (const session of timelineSessions.values()) {
+        session.loading = false;
+        session.nativePendingUntil = 0;
       }
+    };
+    const beginRequest = (url, body) => {
+      try {
+        const route = resolveTimelineRoute();
+        const op = url.match(MASONRY_TIMELINE_GQL_RE)?.[1];
+        if (!route?.accountUid || pageKeyForGqlOp(op) !== route.pageKey) return null;
+        if (route.kind === 'home' && (/latest/i.test(op) !== (route.homeTab === 'following'))) return null;
+        const vars = parseGqlRequestVariables(url, body) || {};
+        if (route.kind === 'lists' && vars.listId && String(vars.listId) !== route.listId) return null;
+        if (route.kind === 'search' && vars.rawQuery && vars.rawQuery !== route.query) return null;
+        const session = getOrCreateTimelineSession(route.feedKey, route.accountUid, route);
+        const cursor = vars.cursor || '';
+        const top = session.knownTopCursors.has(cursor) || /^(poll|ptr)$/i.test(vars.requestContext);
+        const lane = top ? 'top' : cursor ? 'bottom' : 'initial';
+        const ticket = { session, generation, cursor, lane, viewerRevision: store.revision() };
+        tickets.set(lane, ticket);
+        return ticket;
+      } catch (_) { return null; }
+    };
+    const owns = (session, epoch) => generation === epoch &&
+      timelineSessions.get(session.feedKey) === session &&
+      String(getLoggedInUserId()) === session.accountUid &&
+      resolveTimelineRoute()?.feedKey === session.feedKey;
+    const validTicket = ticket => Boolean(ticket && tickets.get(ticket.lane) === ticket &&
+      owns(ticket.session, ticket.generation) &&
+      (ticket.lane !== 'bottom' || !ticket.session.bottomCursor || ticket.cursor === ticket.session.bottomCursor));
+
+    const onTimelineNetworkStatus = (ticket, status, cooldownUntil, errMsg) => {
+      if (!validTicket(ticket) || ticket.lane === 'top') return;
       if (activeMode !== 'timeline' || !activeTimelineCtx) return;
       const sess = timelineSessions.get(activeTimelineCtx.feedKey);
-      if (!sess) return;
+      if (sess !== ticket.session || (sess.loading && ticket.lane === 'initial')) return;
       if (cooldownUntil > Date.now()) {
         const waitSec = Math.max(5, Math.ceil((cooldownUntil - Date.now()) / 1000));
         sess.loading = false;
@@ -40312,11 +40481,22 @@
       }
     };
 
-    const observeGqlResponse = (urlStr, raw, sendBody, method, routeHref, reqAccountUid) => {
-      if (!wantsObserveGqlUrl(urlStr)) return;
+    const observeGqlResponse = (urlStr, raw, sendBody, method, routeHref, ticket) => {
+      if (!wantsObserveGqlUrl(urlStr) || !validTicket(ticket)) return;
+      if (document.querySelector('main section li[data-index]') || isNewXWebFrontend()) {
+        const page = parseMasonryTimelinePayload(raw, 'relay');
+        for (const item of page?.items || []) {
+          for (const viewer of item.extraViewers || [item.viewer]) {
+            if (viewer && ticket.session.seenIds.has(viewer.id) && store.getAccountUid() === ticket.session.accountUid) {
+              store.reconcile({ ...viewer, revision: ticket.viewerRevision });
+            }
+          }
+        }
+        // Wait for Relay to commit, including held entries and merged media modules.
+        setTimeout(() => { if (validTicket(ticket)) syncTimelinePage(); }, 80);
+        return;
+      }
       const liveUid = String(getLoggedInUserId() || '');
-      const snapUid = String(reqAccountUid || '');
-      if (snapUid && liveUid && snapUid !== liveUid) return;
 
       const opMatch = urlStr.match(MASONRY_TIMELINE_GQL_RE);
       const opName = opMatch ? opMatch[1] : '';
@@ -40332,7 +40512,7 @@
         } catch (_) {}
       }
 
-      const vars = parseGqlRequestVariables(urlStr, sendBody);
+      const vars = parseGqlRequestVariables(urlStr, sendBody) || {};
       const reqCursor = typeof vars.cursor === 'string' ? vars.cursor : '';
       const reqContext = String(vars.requestContext || '').toLowerCase();
       const reqMethod = String(method || 'GET').toUpperCase();
@@ -40348,7 +40528,7 @@
           expectedTimelineId: 'home-graphQL',
           capabilities: { nativePagination: true, directPagination: false },
         };
-      } else if (/^HomeLatestTimeline$/i.test(opName)) {
+      } else if (/^HomeLatestTimeline(?:Query)?$/i.test(opName)) {
         feedKey = `home:following:${liveUid}`;
         routeMeta = {
           kind: 'home',
@@ -40378,14 +40558,14 @@
           pageKey: 'profileMedia',
           capabilities: { nativePagination: true, directPagination: true },
         };
-      } else if (/^Bookmarks$/i.test(opName)) {
+      } else if (/^(?:Bookmarks|BookmarkTimeline)$/i.test(opName)) {
         feedKey = `bookmarks:${liveUid}`;
         routeMeta = {
           kind: 'bookmarks',
           pageKey: 'bookmarks',
           capabilities: { nativePagination: true, directPagination: true },
         };
-      } else if (/^Likes$/i.test(opName)) {
+      } else if (/^Likes(?:Query)?$/i.test(opName)) {
         if (!/^\/i\/history\/likes\/?$/i.test(reqPath)) return;
         feedKey = `history_likes:${liveUid}`;
         routeMeta = {
@@ -40393,7 +40573,7 @@
           pageKey: 'profileLikes',
           capabilities: { nativePagination: true, directPagination: true },
         };
-      } else if (/^SearchTimeline$/i.test(opName)) {
+      } else if (/^(?:SearchTimeline|SearchByRawQuery)$/i.test(opName)) {
         const product = normalizeSearchProduct(
           vars.product || (() => {
             try {
@@ -40405,10 +40585,10 @@
         );
         if (!product) return; // Ignore People / Lists search tabs
         const rawQuery =
-          (typeof vars.rawQuery === 'string' && vars.rawQuery.trim()) ||
+          (typeof vars.rawQuery === 'string' && vars.rawQuery) ||
           (() => {
             try {
-              return String(new URLSearchParams(reqSearch).get('q') || '').trim();
+              return String(new URLSearchParams(reqSearch).get('q') || '');
             } catch (_) {
               return '';
             }
@@ -40420,7 +40600,7 @@
           pageKey: 'search',
           capabilities: { nativePagination: true, directPagination: false },
         };
-      } else if (/^ListLatestTweetsTimeline$/i.test(opName)) {
+      } else if (/^(?:ListLatestTweetsTimeline|ListTimeline)$/i.test(opName)) {
         const listId =
           (vars.listId && String(vars.listId)) ||
           (() => {
@@ -40436,7 +40616,7 @@
         };
       }
 
-      if (!feedKey) return;
+      if (!feedKey || ticket.session.feedKey !== feedKey) return;
       const sess = getOrCreateTimelineSession(feedKey, liveUid, routeMeta);
       const parsed = parseMasonryTimelinePayload(raw, `tl:${sess.feedKey}`);
       if (!parsed) return;
@@ -40457,7 +40637,7 @@
           isNewerSortOrder = compareSortIndexDesc(incomingFirst.entry.sortIndex, existingTopEntry.sortIndex) > 0;
         }
       }
-      const isHomeOp = /^(?:HomeTimeline|HomeLatestTimeline)$/i.test(opName);
+      const isHomeOp = /^(?:HomeTimeline|HomeLatestTimeline(?:Query)?)$/i.test(opName);
       const isActiveBottomFetch = Boolean(
         sess.nativePendingUntil > Date.now() &&
           !isKnownTopCursor &&
@@ -40465,7 +40645,7 @@
           reqContext !== 'poll' &&
           (!isHomeOp || reqMethod === 'POST')
       );
-      const isTopPoll = Boolean(
+      const isTopPoll = ticket.lane === 'top' || Boolean(
         sess.entries.length > 0 &&
           !isActiveBottomFetch &&
           (isKnownTopCursor ||
@@ -40478,7 +40658,10 @@
         sess.lastReqMeta = { url: urlStr, method: reqMethod, opName, sendBody: typeof sendBody === 'string' ? sendBody : '' };
       }
       const prevCursor = sess.bottomCursor;
-      const added = ingestParsedPayload(sess, parsed, reqCursor, { isTopPoll });
+      const added = ingestParsedPayload(sess, parsed, reqCursor, { isTopPoll, viewerRevision: ticket.viewerRevision });
+      if (!activeTimelineCtx || activeTimelineCtx.feedKey !== feedKey) {
+        setTimeout(() => { if (owns(sess, ticket.generation)) syncTimelinePage(); }, 40);
+      }
 
       if (activeMode === 'timeline' && activeTimelineCtx && activeTimelineCtx.feedKey === feedKey) {
         if (!isTopPoll) pushTimelineSessionToStore(sess);
@@ -40494,7 +40677,7 @@
           sess.emptyPages < 3
         ) {
           setTimeout(() => {
-            if (activeMode === 'timeline' && activeTimelineCtx && activeTimelineCtx.feedKey === feedKey) {
+            if (owns(sess, ticket.generation) && activeTimelineCtx?.feedKey === feedKey) {
               requestTimelineNextPage({ fromUserClick: false });
             }
           }, 260);
@@ -40553,11 +40736,8 @@
       const lastId = il.items.length > 0 ? il.items[il.items.length - 1].tweetId : '';
       const sig = `${feedKey}|${il.items.length}|${firstId}|${lastId}|${il.loading ? 1 : 0}|${il.error}|${il.reachedEnd ? 1 : 0}|${il.bottomCursor}`;
 
-      if (!view.isMounted() || view.getHostEl() !== hostEl) {
-        view.mount(hostEl);
-      }
-
-      if (sig !== lastLikesSig || store.getFeedKey() !== feedKey) {
+      const needsMount = !view.isMounted() || view.getHostEl() !== hostEl;
+      if (needsMount || sig !== lastLikesSig || store.getFeedKey() !== feedKey) {
         lastLikesSig = sig;
         const normalizedEntries = [];
         const tweets = [];
@@ -40587,10 +40767,23 @@
           mode: needReplace ? 'replace' : 'append',
         });
       }
+      if (needsMount) view.mount(hostEl);
     };
 
     const syncTimelinePage = (preRoute) => {
-      if (!isSupportedFrontend()) return;
+      try {
+        syncTimelinePageImpl(preRoute);
+      } catch (_) {
+        deactivate({ restoreWindowScroll: true });
+        removeTimelineHost();
+      }
+    };
+    const syncTimelinePageImpl = (preRoute) => {
+      if (!state.config.enableMasonryFeed && !activeMode) return;
+      if (!isSupportedFrontend()) {
+        if (activeMode === 'timeline') deactivate();
+        return;
+      }
       const isHomePath = /^\/home\/?$/i.test(location.pathname);
       if (!isHomePath) detachHomeTabWatcher();
       const tlRoute = resolveTimelineRoute(preRoute);
@@ -40638,6 +40831,37 @@
         return;
       }
 
+      if (activeTimelineCtx && activeTimelineCtx.feedKey !== tlRoute.feedKey) {
+        invalidateRequests();
+        deactivate({ restoreWindowScroll: false });
+      }
+      if (!tlRoute.accountUid || !resolveMasonryScrollerEl()) return;
+      const relay = relayTimelineFor(nativeSec);
+      let sess = getOrCreateTimelineSession(tlRoute.feedKey, tlRoute.accountUid, tlRoute);
+      if (nativeSec.querySelector('li[data-index]')) {
+        const matches = relay && pageKeyForGqlOp(relay.operation) === tlRoute.pageKey &&
+          (tlRoute.kind !== 'home' || /latest/i.test(relay.operation) === (tlRoute.homeTab === 'following'));
+        if (!matches || (!relay.controller && !relay.record.is_terminated_at_bottom)) {
+          if (activeMode === 'timeline') deactivate();
+          return;
+        }
+        if (sess.relayId && sess.relayId !== relay.id) {
+          timelineSessions.delete(sess.feedKey);
+          sess = getOrCreateTimelineSession(tlRoute.feedKey, tlRoute.accountUid, tlRoute);
+        }
+        if (!sess.loading && (sess.relayRefs?.size !== relay.record.entries.__refs.length ||
+            (relay.record.bottom_cursor !== sess.bottomCursor && !sess.reachedEnd) ||
+            (relay.record.top_cursor || '') !== sess.topCursor)) {
+          readRelayPage(sess, relay);
+        }
+      } else if (!sess.entries.length) {
+        hydrateSessionFromClassicRedux(sess, nativeSec, tlRoute.expectedTimelineId || '');
+      }
+      // Leave empty, restricted and unrecognized native timelines fully interactive.
+      if (!sess.entries.length || sess.failedSection === nativeSec) {
+        if (activeMode === 'timeline') deactivate();
+        return;
+      }
       ensureMasonryStyles();
       let hostEl = document.getElementById('xenh-masonry-host');
       if (!hostEl) {
@@ -40654,14 +40878,12 @@
           view.dispose({ restoreWindowScroll: false });
         }
       }
-      if (hostEl.parentElement !== nativeSec.parentElement || nativeSec.nextSibling !== hostEl) {
-        nativeSec.parentElement.insertBefore(hostEl, nativeSec.nextSibling);
+      if (hostEl.parentElement !== nativeSec.parentElement || hostEl.nextSibling !== nativeSec) {
+        nativeSec.parentElement.insertBefore(hostEl, nativeSec);
       }
 
       ensureVideoVolumeSyncInstalled();
       refreshVideoVolumeFromNativeStorage();
-      sectionGuard.hide(nativeSec);
-
       const anchorLink =
         (tablist && tablist.querySelector('a[href]')) || primary.querySelector('a[href]') || null;
       activeMode = 'timeline';
@@ -40674,19 +40896,10 @@
         anchorLink,
       };
 
-      const sess = getOrCreateTimelineSession(tlRoute.feedKey, tlRoute.accountUid, tlRoute);
-
-      // Cold-start rescue: if Masonry was toggled on after page 1 already loaded in Classic X,
-      // hydrate losslessly from Classic X Redux store before mounting (0 extra network calls).
-      if (sess.entries.length === 0) {
-        hydrateSessionFromClassicRedux(sess, nativeSec, tlRoute.expectedTimelineId || '');
-      }
-
       const justMounted = !view.isMounted() || view.getHostEl() !== hostEl;
-      if (justMounted) {
-        view.mount(hostEl);
-      }
+      // Mount reads the store synchronously. Never paint the previous route's media.
       pushTimelineSessionToStore(sess, { forceReplace: switchedFeed || justMounted });
+      if (justMounted) view.mount(hostEl);
       syncNewPostsNotice(sess);
 
       // Level 1 (Hot) & Level 2 (Reflow) SPA Back Recovery:
@@ -40705,18 +40918,24 @@
         if (sc) sc.scrollTop = 0;
       }
 
-      // Secondary cold-start rescue if Redux was also empty while native cells already exist
-      if (
-        sess.entries.length === 0 &&
-        !sess.loading &&
-        !sess.reachedEnd &&
-        nativeSec.querySelector('[data-testid="cellInnerDiv"]')
-      ) {
-        requestTimelineNextPage();
+      if (!nativeSec.hasAttribute('data-xenh-masonry-hidden-section')) {
+        const check = (frames) => {
+          if (activeTimelineCtx?.nativeSec !== nativeSec || activeTimelineCtx.hostEl !== hostEl) return;
+          if (hostEl.querySelectorAll('.xenh-masonry-root').length === 1 &&
+              hostEl.querySelector('.xenh-masonry-card')?.offsetHeight && nativeSec.isConnected) {
+            sectionGuard.hide(nativeSec);
+          } else if (frames > 0) requestAnimationFrame(() => check(frames - 1));
+          else {
+            sess.failedSection = nativeSec;
+            deactivate();
+          }
+        };
+        check(3);
       }
     };
 
     const deactivate = ({ restoreWindowScroll = true } = {}) => {
+      if (activeMode === 'timeline') invalidateRequests();
       saveCurrentAnchor();
       if (!/^\/home\/?$/i.test(location.pathname)) detachHomeTabWatcher();
       // Unconditionally call idempotent view.dispose() even if React already detached rootEl
@@ -40746,14 +40965,22 @@
     };
 
     const onAccountChange = () => {
+      invalidateRequests();
+      actions.queue.clear();
+      revealedTweets.clear();
+      releaseExploreOverlay();
+      cachedRelayEnv = null;
+      relayEnvCheckedAt = 0;
       deactivate({ restoreWindowScroll: false });
       timelineSessions.clear();
-      timelineRateLimitedUntil = 0;
       store.reset({ feedKey: '', accountUid: getLoggedInUserId() || '' });
       layout.clearHeightCache();
     };
 
     const onRouteChange = () => {
+      revealedTweets.clear();
+      invalidateRequests();
+      if (!isExploreForYouRoute()) releaseExploreOverlay();
       const tlRoute = resolveTimelineRoute();
       if (activeMode === 'likes' && !isActiveForLikes()) {
         deactivate({ restoreWindowScroll: false });
@@ -40770,10 +40997,23 @@
     };
 
     const onConfigChange = (changedKey) => {
+      if (changedKey === 'autoShowSensitiveContent' || changedKey === 'language' || changedKey === 'all') {
+        revealedTweets.clear();
+        if (view.isMounted()) deactivate({ restoreWindowScroll: true });
+        if (isInlineLikesViewRequested()) {
+          closeInlineLikesImageLightbox(true);
+          const feed = document.getElementById('xenh-profile-likes-feed');
+          if (feed) {
+            unloadInlineLikesVideosIn(feed);
+            feed.replaceChildren();
+          }
+          renderInlineLikesFeed(parseProfileRoute());
+        } else if (state.config.enableMasonryFeed) syncTimelinePage();
+        if (changedKey !== 'all') return;
+      }
       if (changedKey === 'enableMasonryFeed' || changedKey === 'masonryPages' || changedKey === 'all') {
-        if (changedKey === 'enableMasonryFeed' && state.config.enableMasonryFeed && !isSupportedFrontend()) {
-          showToast(t('masonry_xweb_unsupported'));
-        }
+        invalidateRequests();
+        for (const session of timelineSessions.values()) session.failedSection = null;
         if (!state.config.enableMasonryFeed) {
           deactivate({ restoreWindowScroll: true });
         } else if (activeMode === 'likes' && !isPageEnabled('profileLikes')) {
@@ -40808,10 +41048,14 @@
 
     return {
       isActiveForLikes,
+      viewerRevision: store.revision,
+      toggleLegacy: (model, kind, render) =>
+        actions.queue.toggle(model.tweetId, kind === 'Like' ? 'favorited' : 'bookmarked', model, render),
       isMounted: () => view.isMounted(),
       isMountedForLikes: () => activeMode === 'likes' && view.isMounted(),
       isFreshLikesSync,
       wantsObserveGqlUrl,
+      beginRequest,
       observeGqlResponse,
       onTimelineNetworkStatus,
       syncLikes,
@@ -44643,7 +44887,7 @@
     );
   }
 
-  // Classic X verified; logged-in New X (x-web) /explore verification is tracked as TODO.
+  // Classic virtual rows. Relay uses linked records instead of collapsing virtual rows.
   function isExploreWhatsHappeningCell(cell) {
     if (!cell || typeof getReactFiber !== 'function') return false;
     try {
@@ -44681,8 +44925,27 @@
     markedExploreWhCells.clear();
   }
 
+  let exploreRefreshTimer = 0;
+  function refreshClassicExplore() {
+    clearTimeout(exploreRefreshTimer);
+    if (!isExploreForYouRoute() || !isClassicXFrontend()) return;
+    // A single native refresh replaces the previously filtered initial response on disable.
+    exploreRefreshTimer = setTimeout(() => {
+      if (!isExploreForYouRoute() || !isClassicXFrontend()) return;
+      const cell = getPrimaryColumn()?.querySelector('[data-testid="cellInnerDiv"]');
+      const controller = findClassicTimelineController(cell?.closest('section'));
+      if (!controller?.onRefresh || controller.bottomFetchStatus === 'loading') return;
+      if (getAccountCooldownUntil(getLoggedInUserId(), 'timeline') > Date.now()) return;
+      try { Promise.resolve(controller.onRefresh()).catch(() => {}); } catch (_) {}
+    }, 200);
+  }
+
   function applyExploreWhatsHappeningHiding() {
     syncFeedRecommendationRootClasses();
+    const enabled = state.config.hideExploreWhatsHappening && isExploreForYouRoute();
+    const relay = enabled && document.querySelector('main section li[data-index]');
+    try { syncExploreRelay(relay ? relayTimelineFor(relay.closest('section')) : null); }
+    catch (_) { releaseExploreOverlay(); }
     if (
       !state.config.hideExploreWhatsHappening ||
       isNewXWebFrontend() ||
@@ -44697,6 +44960,13 @@
 
     const matched = new Set();
     const cells = primary.querySelectorAll('[data-testid="cellInnerDiv"]');
+    const controller = findClassicTimelineController(cells[0]?.closest('section'));
+    const timeline = findClassicReduxStore()?.getState()?.urt?.[controller?.timelineId];
+    if (!timeline || (!timeline.terminatedStatus?.atBottom &&
+        timeline.entries?.some(entry => entry.content?.cursorType === 'Bottom'))) {
+      clearExploreWhatsHappeningMarks();
+      return;
+    }
     for (let i = 0; i < cells.length; i++) {
       const cell = cells[i];
       if (!isElementNode(cell)) continue;

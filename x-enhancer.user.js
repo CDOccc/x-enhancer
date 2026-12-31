@@ -186,6 +186,38 @@
     return [];
   }
 
+  function isPageArray(v) {
+    return Array.isArray(v) || Boolean(rawWin && rawWin.Array && rawWin.Array.isArray(v));
+  }
+
+  function clonePageDataToSandbox(obj) {
+    if (!obj || typeof obj !== 'object') return obj;
+    if (!IS_FIREFOX && !hasExportFunction) return obj;
+    const raw = obj.wrappedJSObject ? obj.wrappedJSObject : obj;
+    try {
+      const jsonApi =
+        rawWin && rawWin.JSON && typeof rawWin.JSON.stringify === 'function' ? rawWin.JSON : JSON;
+      const str = jsonApi.stringify(raw);
+      if (typeof str === 'string') return JSON.parse(str);
+    } catch (_) {}
+    try {
+      if (isPageArray(raw)) {
+        const arr = [];
+        for (let i = 0; i < raw.length; i++) arr.push(raw[i]);
+        return arr;
+      }
+      const out = {};
+      const keys = getPageObjectKeys(raw);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        out[k] = raw[k];
+      }
+      return out;
+    } catch (_) {
+      return raw;
+    }
+  }
+
   // =========================================================================
   // 1. Storage & Extensible Configuration
   // =========================================================================
@@ -2174,12 +2206,12 @@
       es: 'Ocultar "Qué está pasando" en Explorar',
     },
     set_hideExploreWhatsHappening_d: {
-      'zh-CN': '隐藏探索页趋势下方的推荐帖子流，保留正常趋势与其他标签页内容。关闭后刷新页面可恢复全部内容。',
-      'zh-TW': '隱藏探索頁趨勢下方的推薦貼文流，保留正常趨勢與其他分頁內容。關閉後重新整理頁面即可恢復全部內容。',
-      en: 'Hides the recommended posts stream below trends on Explore while keeping regular trends and other tabs. Refresh after turning off to restore.',
-      ja: '「話題を検索」のトレンド下にあるおすすめポスト一覧を非表示にし、通常のトレンドや他タブは維持します。オフ後に再読み込みで復元されます。',
-      ko: '탐색 탭 트렌드 아래의 추천 게시물 피드를 숨기고 일반 트렌드와 다른 탭은 유지합니다. 해제 후 새로고침하면 복원됩니다.',
-      es: 'Oculta las publicaciones recomendadas debajo de las tendencias en Explorar y conserva las tendencias y otras pestañas. Actualiza al desactivarlo para restaurar.',
+      'zh-CN': '隐藏探索页趋势下方的推荐帖子流，保留正常趋势与其他标签页内容。',
+      'zh-TW': '隱藏探索頁趨勢下方的推薦貼文流，保留正常趨勢與其他分頁內容。',
+      en: 'Hides the recommended posts stream below trends on Explore while keeping regular trends and other tabs.',
+      ja: '「話題を検索」のトレンド下にあるおすすめポスト一覧を非表示にし、通常のトレンドや他タブは維持します。',
+      ko: '탐색 탭 트렌드 아래의 추천 게시물 피드를 숨기고 일반 트렌드와 다른 탭은 유지합니다.',
+      es: 'Oculta las publicaciones recomendadas debajo de las tendencias en Explorar y conserva las tendencias y otras pestañas.',
     },
     set_expandProfileMediaTabs_t: {
       'zh-CN': '展开媒体子标签',
@@ -2268,6 +2300,14 @@
       ja: '対象ページをマルチカラムのメイソンリーと分割ライトボックスで閲覧します。オフにすると元の表示に戻ります。',
       ko: '활성화된 페이지를 다중 열 메이슨리와 분할 라이트박스로 탐색합니다. 끄면 원래 단일 열로 즉시 복원됩니다.',
       es: 'Explora las páginas activas en cuadrícula multicolumna con visor dividido. Desactívalo para volver al diseño original.',
+    },
+    masonry_xweb_unsupported: {
+      'zh-CN': '瀑布视图暂仅支持经典版 X 页面，当前新版页面暂未适配',
+      'zh-TW': '瀑布檢視暫僅支援經典版 X 頁面，目前新版頁面尚未適配',
+      en: 'Masonry view currently supports Classic X only and is not yet available on the new X web frontend',
+      ja: 'メイソンリー表示は現在クラシック版 X のみ対応しています（新版 X は未対応です）',
+      ko: '메이슨리 보기는 현재 클래식 X에서만 지원되며 새 X 웹 화면은 아직 지원되지 않습니다',
+      es: 'La vista Masonry solo es compatible con el X clásico por ahora',
     },
     set_masonryCanvasMode_t: {
       'zh-CN': '画布宽度',
@@ -5614,9 +5654,20 @@
             }
           }
 
+          const masonryWanted =
+            (kind === 'profile_gql' || kind === 'other_gql') &&
+            typeof masonryFeature !== 'undefined' &&
+            masonryFeature &&
+            masonryFeature.wantsObserveGqlUrl(urlStr);
+          const masonryAccountUid = masonryWanted ? getLoggedInUserId() : '';
+          const fetchRouteHref = masonryWanted ? location.href : '';
+
           const fetchAccountUid =
-            kind === 'follow_write' || kind === 'block_write' || kind === 'follow_list'
-              ? getLoggedInUserId()
+            kind === 'follow_write' ||
+            kind === 'block_write' ||
+            kind === 'follow_list' ||
+            Boolean(masonryAccountUid)
+              ? masonryAccountUid || getLoggedInUserId()
               : '';
           let fetchHasRetrySnapshot = false;
           let fetchPreDispatchRetry = null;
@@ -5642,7 +5693,10 @@
             dispatchedAt: Date.now(),
             accountUid: fetchAccountUid,
             accountHandle:
-              kind === 'follow_write' || kind === 'block_write' || kind === 'follow_list'
+              kind === 'follow_write' ||
+              kind === 'block_write' ||
+              kind === 'follow_list' ||
+              Boolean(masonryAccountUid)
                 ? getLoggedInHandle()
                 : '',
             hasRetrySnapshot: fetchHasRetrySnapshot,
@@ -5691,7 +5745,10 @@
                 return '';
               };
               const trackRateLimit =
-                kind === 'follow_write' || kind === 'block_write' || kind === 'follow_list';
+                kind === 'follow_write' ||
+                kind === 'block_write' ||
+                kind === 'follow_list' ||
+                Boolean(masonryAccountUid);
               if (trackRateLimit) {
                 if (status >= 400 && res && typeof res.clone === 'function') {
                   res
@@ -5736,20 +5793,37 @@
                     exportToPage(() => {})
                   );
               }
+              const wantProfileObserve =
+                kind === 'profile_gql' && isObservedProfileGqlUrl(urlStr, sendBody);
               if (
-                kind === 'profile_gql' &&
+                (wantProfileObserve || masonryWanted) &&
                 status >= 200 &&
                 status < 400 &&
                 res &&
-                typeof res.clone === 'function' &&
-                isObservedProfileGqlUrl(urlStr, sendBody)
+                typeof res.clone === 'function'
               ) {
                 res
                   .clone()
                   .text()
                   .then(
                     exportToPage((txt) => {
-                      if (txt) observeProfileGqlResponse(urlStr, txt, sendBody);
+                      if (!txt) return;
+                      if (wantProfileObserve) observeProfileGqlResponse(urlStr, txt, sendBody);
+                      if (
+                        masonryWanted &&
+                        typeof masonryFeature !== 'undefined' &&
+                        masonryFeature &&
+                        masonryFeature.wantsObserveGqlUrl(urlStr)
+                      ) {
+                        masonryFeature.observeGqlResponse(
+                          urlStr,
+                          txt,
+                          sendBody,
+                          reqMethod,
+                          fetchRouteHref,
+                          masonryAccountUid
+                        );
+                      }
                     }),
                     exportToPage(() => {})
                   );
@@ -5943,7 +6017,7 @@
       const root = src.get('client:root');
       if (!root || typeof root !== 'object') return null;
       let viewerRec = null;
-      for (const k of Object.keys(root)) {
+      for (const k of getPageObjectKeys(root)) {
         if (k === 'viewer' || k.startsWith('viewer_v2')) {
           const ref = root[k];
           const rec = ref && typeof ref.__ref === 'string' ? src.get(ref.__ref) : ref;
@@ -11713,7 +11787,7 @@
         background: #000000;
         pointer-events: none;
         z-index: 1;
-        transition: opacity 0.14s ease;
+        transition: opacity 0.06s ease;
       }
       .xenh-plikes-media-grid.count-2 .xenh-plikes-vposter,
       .xenh-plikes-media-grid.count-3 .xenh-plikes-vposter,
@@ -14945,19 +15019,29 @@
     }
     const css = buildCss();
     try {
+      if (typeof GM_addStyle === 'function') {
+        const res = GM_addStyle(css);
+        if (isElementNode(res)) {
+          try {
+            if (!res.id) res.id = styleId;
+            res.setAttribute('data-xenh-own', '1');
+            res._xenhOwn = true;
+          } catch (_) {}
+          lazyFeatureStyleNodes.set(styleId, res);
+          return;
+        }
+        lazyFeatureStyleNodes.set(styleId, { isConnected: true });
+        return;
+      }
+    } catch (_) {}
+    try {
       const style = document.createElement('style');
       style.id = styleId;
       style.setAttribute('data-xenh-own', '1');
+      style._xenhOwn = true;
       style.textContent = css;
       (document.head || document.documentElement).appendChild(style);
       lazyFeatureStyleNodes.set(styleId, style);
-      return;
-    } catch (_) {}
-    try {
-      if (typeof GM_addStyle === 'function') {
-        const res = GM_addStyle(css);
-        lazyFeatureStyleNodes.set(styleId, isElementNode(res) ? res : { isConnected: true });
-      }
     } catch (_) {}
   }
 
@@ -14985,7 +15069,35 @@
         height: 100vh !important;
         overscroll-behavior: none !important;
       }
-      html.xenh-masonry-scroll-lock main[role="main"] {
+      html.xenh-masonry-scroll-lock [data-xenh-masonry-scroller="1"] {
+        height: 100vh !important;
+        max-height: 100vh !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        overflow-anchor: none !important;
+        align-items: flex-start !important;
+      }
+      html.xenh-masonry-scroll-lock [data-xenh-masonry-scroller="1"] main[role="main"] {
+        min-height: 100vh !important;
+        height: auto !important;
+        max-height: none !important;
+        overflow: visible !important;
+      }
+      html.xenh-masonry-scroll-lock [data-xenh-masonry-scroller="1"] header[role="banner"] {
+        position: sticky !important;
+        top: 0 !important;
+        height: 100vh !important;
+        z-index: 40 !important;
+      }
+      html.xenh-masonry-scroll-lock [data-xenh-masonry-scroller="1"] header[role="banner"] > div {
+        height: 100% !important;
+      }
+      html.xenh-masonry-scroll-lock [data-xenh-masonry-scroller="1"] header[role="banner"] > div > div {
+        position: relative !important;
+        top: 0 !important;
+        height: 100% !important;
+      }
+      html.xenh-masonry-scroll-lock main[role="main"][data-xenh-masonry-scroller="1"] {
         height: 100vh !important;
         max-height: 100vh !important;
         overflow-y: auto !important;
@@ -15581,95 +15693,61 @@
         border-radius: 9999px;
       }
 
-      /* Inline Masonry Video */
-      .xenh-mc-video-wrap {
-        position: relative;
-        width: 100%;
-        height: 100%;
-        background: #000;
-      }
-      .xenh-masonry-video {
-        width: 100%;
-        height: 100%;
+      /* Inline Masonry Video — reuses unified .xenh-plikes-vplayer controls */
+      .xenh-masonry-vplayer .xenh-plikes-video,
+      .xenh-masonry-vplayer .xenh-plikes-vposter {
         object-fit: cover;
-        display: block;
       }
-      .xenh-mc-vposter {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        pointer-events: none;
-        transition: opacity 0.16s ease;
-      }
-      .xenh-mc-video-wrap.is-playing.is-ready .xenh-mc-vposter { opacity: 0; }
-      .xenh-mc-vplay-center {
-        position: absolute;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        pointer-events: none;
-        transition: opacity 0.15s ease;
-      }
-      .xenh-mc-video-wrap.is-playing .xenh-mc-vplay-center { opacity: 0; }
-      .xenh-mc-vplay-circle {
+      .xenh-masonry-vplayer.is-compact .xenh-plikes-vplay-badge {
         width: 46px;
         height: 46px;
-        border-radius: 9999px;
-        background: rgba(15, 20, 25, 0.72);
-        border: 2px solid rgba(255, 255, 255, 0.85);
-        color: #fff;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
       }
-      .xenh-mc-vctrl {
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        z-index: 4;
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        padding: 18px 8px 6px;
-        background: linear-gradient(to top, rgba(0, 0, 0, 0.78), transparent);
-        opacity: 0;
-        transition: opacity 0.15s ease;
+      .xenh-masonry-vplayer.is-compact .xenh-plikes-vplay-badge svg {
+        width: 26px !important;
+        height: 26px !important;
       }
-      .xenh-mc-video-wrap:hover .xenh-mc-vctrl,
-      .xenh-mc-video-wrap:focus-within .xenh-mc-vctrl,
-      .xenh-mc-video-wrap:not(.is-playing) .xenh-mc-vctrl {
-        opacity: 1;
-      }
-      .xenh-mc-vbtn {
-        border: none;
-        background: rgba(0, 0, 0, 0.5);
-        color: #fff;
+      .xenh-masonry-vplayer.is-compact .xenh-plikes-vvol-pill {
         width: 26px;
-        height: 26px;
-        border-radius: 9999px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        flex-shrink: 0;
+        height: 92px;
+        padding: 12px 0;
       }
-      .xenh-mc-vbtn:hover { background: rgba(29, 155, 240, 0.85); }
-      .xenh-mc-vseek {
-        flex: 1;
-        min-width: 40px;
-        accent-color: rgb(29, 155, 240);
-        height: 4px;
-        cursor: pointer;
+      .xenh-mc-media-grid.is-count-2 .xenh-plikes-vplay-badge,
+      .xenh-mc-media-grid.is-count-3 .xenh-plikes-vplay-badge,
+      .xenh-mc-media-grid.is-count-4 .xenh-plikes-vplay-badge {
+        width: 44px;
+        height: 44px;
       }
-      .xenh-mc-vtime {
-        font-size: 11px;
-        color: rgba(255, 255, 255, 0.9);
-        font-variant-numeric: tabular-nums;
-        flex-shrink: 0;
+      .xenh-mc-media-grid.is-count-2 .xenh-plikes-vplay-badge svg,
+      .xenh-mc-media-grid.is-count-3 .xenh-plikes-vplay-badge svg,
+      .xenh-mc-media-grid.is-count-4 .xenh-plikes-vplay-badge svg {
+        width: 24px !important;
+        height: 24px !important;
+      }
+      .xenh-mc-media-grid.is-count-2 .xenh-plikes-vsettings,
+      .xenh-mc-media-grid.is-count-3 .xenh-plikes-vsettings,
+      .xenh-mc-media-grid.is-count-4 .xenh-plikes-vsettings,
+      .xenh-mc-media-grid.is-count-2 .xenh-plikes-vpip-btn,
+      .xenh-mc-media-grid.is-count-3 .xenh-plikes-vpip-btn,
+      .xenh-mc-media-grid.is-count-4 .xenh-plikes-vpip-btn {
+        display: none;
+      }
+      .xenh-mc-media-grid.is-count-2 .xenh-plikes-vvol-pill,
+      .xenh-mc-media-grid.is-count-3 .xenh-plikes-vvol-pill,
+      .xenh-mc-media-grid.is-count-4 .xenh-plikes-vvol-pill {
+        width: 26px;
+        height: 82px;
+        padding: 12px 0;
+      }
+      .xenh-mc-media-grid.is-count-2 .xenh-plikes-vbar,
+      .xenh-mc-media-grid.is-count-3 .xenh-plikes-vbar,
+      .xenh-mc-media-grid.is-count-4 .xenh-plikes-vbar {
+        padding: 16px 6px 5px;
+      }
+      .xenh-mc-media-grid.is-count-2 .xenh-plikes-vbtn,
+      .xenh-mc-media-grid.is-count-3 .xenh-plikes-vbtn,
+      .xenh-mc-media-grid.is-count-4 .xenh-plikes-vbtn {
+        width: 28px;
+        height: 28px;
       }
 
       /* L4 Sensitive / Visibility Mask */
@@ -15982,19 +16060,17 @@
         display: block;
         user-select: none;
       }
-      .xenh-mlb-video {
-        max-width: 100%;
-        max-height: 100%;
+      .xenh-mlb-vplayer {
+        position: absolute;
+        inset: 0;
         width: 100%;
         height: 100%;
-        object-fit: contain;
-        background: #000;
       }
       .xenh-mlb-nav {
         position: absolute;
         top: 50%;
         transform: translateY(-50%);
-        z-index: 5;
+        z-index: 12;
         width: 42px;
         height: 42px;
         border-radius: 9999px;
@@ -16015,7 +16091,7 @@
         top: 12px;
         left: 14px;
         right: 14px;
-        z-index: 5;
+        z-index: 12;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -16143,6 +16219,8 @@
   }
 
   function ensureMasonryStyles() {
+    // Reuse the shared native-X video player stylesheet (.xenh-plikes-vplayer)
+    ensureProfileLikesStyles();
     ensureLazyFeatureStyle('xenh-styles-masonry', buildMasonryCss);
   }
 
@@ -16842,13 +16920,10 @@
         const hit = raw[reactFiberKey];
         if (hit) return hit;
       }
-      let keys = null;
-      try {
-        keys = Object.keys(raw);
-      } catch (_) {}
-      if ((!keys || keys.length === 0) && rawWin && rawWin.Object && typeof rawWin.Object.keys === 'function') {
+      let keys = getPageObjectKeys(raw);
+      if (!keys || keys.length === 0) {
         try {
-          keys = rawWin.Object.keys(raw);
+          keys = Object.keys(raw);
         } catch (_) {}
       }
       if (keys && typeof keys.length === 'number') {
@@ -29418,7 +29493,7 @@
     );
   }
 
-  const INLINE_LIKES_MAX_ATTACHED_VIDEOS = 3;
+  const INLINE_LIKES_MAX_ATTACHED_VIDEOS = 6;
   const INLINE_LIKES_AUTOPLAY_SETTLE_MS = 120;
   const INLINE_LIKES_KEEPALIVE_MARGIN = '550px 0px';
   const INLINE_LIKES_VISIBLE_THRESHOLDS = Object.freeze([0, 0.15, 0.35, 0.45, 0.6, 0.75, 0.9, 1]);
@@ -29510,12 +29585,17 @@
     }
   }
 
-  function attachInlineLikesVideo(video) {
+  function attachInlineLikesVideo(video, { preload = 'auto' } = {}) {
     if (!video || !video.isConnected) return false;
     const p = getInlineLikesPlayerState(video);
     if (!p || !p.src) return false;
     p.lastActiveAt = Date.now();
     if (p.attached && video.getAttribute('src') === p.src) {
+      if (preload === 'auto' && video.preload !== 'auto') {
+        try {
+          video.preload = 'auto';
+        } catch (_) {}
+      }
       inlineLikesVideoMgr.attached.add(video);
       return true;
     }
@@ -29525,7 +29605,7 @@
     }
     p.pendingRestoreTime = !p.isGif && p.savedTime > 0.5 ? p.savedTime : 0;
     try {
-      video.preload = 'metadata';
+      video.preload = preload === 'metadata' ? 'metadata' : 'auto';
       video.setAttribute('src', p.src);
       if (video.src !== p.src) video.src = p.src;
     } catch (_) {}
@@ -29670,17 +29750,22 @@
     document.addEventListener('keydown', autoMutedUnlockHandler, true);
   }
 
-  function playInlineLikesVideo(video, { manual = false } = {}) {
+  function playInlineLikesVideo(video, { manual = false, fromHover = false } = {}) {
     if (!video || !video.isConnected) return;
     const p = getInlineLikesPlayerState(video);
     if (!p || !p.src) return;
-    if (!attachInlineLikesVideo(video)) return;
+    if (!attachInlineLikesVideo(video, { preload: 'auto' })) return;
 
     pauseAllInlineLikesVideos({ except: video, keepManual: false });
     p.lastActiveAt = Date.now();
     if (manual) {
       p.userPaused = false;
       inlineLikesVideoMgr.manualVideo = video;
+    } else if (fromHover) {
+      p.userPaused = false;
+      if (inlineLikesVideoMgr.manualVideo && inlineLikesVideoMgr.manualVideo !== video) {
+        inlineLikesVideoMgr.manualVideo = null;
+      }
     }
 
     if (p.isGif) {
@@ -29707,8 +29792,13 @@
     }
 
     inlineLikesVideoMgr.activeVideo = video;
-    if (p.wrap && Number(video.readyState || 0) < 3) {
-      p.wrap.classList.add('is-loading');
+    if (p.wrap) {
+      if (Number(video.readyState || 0) >= 2) {
+        p.wrap.classList.add('is-ready');
+        p.wrap.classList.remove('is-loading');
+      } else {
+        p.wrap.classList.add('is-loading');
+      }
     }
     if (typeof p.syncUi === 'function') p.syncUi();
 
@@ -29840,6 +29930,7 @@
     let bestVideo = null;
     let bestScore = -1;
     const toPause = [];
+    const prewarmCandidates = [];
     const hasKeepAliveObs = Boolean(inlineLikesVideoMgr.keepAliveObserver);
 
     // Phase 1 (Batch READ): measure only near-viewport / active / playing videos to eliminate
@@ -29850,6 +29941,7 @@
       const isActiveOrPlaying =
         v === inlineLikesVideoMgr.activeVideo ||
         v === inlineLikesVideoMgr.manualVideo ||
+        v === inlineLikesVideoMgr.hoveredVideo ||
         !v.paused ||
         Boolean(p.wrap && p.wrap.classList.contains('is-loading'));
       if (hasKeepAliveObs && !p.isNear && !isActiveOrPlaying) {
@@ -29863,6 +29955,11 @@
         if (inlineLikesVideoMgr.manualVideo === v) {
           inlineLikesVideoMgr.manualVideo = null;
         }
+        if (inlineLikesVideoMgr.hoveredVideo === v) {
+          inlineLikesVideoMgr.hoveredVideo = null;
+        }
+      } else if (metrics.ratio >= 0.15) {
+        prewarmCandidates.push({ v, score: metrics.score });
       }
       if (!metrics.eligible) {
         if (!v.paused || (p.wrap && p.wrap.classList.contains('is-loading'))) {
@@ -29879,6 +29976,27 @@
     // Phase 2 (Batch WRITE): apply pauses/playback after all layout reads are complete
     for (let i = 0; i < toPause.length; i++) {
       pauseInlineLikesVideo(toPause[i], { byUser: false });
+    }
+
+    // Pre-warm up to 4 visible videos so hover-to-play starts instantly with zero buffering pause
+    if (allowAutoplayStart && prewarmCandidates.length > 0) {
+      prewarmCandidates.sort((a, b) => b.score - a.score);
+      const prewarmLimit = Math.min(4, prewarmCandidates.length);
+      for (let i = 0; i < prewarmLimit; i++) {
+        attachInlineLikesVideo(prewarmCandidates[i].v, { preload: 'auto' });
+      }
+    }
+
+    // Hovered video always takes immediate priority
+    const hovered = inlineLikesVideoMgr.hoveredVideo;
+    if (hovered && hovered.isConnected) {
+      const hp = getInlineLikesPlayerState(hovered);
+      if (hp && !hp.userPaused && hp.visRatio > 0.01) {
+        if (hovered.paused) {
+          playInlineLikesVideo(hovered, { manual: false, fromHover: true });
+        }
+        return;
+      }
     }
 
     if (!state.config.profileLikesAutoplayVideos) {
@@ -29902,6 +30020,44 @@
     }
     if (bestVideo.paused) {
       playInlineLikesVideo(bestVideo, { manual: false });
+    }
+  }
+
+  function handleInlineLikesVideoHover(video, isHovering) {
+    if (!video) return;
+    if (isHovering) {
+      inlineLikesVideoMgr.hoveredVideo = video;
+      if (inlineLikesVideoMgr.settleTimer) {
+        clearTimeout(inlineLikesVideoMgr.settleTimer);
+        inlineLikesVideoMgr.settleTimer = 0;
+      }
+      if (
+        document.visibilityState === 'hidden' ||
+        Boolean(document.getElementById('xenh-likes-img-lightbox')) ||
+        !video.isConnected
+      ) {
+        return;
+      }
+      // Never interrupt another video currently in Fullscreen or Picture-in-Picture
+      for (const v of inlineLikesVideoMgr.videos) {
+        if (v !== video && isVideoProtectedFromRelease(v)) return;
+      }
+      const p = getInlineLikesPlayerState(video);
+      if (p) p.userPaused = false;
+      if (video.paused) {
+        playInlineLikesVideo(video, { manual: false, fromHover: true });
+      } else {
+        pauseAllInlineLikesVideos({ except: video, keepManual: false });
+      }
+    } else if (inlineLikesVideoMgr.hoveredVideo === video) {
+      inlineLikesVideoMgr.hoveredVideo = null;
+      if (
+        !state.config.profileLikesAutoplayVideos &&
+        inlineLikesVideoMgr.manualVideo !== video &&
+        !isVideoProtectedFromRelease(video)
+      ) {
+        pauseInlineLikesVideo(video, { byUser: false });
+      }
     }
   }
 
@@ -30178,6 +30334,7 @@
     inlineLikesVideoMgr.attached.clear();
     inlineLikesVideoMgr.activeVideo = null;
     inlineLikesVideoMgr.manualVideo = null;
+    inlineLikesVideoMgr.hoveredVideo = null;
     if (inlineLikesVideoMgr.visObserver) {
       try {
         inlineLikesVideoMgr.visObserver.disconnect();
@@ -31580,14 +31737,30 @@
     }
   }
 
-  function createInlineLikesVideoPlayer(m, { isSingle, aspect, grid, cell }) {
+  function createInlineLikesVideoPlayer(
+    m,
+    {
+      isSingle = false,
+      aspect = 0,
+      grid = null,
+      cell = null,
+      container = null,
+      compact = false,
+      extraWrapClass = '',
+      extraVideoClass = '',
+      posterLoading = 'lazy',
+      posterFallback = '',
+      controller = null,
+    } = {}
+  ) {
     const isGif = m.type === 'animated_gif';
     const playUrl =
       (state.config.forceMaxMediaQuality ? m.videoUrl : m.balancedVideoUrl || m.videoUrl) || '';
+    const mountTarget = container || cell;
 
-    // Lock container aspect ratio upfront so lazy attach & offscreen unload cause ZERO layout shift
-    let isCompactPortrait = false;
-    if (isSingle) {
+    // Lock container aspect ratio upfront when rendered inside Inline Likes list
+    let isCompactPortrait = Boolean(compact);
+    if (!controller && isSingle && grid && cell) {
       if (!aspect || aspect > 1) {
         grid.classList.add('is-wide-video');
         cell.style.aspectRatio = aspect > 0 ? `${m.width} / ${m.height}` : '16 / 9';
@@ -31601,11 +31774,11 @@
     }
 
     const wrap = document.createElement('div');
-    wrap.className = `xenh-plikes-vplayer${isGif ? ' is-gif' : ''}${isCompactPortrait ? ' is-compact' : ''}`;
+    wrap.className = `xenh-plikes-vplayer${isGif ? ' is-gif' : ''}${isCompactPortrait ? ' is-compact' : ''}${extraWrapClass ? ` ${extraWrapClass}` : ''}`;
     wrap.tabIndex = 0;
 
     const video = document.createElement('video');
-    video.className = 'xenh-plikes-video';
+    video.className = `xenh-plikes-video${extraVideoClass ? ` ${extraVideoClass}` : ''}`;
     video.playsInline = true;
     video.controls = false;
     video.preload = 'none';
@@ -31628,10 +31801,19 @@
     if (m.poster) {
       const posterImg = document.createElement('img');
       posterImg.className = 'xenh-plikes-vposter';
-      posterImg.src = m.poster;
       posterImg.alt = '';
-      posterImg.loading = 'lazy';
+      posterImg.loading = posterLoading === 'eager' ? 'eager' : 'lazy';
       posterImg.decoding = 'async';
+      if (posterFallback && posterFallback !== m.poster) {
+        posterImg.addEventListener(
+          'error',
+          () => {
+            if (posterImg.isConnected) posterImg.src = posterFallback;
+          },
+          { once: true }
+        );
+      }
+      posterImg.src = m.poster;
       wrap.appendChild(posterImg);
     }
 
@@ -31652,6 +31834,51 @@
     pState.isGif = isGif;
     pState.wrap = wrap;
     pState.durationSec = m.durationMs > 0 ? m.durationMs / 1000 : 0;
+
+    const attachMedia = () =>
+      controller && typeof controller.attach === 'function'
+        ? controller.attach(video)
+        : attachInlineLikesVideo(video);
+    const playMedia = (opts) =>
+      controller && typeof controller.play === 'function'
+        ? controller.play(video, opts)
+        : playInlineLikesVideo(video, opts);
+    const pauseMedia = (opts) =>
+      controller && typeof controller.pause === 'function'
+        ? controller.pause(video, opts)
+        : pauseInlineLikesVideo(video, opts);
+    const isMediaAttached = () =>
+      controller && typeof controller.isAttached === 'function'
+        ? Boolean(controller.isAttached(video))
+        : Boolean(pState.attached);
+    const getMediaSavedTime = () =>
+      controller && typeof controller.getSavedTime === 'function'
+        ? Number(controller.getSavedTime(video)) || 0
+        : Number(pState.savedTime) || 0;
+    const setMediaPendingRestoreTime = (tSec) => {
+      pState.pendingRestoreTime = tSec;
+      if (controller && typeof controller.setPendingRestoreTime === 'function') {
+        controller.setPendingRestoreTime(video, tSec);
+      }
+    };
+    const syncMuteBroadcast = (muted) => {
+      syncAllInlineLikesMuteState(muted);
+      if (controller && typeof controller.syncAllMuteState === 'function') {
+        controller.syncAllMuteState(muted);
+      }
+    };
+    const notifyPin = (reason, active) => {
+      if (controller && typeof controller.onPinChange === 'function') {
+        controller.onPinChange(reason, active);
+      }
+    };
+    const notifyHover = (hovering) => {
+      if (controller && typeof controller.onHoverChange === 'function') {
+        controller.onHoverChange(hovering);
+      } else {
+        handleInlineLikesVideoHover(video, hovering);
+      }
+    };
 
     let hideCtrlTimer = 0;
     let isHoveringBar = false;
@@ -31688,9 +31915,9 @@
 
     const togglePlayPause = () => {
       if (video.paused) {
-        playInlineLikesVideo(video, { manual: true });
+        playMedia({ manual: true });
       } else {
-        pauseInlineLikesVideo(video, { byUser: true });
+        pauseMedia({ byUser: true });
       }
     };
 
@@ -31737,14 +31964,16 @@
 
       const syncGifUi = () => {
         wrap.classList.toggle('is-playing', !video.paused);
+        if (video.readyState >= 2) wrap.classList.add('is-ready');
       };
       pState.syncUi = syncGifUi;
       video.addEventListener('loadeddata', () => {
-        wrap.classList.add('is-ready');
+        if (video.readyState >= 2) wrap.classList.add('is-ready');
         wrap.classList.remove('is-loading');
       });
       video.addEventListener('playing', () => {
-        wrap.classList.add('is-playing', 'is-ready');
+        wrap.classList.add('is-playing');
+        if (video.readyState >= 2) wrap.classList.add('is-ready');
         wrap.classList.remove('is-loading');
       });
       video.addEventListener('play', syncGifUi);
@@ -31754,13 +31983,24 @@
       video.addEventListener('waiting', () => {
         if (!video.paused) wrap.classList.add('is-loading');
       });
-      video.addEventListener('error', () => {
-        if (!pState.attached || !video.getAttribute('src')) return;
-        wrap.classList.remove('is-loading', 'is-playing');
+      video.addEventListener('emptied', () => {
+        wrap.classList.remove('is-ready', 'is-playing', 'is-loading');
+        if (controller && typeof controller.onReset === 'function') controller.onReset(video);
       });
+      video.addEventListener('error', () => {
+        if (!isMediaAttached() || !video.getAttribute('src')) return;
+        wrap.classList.remove('is-loading', 'is-playing', 'is-ready');
+        if (controller && typeof controller.onReset === 'function') controller.onReset(video);
+      });
+      wrap.addEventListener('mouseenter', () => notifyHover(true));
+      wrap.addEventListener('mouseleave', () => notifyHover(false));
 
-      cell.appendChild(wrap);
-      registerInlineLikesVideo(video);
+      video._xenhWrap = wrap;
+      video._xenhDestroyPlayer = () => {
+        clearHideCtrlTimer();
+      };
+      if (mountTarget) mountTarget.appendChild(wrap);
+      if (!controller) registerInlineLikesVideo(video);
       return video;
     }
 
@@ -31879,6 +32119,7 @@
     const closeSettingsMenu = ({ fromOutsidePointer = false } = {}) => {
       if (!isSettingsOpen) return;
       isSettingsOpen = false;
+      notifyPin('menu', false);
       if (fromOutsidePointer) {
         menuDismissedOutsideAt = Date.now();
       }
@@ -31899,6 +32140,7 @@
         settingsMenu.style.maxHeight = `${Math.max(88, Math.min(204, Math.floor(wrapH - 54)))}px`;
       }
       isSettingsOpen = true;
+      notifyPin('menu', true);
       settingsBox.classList.add('is-open');
       wrap.classList.add('is-menu-open', 'is-controls-visible');
       settingsBtn.setAttribute('aria-expanded', 'true');
@@ -32019,7 +32261,7 @@
       }
       const dur =
         Number.isFinite(video.duration) && video.duration > 0 ? video.duration : pState.durationSec || 0;
-      const rawCur = pState.attached ? Number(video.currentTime) || 0 : pState.savedTime || 0;
+      const rawCur = isMediaAttached() ? Number(video.currentTime) || 0 : getMediaSavedTime();
       const cur =
         typeof overrideFrac === 'number' && dur > 0
           ? overrideFrac * dur
@@ -32097,6 +32339,7 @@
       isHoveringBar = false;
       closeSettingsMenu();
       wrap.classList.toggle('is-fullscreen', Boolean(isFs));
+      notifyPin('fullscreen', Boolean(isFs));
       syncUi();
       if (isFs) {
         try {
@@ -32123,13 +32366,13 @@
         pState.autoMutedFallback = false;
         videoVolumeSync.sessionMuted = false;
         videoVolumeSync.userExplicitMute = false;
-        syncAllInlineLikesMuteState(false);
+        syncMuteBroadcast(false);
       } else {
         video.volume = 0;
         if (!video.muted) video.muted = true;
         videoVolumeSync.sessionMuted = true;
         videoVolumeSync.userExplicitMute = true;
-        syncAllInlineLikesMuteState(true);
+        syncMuteBroadcast(true);
       }
       syncVolumeUi();
     };
@@ -32149,12 +32392,12 @@
         pState.autoMutedFallback = false;
         videoVolumeSync.sessionMuted = false;
         videoVolumeSync.userExplicitMute = false;
-        syncAllInlineLikesMuteState(false);
+        syncMuteBroadcast(false);
       } else {
         video.muted = true;
         videoVolumeSync.sessionMuted = true;
         videoVolumeSync.userExplicitMute = true;
-        syncAllInlineLikesMuteState(true);
+        syncMuteBroadcast(true);
       }
       syncVolumeUi();
     };
@@ -32190,6 +32433,7 @@
       e.stopPropagation();
       closeSettingsMenu();
       isAdjustingVolume = true;
+      notifyPin('vol', true);
       volBox.classList.add('is-dragging');
       wrap.classList.add('is-vol-dragging');
       clearHideCtrlTimer();
@@ -32209,6 +32453,7 @@
     const finishVolDrag = (e) => {
       if (!isAdjustingVolume) return;
       isAdjustingVolume = false;
+      notifyPin('vol', false);
       volTrackRect = null;
       volBox.classList.remove('is-dragging');
       wrap.classList.remove('is-vol-dragging');
@@ -32276,7 +32521,7 @@
         e.preventDefault();
         e.stopPropagation();
         closeSettingsMenu();
-        if (!pState.attached) attachInlineLikesVideo(video);
+        if (!isMediaAttached()) attachMedia();
         try {
           if (document.pictureInPictureElement === video) {
             if (typeof document.exitPictureInPicture === 'function') {
@@ -32304,7 +32549,7 @@
           }
           return;
         }
-        if (!pState.attached) attachInlineLikesVideo(video);
+        if (!isMediaAttached()) attachMedia();
         const fallbackVideoFs = () => {
           try {
             const vReq =
@@ -32374,14 +32619,14 @@
       const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
       syncProgressUi(frac);
       updateSeekPreview(clientX, rect);
-      if (!pState.attached) attachInlineLikesVideo(video);
+      if (!isMediaAttached()) attachMedia();
       const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : pState.durationSec || 0;
       if (Number.isFinite(video.duration) && video.duration > 0) {
         try {
           video.currentTime = frac * video.duration;
         } catch (_) {}
       } else if (dur > 0) {
-        pState.pendingRestoreTime = frac * dur;
+        setMediaPendingRestoreTime(frac * dur);
       }
     };
 
@@ -32391,6 +32636,7 @@
       e.stopPropagation();
       closeSettingsMenu();
       isSeeking = true;
+      notifyPin('seek', true);
       wrap.classList.add('is-seeking');
       clearHideCtrlTimer();
       progTrackRect = progTrack.getBoundingClientRect ? progTrack.getBoundingClientRect() : null;
@@ -32417,6 +32663,7 @@
     const finishSeek = (e) => {
       if (!isSeeking) return;
       isSeeking = false;
+      notifyPin('seek', false);
       progTrackRect = null;
       wrap.classList.remove('is-seeking');
       progTip.classList.remove('has-time');
@@ -32432,8 +32679,12 @@
 
     // Hover & mouse-move reveal
     wrap.addEventListener('mousemove', showControlsTemporarily);
-    wrap.addEventListener('mouseenter', showControlsTemporarily);
+    wrap.addEventListener('mouseenter', () => {
+      notifyHover(true);
+      showControlsTemporarily();
+    });
     wrap.addEventListener('mouseleave', () => {
+      notifyHover(false);
       isHoveringBar = false;
       clearHideCtrlTimer();
       if (!isSeeking && !isAdjustingVolume && !isSettingsOpen) {
@@ -32464,7 +32715,7 @@
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
         e.stopPropagation();
-        if (!pState.attached) attachInlineLikesVideo(video);
+        if (!isMediaAttached()) attachMedia();
         const delta = e.key === 'ArrowRight' ? 5 : -5;
         if (Number.isFinite(video.duration) && video.duration > 0) {
           try {
@@ -32486,7 +32737,7 @@
       if (Number.isFinite(video.duration) && video.duration > 0) {
         pState.durationSec = video.duration;
       }
-      if (!aspect && isSingle && video.videoWidth > 0 && video.videoHeight > 0) {
+      if (!controller && !aspect && isSingle && grid && cell && video.videoWidth > 0 && video.videoHeight > 0) {
         const dynAspect = video.videoWidth / video.videoHeight;
         cell.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
         if (dynAspect <= 1) {
@@ -32509,16 +32760,17 @@
       syncUi();
     });
     video.addEventListener('loadeddata', () => {
-      wrap.classList.add('is-ready');
+      if (video.readyState >= 2) wrap.classList.add('is-ready');
       wrap.classList.remove('is-loading');
       syncUi();
     });
     video.addEventListener('canplay', () => {
-      wrap.classList.add('is-ready');
+      if (video.readyState >= 2) wrap.classList.add('is-ready');
       wrap.classList.remove('is-loading');
     });
     video.addEventListener('playing', () => {
-      wrap.classList.add('is-playing', 'is-ready');
+      wrap.classList.add('is-playing');
+      if (video.readyState >= 2) wrap.classList.add('is-ready');
       wrap.classList.remove('is-loading');
       pState.lastActiveAt = Date.now();
       syncUi();
@@ -32551,15 +32803,30 @@
     });
     video.addEventListener('volumechange', syncVolumeUi);
     video.addEventListener('ratechange', syncUi);
-    video.addEventListener('error', () => {
-      if (!pState.attached || !video.getAttribute('src')) return;
-      wrap.classList.remove('is-loading', 'is-playing');
+    video.addEventListener('emptied', () => {
+      wrap.classList.remove('is-ready', 'is-playing', 'is-loading');
       syncUi();
+      if (controller && typeof controller.onReset === 'function') controller.onReset(video);
+    });
+    video.addEventListener('error', () => {
+      if (!isMediaAttached() || !video.getAttribute('src')) return;
+      wrap.classList.remove('is-loading', 'is-playing', 'is-ready');
+      syncUi();
+      if (controller && typeof controller.onReset === 'function') controller.onReset(video);
     });
 
     syncUi();
-    cell.appendChild(wrap);
-    registerInlineLikesVideo(video);
+    video._xenhWrap = wrap;
+    video._xenhDestroyPlayer = () => {
+      clearHideCtrlTimer();
+      closeSettingsMenu();
+      notifyPin('seek', false);
+      notifyPin('vol', false);
+      notifyPin('menu', false);
+      notifyPin('fullscreen', false);
+    };
+    if (mountTarget) mountTarget.appendChild(wrap);
+    if (!controller) registerInlineLikesVideo(video);
     return video;
   }
 
@@ -34660,25 +34927,57 @@
 
     const computeMediaBoxMetrics = (tweet, cw, mode = contentMode) => {
       const media = tweet && Array.isArray(tweet.media) ? tweet.media : [];
-      if (media.length === 0) return { height: 0, ratio: 0, isTall: false };
+      if (media.length === 0) return { width: 0, height: 0, ratio: 0, isTall: false, isPortraitBox: false };
       const innerW = mode === 'media' ? Math.max(120, cw - 2) : Math.max(120, cw - 30);
       if (media.length === 1) {
         const m = media[0];
         const mw = Number(m.width) || 0;
         const mh = Number(m.height) || 0;
-        let hw = mw > 0 && mh > 0 ? mh / mw : 0.75;
+        const rawHw = mw > 0 && mh > 0 ? mh / mw : 0.75;
         const isVideo = m.type === 'video' || m.type === 'animated_gif' || m.hlsOnly;
-        const isTall = !isVideo && hw > TALL_IMAGE_MAX_RATIO;
-        if (isVideo) {
-          hw = Math.max(0.48, Math.min(1.75, hw));
-        } else {
-          hw = Math.max(0.42, Math.min(TALL_IMAGE_MAX_RATIO, hw));
+        const isTall = !isVideo && rawHw > TALL_IMAGE_MAX_RATIO;
+        const isPortrait = rawHw > 1.02;
+
+        if (isPortrait) {
+          // Cap portrait photos & videos so they never stretch across the entire column and tower vertically
+          const maxPortraitH = Math.min(440, Math.max(260, Math.round(innerW * 1.15)));
+          const effHw = isVideo ? Math.min(1.85, rawHw) : Math.min(isTall ? 1.55 : TALL_IMAGE_MAX_RATIO, rawHw);
+          const naturalH = Math.round(innerW * effHw);
+          const height = Math.min(maxPortraitH, naturalH);
+          const minBoxW = Math.min(innerW, Math.max(168, Math.round(innerW * 0.44)));
+          const width = Math.min(innerW, Math.max(minBoxW, Math.round(height / effHw)));
+          return {
+            width,
+            height,
+            ratio: height / Math.max(1, width),
+            isTall,
+            isPortraitBox: width < innerW - 2,
+          };
         }
-        return { height: Math.round(innerW * hw), ratio: hw, isTall };
+
+        const hw = Math.max(isVideo ? 0.48 : 0.42, rawHw);
+        const maxNonPortraitH = 460;
+        const naturalH = Math.round(innerW * hw);
+        if (naturalH > maxNonPortraitH) {
+          const height = maxNonPortraitH;
+          const width = Math.min(innerW, Math.max(180, Math.round(height / hw)));
+          return {
+            width,
+            height,
+            ratio: hw,
+            isTall: false,
+            isPortraitBox: width < innerW - 2,
+          };
+        }
+        return { width: innerW, height: naturalH, ratio: hw, isTall: false, isPortraitBox: false };
       }
-      if (media.length === 2) return { height: Math.round(innerW * 0.65), ratio: 0.65, isTall: false };
-      if (media.length === 3) return { height: Math.round(innerW * 0.78), ratio: 0.78, isTall: false };
-      return { height: Math.round(innerW * 0.9), ratio: 0.9, isTall: false };
+      if (media.length === 2) {
+        return { width: innerW, height: Math.min(420, Math.round(innerW * 0.65)), ratio: 0.65, isTall: false, isPortraitBox: false };
+      }
+      if (media.length === 3) {
+        return { width: innerW, height: Math.min(440, Math.round(innerW * 0.78)), ratio: 0.78, isTall: false, isPortraitBox: false };
+      }
+      return { width: innerW, height: Math.min(460, Math.round(innerW * 0.9)), ratio: 0.9, isTall: false, isPortraitBox: false };
     };
 
     const estimateCardHeight = (entry, tweet, cw, mode, expanded) => {
@@ -34980,11 +35279,20 @@
     return el;
   }
 
-  function formatMasonryClock(sec) {
-    const s = Math.max(0, Math.floor(Number(sec) || 0));
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    return `${m}:${r < 10 ? '0' : ''}${r}`;
+  function resolveMasonryScrollerEl() {
+    const main = document.querySelector('main[role="main"]');
+    if (!main) return null;
+    const parent = main.parentElement;
+    if (
+      parent &&
+      parent !== document.body &&
+      parent !== document.documentElement &&
+      parent.id !== 'react-root' &&
+      parent.querySelector('header[role="banner"]')
+    ) {
+      return parent;
+    }
+    return main;
   }
 
   function createElementScrollAdapter({ getScroller, getStage, onScroll, onResize }) {
@@ -35017,6 +35325,7 @@
       if (!scroller || !scroller.isConnected) {
         return {
           scrollTop: 0,
+          scrollHeight: 0,
           rawLocalTop: -stageOffsetTop,
           localTop: 0,
           localBottom: viewportHeight,
@@ -35030,6 +35339,7 @@
       const localTop = Math.max(0, rawLocalTop);
       return {
         scrollTop: st,
+        scrollHeight: scroller.scrollHeight || 0,
         rawLocalTop,
         localTop,
         localBottom: localTop + viewportHeight,
@@ -35067,6 +35377,9 @@
       const nextScroller = typeof getScroller === 'function' ? getScroller() : null;
       if (!nextScroller || !nextScroller.isConnected) return false;
       if (attached && scroller === nextScroller) {
+        if (scroller.getAttribute('data-xenh-masonry-scroller') !== '1') {
+          scroller.setAttribute('data-xenh-masonry-scroller', '1');
+        }
         measureStageOffset();
         return true;
       }
@@ -35074,6 +35387,7 @@
       scroller = nextScroller;
       prevWindowScrollY = window.scrollY || 0;
       entryHref = location.href;
+      scroller.setAttribute('data-xenh-masonry-scroller', '1');
       document.documentElement.classList.add('xenh-masonry-scroll-lock');
       attached = true;
       lastScrollTop = scroller.scrollTop || 0;
@@ -35092,6 +35406,8 @@
         ro.observe(scroller);
         const stageEl = typeof getStage === 'function' ? getStage() : null;
         if (stageEl && stageEl.parentElement) ro.observe(stageEl.parentElement);
+        const primaryCol = getPrimaryColumn();
+        if (primaryCol && primaryCol !== scroller) ro.observe(primaryCol);
       }
       return true;
     };
@@ -35107,6 +35423,7 @@
         scroller.removeEventListener('scroll', onScrollerScroll);
         try {
           scroller.scrollTop = 0;
+          scroller.removeAttribute('data-xenh-masonry-scroller');
         } catch (_) {}
       }
       window.removeEventListener('resize', onWindowResize);
@@ -35573,7 +35890,8 @@
 
   // ---- View Layer (MediaPlaybackController, Card, Lightbox, Toolbar, VirtualView) ----
   function createMediaPlaybackController({ getAutoplayEnabled }) {
-    const MAX_WARM_VIDEOS = 3;
+    const MAX_WARM_VIDEOS = 6;
+    const MAX_PREWARM_VISIBLE = 4;
     const FAST_SCROLL_VELOCITY = 1.8;
 
     const registered = new Map(); // video -> { src, isGif, wrap, entryKey, priority, lastActiveAt, userPaused, savedTime }
@@ -35607,6 +35925,7 @@
       if (!st) return;
       if (!force && isVideoProtectedFromRelease(video)) return;
       if (playingVideo === video) playSeq++;
+      const pState = getInlineLikesPlayerState(video);
       try {
         if (video.currentTime > 0.2) st.savedTime = video.currentTime;
         video.pause();
@@ -35614,22 +35933,41 @@
         video.load();
       } catch (_) {}
       warmSet.delete(video);
+      if (pState) {
+        pState.attached = false;
+        pState.savedTime = st.savedTime || 0;
+      }
       if (playingVideo === video) playingVideo = null;
       if (manualVideo === video) manualVideo = null;
-      if (st.wrap) st.wrap.classList.remove('is-playing', 'is-ready');
+      if (st.wrap) st.wrap.classList.remove('is-playing', 'is-ready', 'is-loading');
+      if (pState && typeof pState.syncUi === 'function') {
+        try {
+          pState.syncUi();
+        } catch (_) {}
+      }
     };
 
     const evictIfOverBudget = (keepVideo) => {
+      const vh = window.innerHeight || 900;
       while (warmSet.size >= MAX_WARM_VIDEOS) {
         let victim = null;
+        let victimOffscreen = false;
         let victimTs = Infinity;
         for (const v of warmSet) {
-          if (v === keepVideo || v === lightboxVideo || v === playingVideo) continue;
+          if (v === keepVideo || v === lightboxVideo || v === playingVideo || v === hoveredVideo) continue;
           if (isVideoProtectedFromRelease(v)) continue;
           const st = registered.get(v);
+          let offscreen = !v.isConnected;
+          if (!offscreen) {
+            try {
+              const r = v.getBoundingClientRect();
+              offscreen = r.bottom < -120 || r.top > vh + 120;
+            } catch (_) {}
+          }
           const ts = st ? st.lastActiveAt || 0 : 0;
-          if (!victim || ts < victimTs) {
+          if (!victim || (offscreen && !victimOffscreen) || (offscreen === victimOffscreen && ts < victimTs)) {
             victim = v;
+            victimOffscreen = offscreen;
             victimTs = ts;
           }
         }
@@ -35638,26 +35976,30 @@
       }
     };
 
-    const attachSource = (video) => {
+    const attachSource = (video, { preload = 'auto' } = {}) => {
       const st = registered.get(video);
       if (!st || !st.src || !video.isConnected) return false;
       st.lastActiveAt = Date.now();
-      if (warmSet.has(video) && video.getAttribute('src') === st.src) return true;
+      const pState = getInlineLikesPlayerState(video);
+      if (warmSet.has(video) && video.getAttribute('src') === st.src) {
+        if (preload === 'auto' && video.preload !== 'auto') {
+          try {
+            video.preload = 'auto';
+          } catch (_) {}
+        }
+        if (pState) pState.attached = true;
+        return true;
+      }
       evictIfOverBudget(video);
       try {
+        video.preload = preload === 'metadata' ? 'metadata' : 'auto';
         video.setAttribute('src', st.src);
-        video.preload = 'metadata';
         warmSet.add(video);
-        if (st.savedTime > 0.2) {
-          video.addEventListener(
-            'loadedmetadata',
-            () => {
-              try {
-                if (st.savedTime < (video.duration || Infinity)) video.currentTime = st.savedTime;
-              } catch (_) {}
-            },
-            { once: true }
-          );
+        if (pState) {
+          pState.attached = true;
+          if (st.savedTime > 0.2 && !(pState.pendingRestoreTime > 0)) {
+            pState.pendingRestoreTime = st.savedTime;
+          }
         }
         return true;
       } catch (_) {
@@ -35695,13 +36037,16 @@
       if (!st || !video.isConnected) return;
       if (lightboxVideo && video !== lightboxVideo) return;
       if (document.hidden) return;
-      if (!attachSource(video)) return;
+      if (!attachSource(video, { preload: 'auto' })) return;
 
       pauseAll({ except: video });
       st.lastActiveAt = Date.now();
       if (source === 'manual') {
         st.userPaused = false;
         manualVideo = video;
+      } else if (source === 'hover') {
+        st.userPaused = false;
+        if (manualVideo && manualVideo !== video) manualVideo = null;
       } else if (source === 'lightbox') {
         st.userPaused = false;
         lightboxVideo = video;
@@ -35712,6 +36057,15 @@
         video.muted = Boolean(videoVolumeSync.sessionMuted) || isZeroVideoVolume(video.volume);
       } else {
         video.muted = true;
+      }
+
+      if (st.wrap) {
+        if (Number(video.readyState || 0) >= 2) {
+          st.wrap.classList.add('is-ready');
+          st.wrap.classList.remove('is-loading');
+        } else {
+          st.wrap.classList.add('is-loading');
+        }
       }
 
       const seq = ++playSeq;
@@ -35725,6 +36079,8 @@
             if (errName === 'AbortError' && !video.paused) return;
             if (!video.muted && (!errName || errName === 'NotAllowedError')) {
               video.muted = true;
+              const pState = getInlineLikesPlayerState(video);
+              if (pState) pState.autoMutedFallback = true;
               if (typeof video._xenhSyncVolumeUi === 'function') {
                 try {
                   video._xenhSyncVolumeUi();
@@ -35794,6 +36150,30 @@
       return best;
     };
 
+    const prewarmVisibleVideos = () => {
+      if (document.hidden || lightboxVideo || fastScrolling || registered.size === 0) return;
+      const vh = window.innerHeight || 900;
+      const vw = window.innerWidth || 1280;
+      const cx = vw * 0.5;
+      const cy = vh * 0.45;
+      const visible = [];
+      for (const [v, st] of registered.entries()) {
+        if (!v.isConnected || !st.src) continue;
+        const r = v.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        if (r.bottom < -120 || r.top > vh + 120) continue;
+        const dx = Math.abs(r.left + r.width * 0.5 - cx) / vw;
+        const dy = Math.abs(r.top + r.height * 0.5 - cy) / vh;
+        visible.push({ v, dist: dy * 0.8 + dx * 0.2 });
+      }
+      if (visible.length === 0) return;
+      visible.sort((a, b) => a.dist - b.dist);
+      const limit = Math.min(MAX_PREWARM_VISIBLE, visible.length);
+      for (let i = 0; i < limit; i++) {
+        attachSource(visible[i].v, { preload: 'auto' });
+      }
+    };
+
     const scheduleEvaluate = ({ velocity = 0, immediate = false } = {}) => {
       fastScrolling = velocity > FAST_SCROLL_VELOCITY;
       if (fastScrolling && playingVideo && playingVideo !== manualVideo && playingVideo !== lightboxVideo) {
@@ -35804,6 +36184,7 @@
         () => {
           settleTimer = 0;
           fastScrolling = false;
+          prewarmVisibleVideos();
           const cand = pickAutoplayCandidate();
           if (cand && cand !== playingVideo) {
             playVideo(cand, { source: 'auto' });
@@ -35811,7 +36192,7 @@
             pauseVideo(playingVideo, { byUser: false });
           }
         },
-        immediate ? 20 : 140
+        immediate ? 20 : 120
       );
     };
 
@@ -35831,18 +36212,61 @@
 
     const unregister = (video) => {
       if (!video) return;
+      if (typeof video._xenhDestroyPlayer === 'function') {
+        try {
+          video._xenhDestroyPlayer();
+        } catch (_) {}
+      }
       if (hoveredVideo === video) hoveredVideo = null;
       if (lightboxVideo === video) lightboxVideo = null;
       detachSource(video, { force: true });
       registered.delete(video);
     };
 
+    const syncAllMuteState = (muted) => {
+      const isMuted = Boolean(muted);
+      for (const v of registered.keys()) {
+        if (!v || isGifVideoElement(v)) continue;
+        if (v.muted !== isMuted) {
+          try {
+            v.muted = isMuted;
+          } catch (_) {}
+        }
+        if (typeof v._xenhSyncVolumeUi === 'function') {
+          try {
+            v._xenhSyncVolumeUi();
+          } catch (_) {}
+        }
+      }
+    };
+
     const setHover = (video, isHovering) => {
       if (isHovering) {
         hoveredVideo = video;
-        scheduleEvaluate({ immediate: true });
+        if (settleTimer) {
+          clearTimeout(settleTimer);
+          settleTimer = 0;
+        }
+        fastScrolling = false;
+        if (!document.hidden && !lightboxVideo && video && video.isConnected) {
+          const st = registered.get(video);
+          if (st) {
+            st.userPaused = false;
+            if (video.paused || playingVideo !== video) {
+              playVideo(video, { source: 'hover' });
+            }
+          }
+        }
       } else if (hoveredVideo === video) {
         hoveredVideo = null;
+        if (
+          typeof getAutoplayEnabled === 'function' &&
+          !getAutoplayEnabled() &&
+          manualVideo !== video &&
+          !isVideoProtectedFromRelease(video)
+        ) {
+          pauseVideo(video, { byUser: false });
+        }
       }
     };
 
@@ -35866,11 +36290,42 @@
       if (document.hidden) pauseAll();
       else scheduleEvaluate({ immediate: true });
     };
+    const onFullscreenChange = () => {
+      const fsEl = getActiveFullscreenElement();
+      for (const [v, st] of registered.entries()) {
+        const pState = getInlineLikesPlayerState(v);
+        if (!pState || typeof pState.onFullscreenStateChange !== 'function') continue;
+        const wrap = st && st.wrap;
+        const isFs = Boolean(
+          fsEl &&
+            (fsEl === wrap ||
+              fsEl === v ||
+              (typeof fsEl.contains === 'function' && fsEl.contains(v)))
+        );
+        try {
+          pState.onFullscreenStateChange(isFs);
+        } catch (_) {}
+      }
+    };
     document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+    document.addEventListener('mozfullscreenchange', onFullscreenChange);
 
     return {
       register,
       unregister,
+      attachSource,
+      isAttached: (video) => Boolean(video && warmSet.has(video)),
+      getSavedTime: (video) => {
+        const st = registered.get(video);
+        return st ? Number(st.savedTime) || 0 : 0;
+      },
+      setPendingRestoreTime: (video, tSec) => {
+        const st = registered.get(video);
+        if (st) st.savedTime = Number(tSec) || 0;
+      },
+      syncAllMuteState,
       playVideo,
       pauseVideo,
       pauseAll,
@@ -35890,7 +36345,15 @@
           settleTimer = 0;
         }
         document.removeEventListener('visibilitychange', onVisibilityChange);
+        document.removeEventListener('fullscreenchange', onFullscreenChange);
+        document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
+        document.removeEventListener('mozfullscreenchange', onFullscreenChange);
         for (const v of Array.from(registered.keys())) {
+          if (typeof v._xenhDestroyPlayer === 'function') {
+            try {
+              v._xenhDestroyPlayer();
+            } catch (_) {}
+          }
           detachSource(v, { force: true });
         }
         registered.clear();
@@ -35973,161 +36436,38 @@
       return img;
     };
 
-    const buildVideoElement = (m, entryKey, tweet, mediaIndex) => {
+    const buildVideoElement = (m, entryKey, tweet, mediaIndex, colW = 360) => {
       const isGif = m.type === 'animated_gif';
       const playUrl =
         (state.config.forceMaxMediaQuality ? m.videoUrl : m.balancedVideoUrl || m.videoUrl) || '';
-      const wrap = markMasonryOwn(document.createElement('div'));
-      wrap.className = 'xenh-mc-video-wrap';
-
-      const video = document.createElement('video');
-      video.className = 'xenh-masonry-video';
-      video.playsInline = true;
-      video.controls = false;
-      video.preload = 'none';
-      video.loop = true;
-      if (m.poster) video.poster = m.poster;
-      if (isGif) {
-        video.muted = true;
-        video.setAttribute('data-xenh-gif', '1');
-      } else {
-        applySyncedVolumeToLikesVideo(video);
-        video.muted = Boolean(videoVolumeSync.sessionMuted) || isZeroVideoVolume(video.volume);
-      }
-      wrap.appendChild(video);
-
-      if (m.poster) {
-        const poster = document.createElement('img');
-        poster.className = 'xenh-mc-vposter';
-        poster.alt = '';
-        initCardImage(poster, m.poster, m.displayUrl || '');
-        wrap.appendChild(poster);
-      }
-
-      const center = document.createElement('div');
-      center.className = 'xenh-mc-vplay-center';
-      const circle = document.createElement('div');
-      circle.className = 'xenh-mc-vplay-circle';
-      circle.appendChild(createSvgIcon(ICONS.play, '22px'));
-      center.appendChild(circle);
-      wrap.appendChild(center);
-
-      if (isGif) {
-        const gifBadge = document.createElement('span');
-        gifBadge.className = 'xenh-mc-badge is-left';
-        gifBadge.textContent = 'GIF';
-        wrap.appendChild(gifBadge);
-      }
-
-      const ctrl = document.createElement('div');
-      ctrl.className = 'xenh-mc-vctrl';
-      ctrl.addEventListener('click', (e) => e.stopPropagation());
-
-      const playBtn = document.createElement('button');
-      playBtn.type = 'button';
-      playBtn.className = 'xenh-mc-vbtn';
-      playBtn.appendChild(createSvgIcon(ICONS.play, '13px'));
-      playBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (video.paused) media.playVideo(video, { source: 'manual' });
-        else media.pauseVideo(video, { byUser: true });
+      const video = createInlineLikesVideoPlayer(m, {
+        compact: colW < 310,
+        extraWrapClass: 'xenh-masonry-vplayer',
+        extraVideoClass: 'xenh-masonry-video',
+        posterLoading: 'eager',
+        posterFallback: m.displayUrl || '',
+        controller: {
+          attach: (v) => media.attachSource(v),
+          play: (v, opts) => media.playVideo(v, { source: opts && opts.manual ? 'manual' : 'auto' }),
+          pause: (v, opts) => media.pauseVideo(v, opts),
+          isAttached: (v) => media.isAttached(v),
+          getSavedTime: (v) => media.getSavedTime(v),
+          setPendingRestoreTime: (v, tSec) => media.setPendingRestoreTime(v, tSec),
+          syncAllMuteState: (muted) => media.syncAllMuteState(muted),
+          onPinChange: (reason, active) => onPinChange && onPinChange(entryKey, `video:${reason}`, active),
+          onHoverChange: (hovering) => media.setHover(video, hovering),
+          onReset: (v) => media.notifyMediaReset(v),
+        },
       });
-      ctrl.appendChild(playBtn);
-
-      let seek = null;
-      let timeLbl = null;
-      if (!isGif) {
-        seek = document.createElement('input');
-        seek.type = 'range';
-        seek.className = 'xenh-mc-vseek';
-        seek.min = '0';
-        seek.max = '1000';
-        seek.value = '0';
-        seek.addEventListener('pointerdown', () => onPinChange && onPinChange(entryKey, 'seek', true));
-        seek.addEventListener('pointerup', () => onPinChange && onPinChange(entryKey, 'seek', false));
-        seek.addEventListener('pointercancel', () => onPinChange && onPinChange(entryKey, 'seek', false));
-        seek.addEventListener('input', () => {
-          if (video.duration > 0) video.currentTime = (Number(seek.value) / 1000) * video.duration;
-        });
-        ctrl.appendChild(seek);
-
-        timeLbl = document.createElement('span');
-        timeLbl.className = 'xenh-mc-vtime';
-        timeLbl.textContent = m.durationMs > 0 ? formatMasonryClock(m.durationMs / 1000) : '0:00';
-        ctrl.appendChild(timeLbl);
-
-        const muteBtn = document.createElement('button');
-        muteBtn.type = 'button';
-        muteBtn.className = 'xenh-mc-vbtn';
-        const syncMuteIcon = () => {
-          const muted = video.muted || isZeroVideoVolume(video.volume);
-          muteBtn.replaceChildren(createSvgIcon(muted ? ICONS.volumeMuted : ICONS.volumeHigh, '13px'));
-        };
-        syncMuteIcon();
-        video._xenhSyncVolumeUi = syncMuteIcon;
-        muteBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const nextMuted = !(video.muted || isZeroVideoVolume(video.volume));
-          video.muted = nextMuted;
-          videoVolumeSync.sessionMuted = nextMuted;
-          videoVolumeSync.userExplicitMute = nextMuted;
-          if (!nextMuted && isZeroVideoVolume(video.volume)) {
-            video.volume = videoVolumeSync.lastNonZeroVolume || 0.5;
-          }
-          syncMuteIcon();
-        });
-        ctrl.appendChild(muteBtn);
-      }
-
-      const lbBtn = document.createElement('button');
-      lbBtn.type = 'button';
-      lbBtn.className = 'xenh-mc-vbtn';
-      lbBtn.setAttribute('aria-label', t('masonry_lb_view_orig'));
-      lbBtn.appendChild(createSvgIcon(ICONS.maximize, '13px'));
-      lbBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (typeof onOpenLightbox === 'function') onOpenLightbox(entryKey, mediaIndex, tweet.id);
+      const wrap = markMasonryOwn(video._xenhWrap);
+      const pState = getInlineLikesPlayerState(video);
+      media.register(video, {
+        src: playUrl,
+        isGif,
+        wrap,
+        entryKey,
+        onSyncUi: pState && typeof pState.syncUi === 'function' ? pState.syncUi : null,
       });
-      ctrl.appendChild(lbBtn);
-      wrap.appendChild(ctrl);
-
-      const syncPlayState = () => {
-        const playing = !video.paused && !video.ended;
-        wrap.classList.toggle('is-playing', playing);
-        if (video.readyState >= 2) wrap.classList.add('is-ready');
-        playBtn.replaceChildren(createSvgIcon(playing ? ICONS.pause : ICONS.play, '13px'));
-      };
-      const resetReadyState = () => {
-        wrap.classList.remove('is-ready', 'is-playing');
-        playBtn.replaceChildren(createSvgIcon(ICONS.play, '13px'));
-        if (typeof media.notifyMediaReset === 'function') media.notifyMediaReset(video);
-      };
-      video.addEventListener('play', syncPlayState);
-      video.addEventListener('playing', syncPlayState);
-      video.addEventListener('loadeddata', syncPlayState);
-      video.addEventListener('canplay', syncPlayState);
-      video.addEventListener('pause', syncPlayState);
-      video.addEventListener('emptied', resetReadyState);
-      video.addEventListener('error', resetReadyState);
-      video.addEventListener('timeupdate', () => {
-        if (seek && video.duration > 0) {
-          seek.value = String(Math.round((video.currentTime / video.duration) * 1000));
-        }
-        if (timeLbl && video.duration > 0) {
-          timeLbl.textContent = formatMasonryClock(Math.max(0, video.duration - video.currentTime));
-        }
-      });
-
-      wrap.addEventListener('click', (e) => {
-        if (e.target && e.target.closest && e.target.closest('.xenh-mc-vctrl')) return;
-        e.stopPropagation();
-        if (video.paused) media.playVideo(video, { source: 'manual' });
-        else media.pauseVideo(video, { byUser: true });
-      });
-      wrap.addEventListener('mouseenter', () => media.setHover(video, true));
-      wrap.addEventListener('mouseleave', () => media.setHover(video, false));
-
-      media.register(video, { src: playUrl, isGif, wrap, entryKey, onSyncUi: syncPlayState });
       return { wrap, video };
     };
 
@@ -36315,17 +36655,22 @@
         const mBox = document.createElement('div');
         mBox.className = 'xenh-mc-media';
         mBox.style.height = `${metrics.height}px`;
+        if (metrics.isPortraitBox && metrics.width > 0) {
+          mBox.style.width = `${metrics.width}px`;
+          mBox.style.maxWidth = '100%';
+        }
 
         const count = Math.min(4, targetTweet.media.length);
         const grid = document.createElement('div');
         grid.className = `xenh-mc-media-grid is-count-${count}`;
+        const effMediaW = metrics.width > 0 ? metrics.width : targetColW;
 
         for (let mi = 0; mi < count; mi++) {
           const m = targetTweet.media[mi];
           const cell = document.createElement('div');
           cell.className = 'xenh-mc-media-cell';
           if ((m.type === 'video' || m.type === 'animated_gif') && m.videoUrl) {
-            const { wrap, video } = buildVideoElement(m, entry.key, targetTweet, mi);
+            const { wrap, video } = buildVideoElement(m, entry.key, targetTweet, mi, effMediaW);
             ownedVideos.push(video);
             cell.appendChild(wrap);
           } else {
@@ -36989,9 +37334,21 @@
         updateWidth: (nextColW, nextMode) => {
           card.style.width = `${nextColW}px`;
           card.classList.toggle('is-narrow', nextColW < 350);
+          let mainMediaW = nextColW;
           if (mediaBoxEl && tweet.media.length > 0) {
             const m = layout.computeMediaBoxMetrics(tweet, nextColW, nextMode);
             mediaBoxEl.style.height = `${m.height}px`;
+            if (m.isPortraitBox && m.width > 0) {
+              mediaBoxEl.style.width = `${m.width}px`;
+              mediaBoxEl.style.maxWidth = '100%';
+            } else {
+              mediaBoxEl.style.width = '';
+              mediaBoxEl.style.maxWidth = '';
+            }
+            if (m.width > 0) mainMediaW = m.width;
+          }
+          for (const v of ownedVideos) {
+            if (v && v._xenhWrap) v._xenhWrap.classList.toggle('is-compact', mainMediaW < 310);
           }
           if (threadMediaRefs.length > 0) {
             const subW = Math.max(160, nextColW - 32);
@@ -36999,6 +37356,13 @@
               const ref = threadMediaRefs[i];
               const m = layout.computeMediaBoxMetrics(ref.tweet, subW, 'all');
               ref.el.style.height = `${m.height}px`;
+              if (m.isPortraitBox && m.width > 0) {
+                ref.el.style.width = `${m.width}px`;
+                ref.el.style.maxWidth = '100%';
+              } else {
+                ref.el.style.width = '';
+                ref.el.style.maxWidth = '';
+              }
             }
           }
         },
@@ -37235,27 +37599,34 @@
 
       // Media element
       if ((m.type === 'video' || m.type === 'animated_gif') && m.videoUrl) {
-        const video = document.createElement('video');
-        video.className = 'xenh-mlb-video xenh-masonry-video';
-        video.controls = true;
-        video.playsInline = true;
-        video.loop = true;
-        if (m.poster) video.poster = m.poster;
         const playUrl = state.config.forceMaxMediaQuality ? m.videoUrl : m.balancedVideoUrl || m.videoUrl;
-        if (m.type === 'animated_gif') {
-          video.muted = true;
-          video.setAttribute('data-xenh-gif', '1');
-        } else {
-          applySyncedVolumeToLikesVideo(video);
-          video.muted = Boolean(videoVolumeSync.sessionMuted) || isZeroVideoVolume(video.volume);
-        }
-        stage.appendChild(video);
+        const video = createInlineLikesVideoPlayer(m, {
+          container: stage,
+          compact: false,
+          extraWrapClass: 'xenh-mlb-vplayer',
+          extraVideoClass: 'xenh-masonry-video',
+          posterLoading: 'eager',
+          posterFallback: m.displayUrl || '',
+          controller: {
+            attach: (v) => media.attachSource(v),
+            play: (v) => media.playVideo(v, { source: 'lightbox' }),
+            pause: (v, opts) => media.pauseVideo(v, opts),
+            isAttached: (v) => media.isAttached(v),
+            getSavedTime: (v) => media.getSavedTime(v),
+            setPendingRestoreTime: (v, tSec) => media.setPendingRestoreTime(v, tSec),
+            syncAllMuteState: (muted) => media.syncAllMuteState(muted),
+            onReset: (v) => media.notifyMediaReset(v),
+          },
+        });
+        const wrap = markMasonryOwn(video._xenhWrap);
+        const pState = getInlineLikesPlayerState(video);
         activeVideo = video;
         media.register(video, {
           src: playUrl,
           isGif: m.type === 'animated_gif',
-          wrap: stage,
+          wrap,
           entryKey: currentEntryKey,
+          onSyncUi: pState && typeof pState.syncUi === 'function' ? pState.syncUi : null,
         });
         media.acquireLightbox(video);
       } else {
@@ -37584,15 +37955,18 @@
         if (document.getElementById('xenh-stitch-backdrop') || document.getElementById('xenh-confirm-backdrop')) {
           return;
         }
+        if (getActiveFullscreenElement()) return;
+        const activeEl = document.activeElement;
+        const inVideoPlayer = Boolean(activeEl && activeEl.closest && activeEl.closest('.xenh-mlb-vplayer'));
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopImmediatePropagation();
           close();
-        } else if (e.key === 'ArrowLeft') {
+        } else if (e.key === 'ArrowLeft' && !inVideoPlayer) {
           e.preventDefault();
           e.stopPropagation();
           step(-1);
-        } else if (e.key === 'ArrowRight') {
+        } else if (e.key === 'ArrowRight' && !inVideoPlayer) {
           e.preventDefault();
           e.stopPropagation();
           step(1);
@@ -37645,6 +38019,7 @@
     let lightbox = null;
     let scrollAdapter = null;
     let cardRo = null;
+    let footerIo = null;
     let unsubStore = null;
     let selectionListener = null;
 
@@ -37817,13 +38192,16 @@
       if (meta.loading || meta.reachedEnd || meta.error || !meta.bottomCursor) return;
       const snap = scrollAdapter.getSnapshot();
       const lState = layout.getState();
-      const remainingPx = lState.shortestColumnBottom - snap.localBottom;
+      const colRemainingPx = lState.shortestColumnBottom - snap.localBottom;
+      const scrollerRemainingPx =
+        snap.scrollHeight > 0 ? snap.scrollHeight - (snap.scrollTop + snap.viewportHeight) : colRemainingPx;
+      const remainingPx = Math.min(colRemainingPx, scrollerRemainingPx);
       const prefetchDistance = Math.max(
         snap.viewportHeight,
-        Math.min(snap.viewportHeight * 3, snap.velocity * 900 + 500)
+        Math.min(snap.viewportHeight * 3, snap.velocity * 900 + 600)
       );
       if (remainingPx <= prefetchDistance) {
-        if (typeof onRequestNextPage === 'function') onRequestNextPage();
+        if (typeof onRequestNextPage === 'function') onRequestNextPage({ fromUserClick: false });
       }
     };
 
@@ -37870,7 +38248,7 @@
         more.type = 'button';
         more.className = 'xenh-masonry-tb-btn';
         more.textContent = t('likes_load_more');
-        more.addEventListener('click', () => onRequestNextPage && onRequestNextPage());
+        more.addEventListener('click', () => onRequestNextPage && onRequestNextPage({ fromUserClick: true }));
         footerEl.appendChild(more);
       }
     };
@@ -38237,12 +38615,30 @@
       }
 
       scrollAdapter = createElementScrollAdapter({
-        getScroller: () => document.querySelector('main[role="main"]'),
+        getScroller: () => resolveMasonryScrollerEl(),
         getStage: () => stageEl,
         onScroll: () => scheduleWindowRender(),
         onResize: () => reflowLayout({ force: false, preserveAnchor: true }),
       });
       scrollAdapter.attach();
+
+      if (typeof IntersectionObserver === 'function' && footerEl) {
+        try {
+          const scEl = scrollAdapter.getScrollerEl();
+          footerIo = new IntersectionObserver(
+            (ioEntries) => {
+              for (let i = 0; i < ioEntries.length; i++) {
+                if (ioEntries[i].isIntersecting) {
+                  maybePrefetchNextPage();
+                  break;
+                }
+              }
+            },
+            { root: scEl || null, rootMargin: '800px 0px', threshold: 0 }
+          );
+          footerIo.observe(footerEl);
+        } catch (_) {}
+      }
 
       selectionListener = () => {
         try {
@@ -38317,6 +38713,12 @@
           cardRo.disconnect();
         } catch (_) {}
         cardRo = null;
+      }
+      if (footerIo) {
+        try {
+          footerIo.disconnect();
+        } catch (_) {}
+        footerIo = null;
       }
       if (scrollAdapter) {
         scrollAdapter.detach({ restoreWindowScroll });
@@ -38534,14 +38936,18 @@
   function findClassicReduxStore() {
     const root = document.getElementById('react-root');
     if (!root) return null;
-    if (cachedClassicReduxRoot === root && cachedClassicReduxStore) {
+    // Unwrap Firefox/Zen Xray wrapper so React's page-realm __reactContainer$/__reactFiber$ expando is visible
+    const rawRoot = root.wrappedJSObject ? root.wrappedJSObject : root;
+    if (cachedClassicReduxRoot === rawRoot && cachedClassicReduxStore) {
       return cachedClassicReduxStore;
     }
     let f = null;
     try {
-      for (const k of Object.keys(root)) {
-        if (k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$')) {
-          f = root[k];
+      const keys = getPageObjectKeys(rawRoot);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (typeof k === 'string' && (k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$'))) {
+          f = rawRoot[k];
           break;
         }
       }
@@ -38569,7 +38975,7 @@
       if (cur.sibling) queue.push(cur.sibling);
     }
     if (store) {
-      cachedClassicReduxRoot = root;
+      cachedClassicReduxRoot = rawRoot;
       cachedClassicReduxStore = store;
     }
     return store;
@@ -38586,14 +38992,17 @@
       return null;
     }
     const urt = st && st.urt && st.urt[timelineId];
-    if (!urt || !Array.isArray(urt.entries)) return null;
+    if (!urt || !isPageArray(urt.entries)) return null;
     const twMap = (st.entities && st.entities.tweets && st.entities.tweets.entities) || {};
     const userMap = (st.entities && st.entities.users && st.entities.users.entities) || {};
 
     const buildGqlLikeFromRedux = (tid, depth = 0) => {
-      const tw = tid ? twMap[String(tid)] : null;
+      const rawTwObj = tid ? twMap[String(tid)] : null;
+      if (!rawTwObj || typeof rawTwObj !== 'object') return null;
+      const tw = clonePageDataToSandbox(rawTwObj);
       if (!tw || typeof tw !== 'object') return null;
-      const u = (tw.user && userMap[String(tw.user)]) || {};
+      const rawUObj = (tw.user && userMap[String(tw.user)]) || null;
+      const u = (rawUObj && clonePageDataToSandbox(rawUObj)) || {};
       const legacy = { ...tw, id_str: String(tw.id_str || tid) };
       if (depth === 0 && tw.retweeted_status && twMap[String(tw.retweeted_status)]) {
         const inner = buildGqlLikeFromRedux(tw.retweeted_status, 1);
@@ -38673,7 +39082,7 @@
         if (norm) items.push(norm);
         return;
       }
-      if (eType === 'timelineModule' && Array.isArray(c.items)) {
+      if (eType === 'timelineModule' && isPageArray(c.items)) {
         if (isNonTweetTimelineModule(eid)) return;
         const isConv = isConversationModule(eid, c.displayType);
         const modNorms = [];
@@ -38708,7 +39117,8 @@
     if (urt.pinnedEntry) inspectReduxEntry(urt.pinnedEntry, { pinned: true });
     for (let i = 0; i < urt.entries.length; i++) inspectReduxEntry(urt.entries[i]);
 
-    return { items, bottomCursor, topCursor, hasTopCursorOnly, hasShowAlert: false };
+    const atBottom = Boolean(urt.terminatedStatus && urt.terminatedStatus.atBottom);
+    return { items, bottomCursor: atBottom ? '' : bottomCursor, topCursor, hasTopCursorOnly, hasShowAlert: false, atBottom };
   }
 
   function findMasonryTimelineSection(primary, routeKind) {
@@ -38761,7 +39171,7 @@
               return null;
             }
           })()
-        : rawData;
+        : clonePageDataToSandbox(rawData);
     if (!json || typeof json !== 'object') return null;
 
     const timeline =
@@ -38898,41 +39308,63 @@
 
   function findClassicTimelineController(sectionEl) {
     if (!sectionEl) return null;
-    const startEl = sectionEl.querySelector('[data-testid="cellInnerDiv"]') || sectionEl;
-    let cur = null;
-    try {
-      for (const k of Object.keys(startEl)) {
-        if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) {
-          cur = startEl[k];
+    const inspectFrom = (el) => {
+      if (!el) return null;
+      let cur = getReactFiber(el);
+      if (!cur) return null;
+      let onNearBottom = null;
+      let onNearBottomFallback = null;
+      let onRefresh = null;
+      let fetchBottom = null;
+      let fetchOptions = undefined;
+      let bottomFetchStatus = null;
+      let timelineId = '';
+      for (let d = 0; cur && d < 140; d++, cur = cur.return) {
+        const p = cur.memoizedProps;
+        if (!p || typeof p !== 'object') continue;
+        if (typeof p.onNearBottom === 'function') {
+          if (!onNearBottom && cur.stateNode) onNearBottom = p.onNearBottom;
+          if (!onNearBottomFallback) onNearBottomFallback = p.onNearBottom;
+        }
+        if (!onRefresh && typeof p.onRefresh === 'function') {
+          onRefresh = p.onRefresh;
+        }
+        if (p.timelineId && typeof p.fetchBottom === 'function') {
+          timelineId = String(p.timelineId);
+          bottomFetchStatus = p.bottomFetchStatus || null;
+          fetchBottom = p.fetchBottom;
+          fetchOptions = p.fetchOptions;
           break;
         }
       }
+      const nearBottomFn = onNearBottom || onNearBottomFallback;
+      return nearBottomFn || fetchBottom || timelineId
+        ? { onNearBottom: nearBottomFn, fetchBottom, fetchOptions, onRefresh, bottomFetchStatus, timelineId }
+        : null;
+    };
+    // Start from sectionEl first (closer to timeline controller fiber), fallback to first cellInnerDiv
+    const fromSec = inspectFrom(sectionEl);
+    if (fromSec && (fromSec.fetchBottom || fromSec.onNearBottom)) return fromSec;
+    const cell = sectionEl.querySelector('[data-testid="cellInnerDiv"]');
+    const fromCell = cell ? inspectFrom(cell) : null;
+    return fromCell || fromSec;
+  }
+
+  function getClassicReduxTimelineStatus(timelineId) {
+    if (!timelineId) return null;
+    const reduxStore = findClassicReduxStore();
+    if (!reduxStore) return null;
+    try {
+      const st = reduxStore.getState();
+      const urt = st && st.urt && st.urt[timelineId];
+      if (!urt) return null;
+      return {
+        entriesLen: isPageArray(urt.entries) ? urt.entries.length : 0,
+        atBottom: Boolean(urt.terminatedStatus && urt.terminatedStatus.atBottom),
+      };
     } catch (_) {
       return null;
     }
-    let onNearBottom = null;
-    let onNearBottomFallback = null;
-    let onRefresh = null;
-    let bottomFetchStatus = null;
-    let timelineId = '';
-    for (let d = 0; cur && d < 95; d++, cur = cur.return) {
-      const p = cur.memoizedProps;
-      if (!p || typeof p !== 'object') continue;
-      if (typeof p.onNearBottom === 'function') {
-        if (!onNearBottom && cur.stateNode) onNearBottom = p.onNearBottom;
-        if (!onNearBottomFallback) onNearBottomFallback = p.onNearBottom;
-      }
-      if (!onRefresh && typeof p.onRefresh === 'function') {
-        onRefresh = p.onRefresh;
-      }
-      if (p.timelineId && typeof p.fetchBottom === 'function') {
-        timelineId = String(p.timelineId);
-        bottomFetchStatus = p.bottomFetchStatus || null;
-        break;
-      }
-    }
-    const nearBottomFn = onNearBottom || onNearBottomFallback;
-    return nearBottomFn ? { onNearBottom: nearBottomFn, onRefresh, bottomFetchStatus, timelineId } : null;
   }
 
   function createNativeSectionGuard() {
@@ -39487,7 +39919,10 @@
       if (added > 0) sess.emptyPages = 0;
       else if (reqCursor) sess.emptyPages++;
 
-      if (parsed.bottomCursor) {
+      if (parsed.atBottom) {
+        sess.bottomCursor = '';
+        sess.reachedEnd = true;
+      } else if (parsed.bottomCursor) {
         sess.knownBottomCursors.add(parsed.bottomCursor);
         const isTerminalCursor =
           parsed.bottomCursor.startsWith('0|') || parsed.bottomCursor.startsWith('-1|');
@@ -39530,7 +39965,79 @@
       return ingestParsedPayload(sess, parsed, '');
     };
 
-    const requestTimelineNextPage = async () => {
+    const requestTimelineDirectPage = async (sess, myUid, { allowHomeEmergency = false } = {}) => {
+      const canDirect = Boolean(
+        sess &&
+          ((sess.capabilities && sess.capabilities.directPagination) ||
+            (allowHomeEmergency && sess.routeKind === 'home'))
+      );
+      if (!canDirect) return false;
+      if (!sess.lastReqMeta || !sess.bottomCursor || !myUid) return false;
+      const reqCursor = sess.bottomCursor;
+      const method = String(sess.lastReqMeta.method || 'GET').toUpperCase();
+      sess.loading = true;
+      sess.error = '';
+      pushTimelineSessionToStore(sess);
+      try {
+        let reqUrl = sess.lastReqMeta.url;
+        let reqBody = undefined;
+        if (method === 'POST' && sess.lastReqMeta.sendBody && sess.lastReqMeta.sendBody.trim().startsWith('{')) {
+          const bodyObj = JSON.parse(sess.lastReqMeta.sendBody);
+          if (!bodyObj.variables || typeof bodyObj.variables !== 'object') bodyObj.variables = {};
+          bodyObj.variables.cursor = reqCursor;
+          reqBody = JSON.stringify(bodyObj);
+        } else {
+          const u = new URL(sess.lastReqMeta.url, location.origin);
+          const rawVars = u.searchParams.get('variables');
+          const vars = rawVars ? JSON.parse(rawVars) : {};
+          vars.cursor = reqCursor;
+          u.searchParams.set('variables', JSON.stringify(vars));
+          reqUrl = u.toString();
+        }
+        const res = await xApi(reqUrl, {
+          method,
+          body: reqBody,
+          contentType: 'application/json',
+          timeoutMs: 15_000,
+          expectedAccountUid: myUid,
+        });
+        if (getLoggedInUserId() !== myUid || !timelineSessions.has(sess.feedKey)) return false;
+        if (!res.ok || !res.data) {
+          if (res.status === 429) {
+            const nextUntil = res.rateLimitedUntil || Date.now() + 2 * 60_000;
+            timelineRateLimitedUntil = Math.max(timelineRateLimitedUntil, nextUntil);
+            setAccountCooldown(myUid, 'timeline', nextUntil, {
+              handle: getLoggedInHandle(),
+              source: 'direct',
+              reason: 'HTTP 429',
+            });
+            const waitSec = Math.max(5, Math.ceil((nextUntil - Date.now()) / 1000));
+            sess.error = t('likes_rl_err', { sec: waitSec });
+          } else {
+            sess.error = t('likes_net_err');
+          }
+          return false;
+        }
+        resetAccountCooldownStrikes(myUid, 'timeline');
+        const added = ingestParsedTimelinePage(sess, res.data, reqCursor);
+        if (added === 0 && !sess.reachedEnd && sess.bottomCursor && sess.emptyPages < 3) {
+          setTimeout(() => {
+            if (activeMode === 'timeline' && activeTimelineCtx && activeTimelineCtx.feedKey === sess.feedKey) {
+              requestTimelineNextPage({ fromUserClick: false });
+            }
+          }, 260);
+        }
+        return true;
+      } catch (_) {
+        sess.error = t('likes_net_err');
+        return false;
+      } finally {
+        sess.loading = false;
+        pushTimelineSessionToStore(sess);
+      }
+    };
+
+    const requestTimelineNextPage = async ({ fromUserClick = false } = {}) => {
       if (activeMode !== 'timeline' || !activeTimelineCtx) return;
       const sess = timelineSessions.get(activeTimelineCtx.feedKey);
       if (!sess || sess.loading || sess.reachedEnd) return;
@@ -39546,81 +40053,176 @@
         pushTimelineSessionToStore(sess);
         return;
       }
-      if (sess.nativePendingUntil > now) return;
+      if (!fromUserClick && sess.nativePendingUntil > now) return;
 
-      // Priority 1: Classic X native pagination callback (onNearBottom) — 0 scrollY movement, official headers!
+      // Refresh nativeSec if React replaced the hidden <section>
+      if (!activeTimelineCtx.nativeSec || !activeTimelineCtx.nativeSec.isConnected) {
+        const primary = getPrimaryColumn() || document.querySelector('main');
+        const refound = findMasonryTimelineSection(primary, activeTimelineCtx.route && activeTimelineCtx.route.kind);
+        if (refound && refound.nativeSec && refound.nativeSec.isConnected) {
+          activeTimelineCtx.nativeSec = refound.nativeSec;
+          sectionGuard.hide(refound.nativeSec);
+        }
+      }
+
+      // Priority 1: Classic X native pagination callback (fetchBottom / onNearBottom) — 0 scrollY movement, official headers!
       const ctrl = findClassicTimelineController(activeTimelineCtx.nativeSec);
       const expectedTlId =
         (activeTimelineCtx.route && activeTimelineCtx.route.expectedTimelineId) ||
         sess.expectedTimelineId ||
         '';
-      const ctrlMatchesRoute = !expectedTlId || !ctrl || !ctrl.timelineId || ctrl.timelineId === expectedTlId;
-      if (ctrl && ctrlMatchesRoute) {
-        if (ctrl.bottomFetchStatus === 'loading') return;
+      const activeTlId = (ctrl && ctrl.timelineId) || expectedTlId;
+      const isHomeDynamicMatch = Boolean(
+        sess.routeKind === 'home' &&
+          ctrl &&
+          ctrl.timelineId &&
+          /^home-/i.test(ctrl.timelineId) &&
+          ((expectedTlId === 'home-graphQL-latest') === /latest/i.test(ctrl.timelineId))
+      );
+      const ctrlMatchesRoute =
+        !expectedTlId || !ctrl || !ctrl.timelineId || ctrl.timelineId === expectedTlId || isHomeDynamicMatch;
+
+      if (activeTlId && ctrlMatchesRoute) {
+        const reduxSt = getClassicReduxTimelineStatus(activeTlId);
+        if (reduxSt && reduxSt.atBottom) {
+          // Hydrate any remaining Redux entries we missed before marking reachedEnd
+          hydrateSessionFromClassicRedux(sess, activeTimelineCtx.nativeSec, activeTlId);
+          sess.bottomCursor = '';
+          sess.reachedEnd = true;
+          sess.loading = false;
+          sess.nativePendingUntil = 0;
+          pushTimelineSessionToStore(sess);
+          return;
+        }
+      }
+
+      const canNativeFetch = Boolean(
+        ctrl && ctrlMatchesRoute && (typeof ctrl.fetchBottom === 'function' || typeof ctrl.onNearBottom === 'function')
+      );
+      if (canNativeFetch) {
+        if (ctrl.bottomFetchStatus === 'loading' && !fromUserClick) return;
+        const prevCount = sess.entries.length;
+        const prevCursor = sess.bottomCursor;
         sess.loading = true;
         sess.error = '';
-        sess.nativePendingUntil = now + 4500;
+        sess.nativePendingUntil = now + 5000;
         pushTimelineSessionToStore(sess);
-        try {
-          ctrl.onNearBottom();
-          // Safety release if X's native callback was a no-op (e.g. reached end)
-          setTimeout(() => {
-            if (sess.loading && Date.now() >= sess.nativePendingUntil - 200) {
-              sess.loading = false;
-              pushTimelineSessionToStore(sess);
+
+        const settleNativeAttempt = async (rawNativeResult) => {
+          if (activeMode !== 'timeline' || !activeTimelineCtx || activeTimelineCtx.feedKey !== sess.feedKey) {
+            sess.loading = false;
+            sess.nativePendingUntil = 0;
+            return;
+          }
+          const nativeResult =
+            rawNativeResult && typeof rawNativeResult === 'object'
+              ? clonePageDataToSandbox(rawNativeResult)
+              : null;
+          const performed = nativeResult ? nativeResult.performed : undefined;
+          const empty = nativeResult ? nativeResult.empty : undefined;
+
+          // If observeGqlResponse did not capture new entries, pull losslessly from Classic X Redux
+          if (sess.entries.length === prevCount && activeTlId) {
+            hydrateSessionFromClassicRedux(sess, activeTimelineCtx.nativeSec, activeTlId);
+          }
+
+          const postReduxSt = activeTlId ? getClassicReduxTimelineStatus(activeTlId) : null;
+          if (postReduxSt && postReduxSt.atBottom) {
+            sess.bottomCursor = '';
+            sess.reachedEnd = true;
+            sess.loading = false;
+            sess.nativePendingUntil = 0;
+            pushTimelineSessionToStore(sess);
+            return;
+          }
+
+          // Native fetchBottom explicitly refused to run (performed === false)
+          if (performed === false) {
+            sess.loading = false;
+            sess.nativePendingUntil = 0;
+            const ok = await requestTimelineDirectPage(sess, myUid, { allowHomeEmergency: true });
+            if (ok) return;
+            if (empty === true) {
+              sess.bottomCursor = '';
+              sess.reachedEnd = true;
             }
-          }, 4500);
-          return;
+            pushTimelineSessionToStore(sess);
+            return;
+          }
+
+          // Safety release if native request settled without updating session
+          if (sess.loading) {
+            sess.loading = false;
+            sess.nativePendingUntil = 0;
+            if (sess.entries.length === prevCount && sess.bottomCursor === prevCursor) {
+              const ok = await requestTimelineDirectPage(sess, myUid, { allowHomeEmergency: true });
+              if (ok) return;
+            }
+            pushTimelineSessionToStore(sess);
+          }
+        };
+
+        try {
+          if (typeof ctrl.fetchBottom === 'function') {
+            const pr = ctrl.fetchBottom(ctrl.fetchOptions);
+            if (pr && typeof pr.then === 'function') {
+              let settled = false;
+              const fallbackTimer = setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                settleNativeAttempt(null);
+              }, 5500);
+              pr.then(
+                exportToPage((res) => {
+                  if (settled) return;
+                  settled = true;
+                  clearTimeout(fallbackTimer);
+                  setTimeout(() => settleNativeAttempt(res), 80);
+                }),
+                exportToPage(() => {
+                  if (settled) return;
+                  settled = true;
+                  clearTimeout(fallbackTimer);
+                  settleNativeAttempt(null);
+                })
+              );
+              return;
+            }
+          }
+          if (typeof ctrl.onNearBottom === 'function') {
+            ctrl.onNearBottom();
+            setTimeout(() => {
+              if (sess.loading && Date.now() >= sess.nativePendingUntil - 300) {
+                settleNativeAttempt(null);
+              }
+            }, 4800);
+            return;
+          }
         } catch (_) {
           sess.loading = false;
           sess.nativePendingUntil = 0;
         }
       }
 
-      // Priority 2: Direct pagination via captured endpoint + bottomCursor (only for routes verified Direct-capable)
-      if (!sess.capabilities || !sess.capabilities.directPagination) return;
-      if (!sess.lastReqMeta || !sess.bottomCursor) return;
-      if (!myUid) return;
-      const reqCursor = sess.bottomCursor;
-      sess.loading = true;
-      sess.error = '';
-      pushTimelineSessionToStore(sess);
-      try {
-        const u = new URL(sess.lastReqMeta.url, location.origin);
-        const rawVars = u.searchParams.get('variables');
-        const vars = rawVars ? JSON.parse(rawVars) : {};
-        vars.cursor = reqCursor;
-        u.searchParams.set('variables', JSON.stringify(vars));
-        const res = await xApi(u.toString(), {
-          method: sess.lastReqMeta.method || 'GET',
-          contentType: 'application/json',
-          timeoutMs: 15_000,
-          expectedAccountUid: myUid,
-        });
-        if (getLoggedInUserId() !== myUid || !timelineSessions.has(sess.feedKey)) return;
-        if (!res.ok || !res.data) {
-          if (res.status === 429) {
-            const nextUntil = res.rateLimitedUntil || Date.now() + 2 * 60_000;
-            timelineRateLimitedUntil = Math.max(timelineRateLimitedUntil, nextUntil);
-            setAccountCooldown(myUid, 'timeline', nextUntil, {
-              handle: getLoggedInHandle(),
-              source: 'direct',
-              reason: 'HTTP 429',
-            });
-            const waitSec = Math.max(5, Math.ceil((nextUntil - Date.now()) / 1000));
-            sess.error = t('likes_rl_err', { sec: waitSec });
-          } else {
-            sess.error = t('likes_net_err');
-          }
-          return;
-        }
-        resetAccountCooldownStrikes(myUid, 'timeline');
-        ingestParsedTimelinePage(sess, res.data, reqCursor);
-      } catch (_) {
-        sess.error = t('likes_net_err');
-      } finally {
-        sess.loading = false;
-        pushTimelineSessionToStore(sess);
+      // Priority 2: Direct pagination via captured endpoint + bottomCursor (with /home emergency fallback if native unavailable)
+      const directOk = await requestTimelineDirectPage(sess, myUid, { allowHomeEmergency: true });
+      if (!directOk && fromUserClick) {
+        try {
+          console.warn('[X-Enhancer] Masonry loadMore fallback exhausted:', {
+            routeKind: sess.routeKind,
+            feedKey: sess.feedKey,
+            hasSec: Boolean(activeTimelineCtx.nativeSec && activeTimelineCtx.nativeSec.isConnected),
+            hasCtrl: Boolean(ctrl),
+            ctrlTimelineId: ctrl ? ctrl.timelineId : '',
+            expectedTlId,
+            ctrlMatchesRoute,
+            hasFetchBottom: Boolean(ctrl && typeof ctrl.fetchBottom === 'function'),
+            hasOnNearBottom: Boolean(ctrl && typeof ctrl.onNearBottom === 'function'),
+            hasLastReq: Boolean(sess.lastReqMeta),
+            hasCursor: Boolean(sess.bottomCursor),
+            isFirefox: IS_FIREFOX,
+          });
+        } catch (_) {}
       }
     };
 
@@ -39629,11 +40231,11 @@
       layout,
       media,
       actions,
-      onRequestNextPage: () => {
+      onRequestNextPage: (opts) => {
         if (activeMode === 'likes' && activeLikesCtx && activeLikesCtx.route) {
           fetchProfileLikesPage(activeLikesCtx.route, { reset: false });
         } else if (activeMode === 'timeline') {
-          requestTimelineNextPage();
+          requestTimelineNextPage(opts);
         }
       },
       onRetry: () => {
@@ -39641,7 +40243,7 @@
           const il = state.inlineLikes;
           fetchProfileLikesPage(activeLikesCtx.route, { reset: il.items.length === 0 });
         } else if (activeMode === 'timeline') {
-          requestTimelineNextPage();
+          requestTimelineNextPage({ fromUserClick: true });
         }
       },
     });
@@ -39856,8 +40458,16 @@
         }
       }
       const isHomeOp = /^(?:HomeTimeline|HomeLatestTimeline)$/i.test(opName);
+      const isActiveBottomFetch = Boolean(
+        sess.nativePendingUntil > Date.now() &&
+          !isKnownTopCursor &&
+          reqContext !== 'ptr' &&
+          reqContext !== 'poll' &&
+          (!isHomeOp || reqMethod === 'POST')
+      );
       const isTopPoll = Boolean(
         sess.entries.length > 0 &&
+          !isActiveBottomFetch &&
           (isKnownTopCursor ||
             (isHomeOp && !isKnownBottomCursor && (reqContext === 'ptr' || reqContext === 'poll')) ||
             (isHomeOp && reqCursor && !isKnownBottomCursor && reqMethod === 'GET') ||
@@ -39865,13 +40475,30 @@
       );
 
       if (!isTopPoll) {
-        sess.lastReqMeta = { url: urlStr, method: reqMethod, opName };
+        sess.lastReqMeta = { url: urlStr, method: reqMethod, opName, sendBody: typeof sendBody === 'string' ? sendBody : '' };
       }
-      ingestParsedPayload(sess, parsed, reqCursor, { isTopPoll });
+      const prevCursor = sess.bottomCursor;
+      const added = ingestParsedPayload(sess, parsed, reqCursor, { isTopPoll });
 
       if (activeMode === 'timeline' && activeTimelineCtx && activeTimelineCtx.feedKey === feedKey) {
         if (!isTopPoll) pushTimelineSessionToStore(sess);
         syncNewPostsNotice(sess);
+        // Auto-chain next page if a non-terminal bottom page yielded 0 visible items (e.g. ads/tombstones)
+        if (
+          !isTopPoll &&
+          reqCursor &&
+          added === 0 &&
+          !sess.reachedEnd &&
+          sess.bottomCursor &&
+          sess.bottomCursor !== prevCursor &&
+          sess.emptyPages < 3
+        ) {
+          setTimeout(() => {
+            if (activeMode === 'timeline' && activeTimelineCtx && activeTimelineCtx.feedKey === feedKey) {
+              requestTimelineNextPage({ fromUserClick: false });
+            }
+          }, 260);
+        }
       } else if (isHomeOp && /^\/home\/?$/i.test(location.pathname)) {
         // After a tab switch on /home (For You <-> Following), X may mount the new <section>
         // right when HomeTimeline/HomeLatestTimeline resolves; re-sync immediately on next frames.
@@ -40074,7 +40701,7 @@
           }
         });
       } else if (switchedFeed && !sess.savedAnchor) {
-        const sc = document.querySelector('main[role="main"]');
+        const sc = resolveMasonryScrollerEl();
         if (sc) sc.scrollTop = 0;
       }
 
@@ -40144,6 +40771,9 @@
 
     const onConfigChange = (changedKey) => {
       if (changedKey === 'enableMasonryFeed' || changedKey === 'masonryPages' || changedKey === 'all') {
+        if (changedKey === 'enableMasonryFeed' && state.config.enableMasonryFeed && !isSupportedFrontend()) {
+          showToast(t('masonry_xweb_unsupported'));
+        }
         if (!state.config.enableMasonryFeed) {
           deactivate({ restoreWindowScroll: true });
         } else if (activeMode === 'likes' && !isPageEnabled('profileLikes')) {
@@ -46704,6 +47334,9 @@
       step(applyExploreWhatsHappeningHiding);
       step(processProfileMediaTabs);
       step(processProfileLikesTab);
+      if (typeof masonryFeature !== 'undefined' && masonryFeature) {
+        step(() => masonryFeature.syncTimelinePage(parseProfileRoute()));
+      }
     }
     if (full) {
       step(applyFollowListFilter);

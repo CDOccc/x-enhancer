@@ -2277,12 +2277,12 @@
       es: 'Ancho del lienzo',
     },
     set_masonryCanvasMode_d: {
-      'zh-CN': '标准宽屏隐藏右侧栏并保留左侧导航，画布最大化将左侧导航收起为图标条，悬停展开。',
-      'zh-TW': '標準寬螢幕隱藏右側欄並保留左側導覽，畫布最大化將左側導覽收起為圖示條，懸停展開。',
-      en: 'Standard hides the right sidebar and keeps the left nav; Maximize collapses the left nav into an icon rail that expands on hover.',
-      ja: '標準では右サイドバーを非表示にし、最大化では左ナビをアイコンバーに折り畳みます（ホバーで展開）。',
-      ko: '표준은 오른쪽 사이드바를 숨기고 왼쪽 메뉴를 유지하며, 최대화는 왼쪽 메뉴를 아이콘 바로 접고 호버 시 펼칩니다.',
-      es: 'Estándar oculta la barra derecha y mantiene la izquierda; Maximizar contrae la barra izquierda en iconos que se expanden al pasar el cursor.',
+      'zh-CN': '标准宽屏保留两侧面板贴合信息流居中（满屏多列时自动收起右侧栏），画布最大化将左侧导航收起为图标条，悬停展开。',
+      'zh-TW': '標準寬螢幕保留兩側面板貼合資訊流置中（滿屏多欄時自動收起右側欄），畫布最大化將左側導覽收起為圖示條，懸停展開。',
+      en: 'Standard keeps both sidebars hugging the centered feed (auto-hiding the right sidebar when multi-column fills the window). Maximize collapses the left nav into an icon rail that expands on hover.',
+      ja: '標準は両サイドバーを中央のタイムラインに密着表示し、全幅表示時は右サイドバーを自動非表示にします。最大化では左ナビをホバー展開のアイコンバーにします。',
+      ko: '표준은 양쪽 사이드바를 중앙 타임라인에 밀착 배치하고 전체 너비 사용 시 오른쪽 사이드바를 자동 숨김 처리합니다. 최대화는 왼쪽 메뉴를 호버 시 펼쳐지는 아이콘 바로 접습니다.',
+      es: 'Estándar mantiene ambas barras laterales pegadas al contenido centrado (ocultando la derecha al usar todo el ancho). Maximizar contrae la barra izquierda en iconos desplegables al pasar el cursor.',
     },
     set_masonryColumns_t: {
       'zh-CN': '列数',
@@ -14907,26 +14907,29 @@
         overflow-anchor: none !important;
       }
       html.xenh-masonry-wide-std header[role="banner"] {
-        flex-grow: 0 !important;
-        flex-shrink: 0 !important;
+        flex: 1 0 var(--xenh-masonry-nav-w, 275px) !important;
+        align-items: flex-end !important;
       }
       html.xenh-masonry-wide-std main[role="main"] {
-        flex-grow: 1 !important;
-        flex-shrink: 1 !important;
-        align-items: stretch !important;
+        flex: 1 1 var(--xenh-masonry-shell-w, 100%) !important;
+        align-items: flex-start !important;
         min-width: 0 !important;
       }
       html.xenh-masonry-wide-std main[role="main"] > div,
       html.xenh-masonry-wide-std main[role="main"] > div > div,
       html.xenh-masonry-wide-std main[role="main"] > div > div > div {
-        width: 100% !important;
-        max-width: none !important;
+        width: var(--xenh-masonry-shell-w, 100%) !important;
+        max-width: var(--xenh-masonry-shell-w, none) !important;
         min-width: 0 !important;
       }
       html.xenh-masonry-wide-std [data-testid="primaryColumn"] {
-        max-width: none !important;
-        width: 100% !important;
+        width: var(--xenh-masonry-primary-w, 100%) !important;
+        max-width: var(--xenh-masonry-primary-w, none) !important;
         min-width: 0 !important;
+        flex-grow: 0 !important;
+        flex-shrink: 0 !important;
+      }
+      html.xenh-masonry-wide-std.xenh-masonry-full-bleed [data-testid="primaryColumn"] {
         border-right: none !important;
       }
       html.xenh-masonry-wide-std [data-testid="primaryColumn"] > div,
@@ -14937,8 +14940,12 @@
         width: 100% !important;
         min-width: 0 !important;
       }
-      html.xenh-masonry-wide-std [data-testid="sidebarColumn"] {
+      html.xenh-masonry-wide-std:not(.xenh-masonry-show-sidebar) [data-testid="sidebarColumn"] {
         display: none !important;
+      }
+      html.xenh-masonry-wide-std.xenh-masonry-show-sidebar [data-testid="sidebarColumn"] {
+        margin-right: 0 !important;
+        flex-shrink: 0 !important;
       }
       html.xenh-masonry-wide-std [data-testid="primaryColumn"] [data-xenh-masonry-profile-hdr="1"] {
         max-width: 760px !important;
@@ -14947,21 +14954,20 @@
         margin-right: auto !important;
       }
 
-      /* Maximize canvas: collapse left nav to 62px icon rail, hover expands fixed overlay without shifting grid */
+      /* Maximize canvas: collapse left nav to 62px icon rail hugging feed left edge, hover expands fixed overlay */
       html.xenh-masonry-wide-max header[role="banner"] {
-        width: 62px !important;
+        flex: 1 0 62px !important;
         min-width: 62px !important;
-        max-width: 62px !important;
-        align-items: flex-start !important;
+        align-items: flex-end !important;
       }
       html.xenh-masonry-wide-max header[role="banner"] > div {
         width: 62px !important;
         min-width: 62px !important;
+        max-width: 62px !important;
         overflow: visible !important;
       }
       html.xenh-masonry-wide-max header[role="banner"] > div > div {
         width: 62px !important;
-        left: 0 !important;
         overflow: hidden !important;
         z-index: 40 !important;
         transition: width 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease !important;
@@ -37090,9 +37096,10 @@
     let lastLayoutWidth = 0;
     let lastLayoutCols = 0;
     let lastLayoutColWidth = 0;
-    let lastLayoutOffsetX = 0;
+    let lastLayoutShowSidebar = false;
     let lastHasItems = false;
     let lastCardWidthPref = 0;
+    let lastCanvasMode = '';
     let lastRenderedStoreVersion = -1;
     let markedProfileHdr = null;
 
@@ -37149,7 +37156,16 @@
     };
 
     const clearCanvasClasses = () => {
-      document.documentElement.classList.remove('xenh-masonry-wide-std', 'xenh-masonry-wide-max');
+      const root = document.documentElement;
+      root.classList.remove(
+        'xenh-masonry-wide-std',
+        'xenh-masonry-wide-max',
+        'xenh-masonry-show-sidebar',
+        'xenh-masonry-full-bleed'
+      );
+      root.style.removeProperty('--xenh-masonry-nav-w');
+      root.style.removeProperty('--xenh-masonry-primary-w');
+      root.style.removeProperty('--xenh-masonry-shell-w');
       if (markedProfileHdr) {
         markedProfileHdr.removeAttribute('data-xenh-masonry-profile-hdr');
         markedProfileHdr = null;
@@ -37368,76 +37384,153 @@
 
     let colDividerEls = [];
 
-    const syncColumnDividers = (colCount, colW, offsetX, gridW, mode, hasItems) => {
+    const syncColumnDividers = (colCount, colW, mode, hasItems) => {
       if (!stageEl) return;
-      const positions = [];
-      if (hasItems && mode !== 'media' && colCount > 0) {
-        const showOuterBorders = offsetX >= 8;
-        if (showOuterBorders) positions.push(offsetX);
-        for (let i = 1; i < colCount; i++) {
-          positions.push(offsetX + i * colW);
-        }
-        if (showOuterBorders) positions.push(offsetX + gridW - 1);
-      }
-      while (colDividerEls.length > positions.length) {
+      const want = hasItems && mode !== 'media' ? Math.max(0, colCount - 1) : 0;
+      while (colDividerEls.length > want) {
         const el = colDividerEls.pop();
         if (el) el.remove();
       }
-      while (colDividerEls.length < positions.length) {
+      while (colDividerEls.length < want) {
         const d = markMasonryOwn(document.createElement('div'));
         d.className = 'xenh-masonry-col-divider';
         stageEl.appendChild(d);
         colDividerEls.push(d);
       }
-      for (let i = 0; i < positions.length; i++) {
-        colDividerEls[i].style.left = `${positions[i]}px`;
+      for (let i = 0; i < colDividerEls.length; i++) {
+        colDividerEls[i].style.left = `${(i + 1) * colW}px`;
       }
     };
 
-    const computeCenteredGridGeometry = (availW, prefs, itemCount) => {
+    const measureNativeNavWidth = (isMaximize) => {
+      if (isMaximize) return 62;
+      try {
+        const hdrInner = document.querySelector('header[role="banner"] > div');
+        if (hdrInner) {
+          const w = Math.round(hdrInner.getBoundingClientRect().width || 0);
+          if (w >= 56 && w <= 340) return w;
+        }
+      } catch (_) {}
+      return 275;
+    };
+
+    const computeShellAndGridGeometry = (prefs, itemCount) => {
+      const viewportW = document.documentElement.clientWidth || window.innerWidth || 1280;
+      const isMaximize = prefs.masonryCanvasMode === 'maximize';
+      const navW = measureNativeNavWidth(isMaximize);
+      const SCROLLBAR_RESERVE = 18;
+      const SIDEBAR_W = viewportW >= 1100 ? 350 : 290;
+      const SIDEBAR_GAP = 30;
+      const SIDEBAR_TOTAL = SIDEBAR_W + SIDEBAR_GAP;
+      const MAX_COMFORT_COL_W = 560;
+
+      const maxCanvasW = Math.max(280, viewportW - navW - SCROLLBAR_RESERVE);
+      const hasNativeSidebar = Boolean(!isMaximize && document.querySelector('[data-testid="sidebarColumn"]'));
+
       const cardPref = Math.max(260, Math.min(520, Number(prefs.masonryCardWidth) || 360));
       const fixedCols = Number(prefs.masonryColumns) || 0;
       const targetCols =
         fixedCols > 0
-          ? Math.max(1, Math.min(fixedCols, Math.max(1, Math.floor(availW / 240))))
-          : layout.computeAutoColumns(availW, cardPref, 'all');
+          ? Math.max(1, Math.min(fixedCols, Math.max(1, Math.floor(maxCanvasW / 240))))
+          : layout.computeAutoColumns(maxCanvasW, cardPref, 'all');
       const effectiveCols = itemCount > 0 ? Math.min(targetCols, itemCount) : targetCols;
 
-      let maxColW = 560;
-      if (itemCount === 1) {
-        maxColW = Math.max(560, cardPref);
+      let showSidebar = false;
+      let colW = 360;
+
+      if (!hasNativeSidebar) {
+        if (itemCount === 1) {
+          colW = Math.min(maxCanvasW, Math.max(600, cardPref));
+        } else if (itemCount > 1 && itemCount < targetCols) {
+          const desired = Math.min(MAX_COMFORT_COL_W, Math.max(420, cardPref));
+          colW = Math.min(Math.floor(maxCanvasW / effectiveCols), desired);
+        } else if (fixedCols > 0) {
+          colW = Math.min(Math.floor(maxCanvasW / effectiveCols), MAX_COMFORT_COL_W);
+        } else {
+          const maxAutoColW = Math.min(MAX_COMFORT_COL_W, Math.max(480, Math.round(cardPref * 1.35)));
+          colW = Math.min(Math.floor(maxCanvasW / effectiveCols), maxAutoColW);
+        }
+      } else if (itemCount === 1) {
+        colW = Math.min(maxCanvasW, Math.max(600, cardPref));
+        showSidebar = colW + SIDEBAR_TOTAL <= maxCanvasW;
       } else if (itemCount > 1 && itemCount < targetCols) {
-        const fullColW = Math.floor(availW / targetCols);
-        maxColW = Math.min(560, Math.max(420, cardPref, Math.min(fullColW, 520)));
+        const desired = Math.min(MAX_COMFORT_COL_W, Math.max(420, cardPref));
+        const availWithSidebar = maxCanvasW - SIDEBAR_TOTAL;
+        if (effectiveCols * desired <= availWithSidebar) {
+          showSidebar = true;
+          colW = desired;
+        } else if (availWithSidebar >= effectiveCols * Math.min(cardPref, 360)) {
+          showSidebar = true;
+          colW = Math.min(desired, Math.floor(availWithSidebar / effectiveCols));
+        } else {
+          showSidebar = false;
+          colW = Math.min(Math.floor(maxCanvasW / effectiveCols), desired);
+        }
       } else if (fixedCols > 0) {
-        maxColW = 560;
+        const availWithSidebar = maxCanvasW - SIDEBAR_TOTAL;
+        const minComfortW = Math.max(340, Math.min(cardPref, 380));
+        if (availWithSidebar >= effectiveCols * minComfortW) {
+          showSidebar = true;
+          colW = Math.min(MAX_COMFORT_COL_W, Math.floor(availWithSidebar / effectiveCols));
+        } else {
+          showSidebar = false;
+          colW = Math.min(MAX_COMFORT_COL_W, Math.floor(maxCanvasW / effectiveCols));
+        }
       } else {
-        maxColW = Math.min(560, Math.max(480, Math.round(cardPref * 1.35)));
+        const maxAutoColW = Math.min(MAX_COMFORT_COL_W, Math.max(480, Math.round(cardPref * 1.35)));
+        colW = Math.min(Math.floor(maxCanvasW / effectiveCols), maxAutoColW);
+        if (effectiveCols * colW + SIDEBAR_TOTAL <= maxCanvasW) {
+          showSidebar = true;
+        }
       }
 
-      const fitColW = Math.max(180, Math.floor(availW / effectiveCols));
-      const colW = Math.max(180, Math.min(fitColW, maxColW));
+      colW = Math.max(180, colW);
       const gridW = effectiveCols * colW;
-      const offsetX = Math.max(0, Math.floor((availW - gridW) / 2));
-      return { effectiveCols, colW, gridW, offsetX };
+      const isFullBleed = !showSidebar && maxCanvasW - gridW < 24;
+      const borderOverhead = showSidebar || !isFullBleed ? 2 : 1;
+      const primaryOuterW = gridW + borderOverhead;
+      const shellW = primaryOuterW + (showSidebar ? SIDEBAR_TOTAL : 0);
+
+      return {
+        viewportW,
+        navW,
+        effectiveCols,
+        colW,
+        gridW,
+        primaryOuterW,
+        shellW,
+        showSidebar,
+        isFullBleed,
+      };
+    };
+
+    const applyShellMetrics = (geom) => {
+      const root = document.documentElement;
+      root.style.setProperty('--xenh-masonry-nav-w', `${geom.navW}px`);
+      root.style.setProperty('--xenh-masonry-primary-w', `${geom.primaryOuterW}px`);
+      root.style.setProperty('--xenh-masonry-shell-w', `${geom.shellW}px`);
+      root.classList.toggle('xenh-masonry-show-sidebar', geom.showSidebar);
+      root.classList.toggle('xenh-masonry-full-bleed', geom.isFullBleed);
     };
 
     const reflowLayout = ({ force = false, preserveAnchor = true } = {}) => {
       if (!stageEl || !stageWrap || !scrollAdapter) return;
       applyCanvasClasses();
       const prefs = getPrefs();
-      const availW = Math.max(280, Math.floor(stageEl.clientWidth || stageWrap.clientWidth || 600));
       const entries = store.getEntries('all');
       const hasItems = entries.length > 0;
-      const geom = computeCenteredGridGeometry(availW, prefs, entries.length);
+      const geom = computeShellAndGridGeometry(prefs, entries.length);
+      applyShellMetrics(geom);
+
       const needsFullReflow =
         force ||
         hasItems !== lastHasItems ||
-        Math.abs(availW - lastLayoutWidth) >= 2 ||
+        Math.abs(geom.gridW - lastLayoutWidth) >= 2 ||
         geom.effectiveCols !== lastLayoutCols ||
         geom.colW !== lastLayoutColWidth ||
-        geom.offsetX !== lastLayoutOffsetX ||
-        prefs.masonryCardWidth !== lastCardWidthPref;
+        geom.showSidebar !== lastLayoutShowSidebar ||
+        prefs.masonryCardWidth !== lastCardWidthPref ||
+        prefs.masonryCanvasMode !== lastCanvasMode;
 
       if (needsFullReflow) {
         const stickyInset = getStickyInset();
@@ -37452,21 +37545,22 @@
         const res = layout.layoutAll({
           entries,
           getTweet: store.getTweet,
-          containerWidth: availW,
+          containerWidth: geom.gridW,
           columnCount: geom.effectiveCols,
           colWidth: geom.colW,
-          offsetX: geom.offsetX,
+          offsetX: 0,
           contentMode: 'all',
           expandedKeys,
         });
-        lastLayoutWidth = availW;
+        lastLayoutWidth = geom.gridW;
         lastLayoutCols = res.columnCount;
         lastLayoutColWidth = res.colWidth;
-        lastLayoutOffsetX = res.offsetX;
+        lastLayoutShowSidebar = geom.showSidebar;
         lastHasItems = hasItems;
         lastCardWidthPref = prefs.masonryCardWidth;
+        lastCanvasMode = prefs.masonryCanvasMode;
         stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
-        syncColumnDividers(res.columnCount, res.colWidth, res.offsetX, res.gridWidth, 'all', hasItems);
+        syncColumnDividers(res.columnCount, res.colWidth, 'all', hasItems);
 
         if (cardWidthChanged) {
           for (const mounted of mountedCards.values()) {
@@ -37650,8 +37744,9 @@
       lastLayoutWidth = 0;
       lastLayoutCols = 0;
       lastLayoutColWidth = 0;
-      lastLayoutOffsetX = 0;
+      lastLayoutShowSidebar = false;
       lastHasItems = false;
+      lastCanvasMode = '';
       lastRenderedStoreVersion = -1;
     };
 

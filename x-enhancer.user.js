@@ -15603,7 +15603,7 @@
         pointer-events: none;
         transition: opacity 0.16s ease;
       }
-      .xenh-mc-video-wrap.is-playing .xenh-mc-vposter { opacity: 0; }
+      .xenh-mc-video-wrap.is-playing.is-ready .xenh-mc-vposter { opacity: 0; }
       .xenh-mc-vplay-center {
         position: absolute;
         inset: 0;
@@ -35584,11 +35584,29 @@
     let hoveredVideo = null;
     let settleTimer = 0;
     let fastScrolling = false;
+    let playSeq = 0;
+
+    const clearFailedPlayback = (video, seq, source) => {
+      if (seq !== playSeq) return;
+      const st = registered.get(video);
+      if (playingVideo === video) playingVideo = null;
+      if (source === 'manual' && manualVideo === video) manualVideo = null;
+      if (st && st.wrap) {
+        st.wrap.classList.remove('is-playing');
+        if (!video || video.readyState < 2) st.wrap.classList.remove('is-ready');
+      }
+      if (st && typeof st.onSyncUi === 'function') {
+        try {
+          st.onSyncUi();
+        } catch (_) {}
+      }
+    };
 
     const detachSource = (video, { force = false } = {}) => {
       const st = registered.get(video);
       if (!st) return;
       if (!force && isVideoProtectedFromRelease(video)) return;
+      if (playingVideo === video) playSeq++;
       try {
         if (video.currentTime > 0.2) st.savedTime = video.currentTime;
         video.pause();
@@ -35598,7 +35616,7 @@
       warmSet.delete(video);
       if (playingVideo === video) playingVideo = null;
       if (manualVideo === video) manualVideo = null;
-      if (st.wrap) st.wrap.classList.remove('is-playing');
+      if (st.wrap) st.wrap.classList.remove('is-playing', 'is-ready');
     };
 
     const evictIfOverBudget = (keepVideo) => {
@@ -35651,6 +35669,7 @@
       if (!video) return;
       const st = registered.get(video);
       if (st && byUser) st.userPaused = true;
+      if (playingVideo === video) playSeq++;
       try {
         video.pause();
       } catch (_) {}
@@ -35665,7 +35684,10 @@
         if (isVideoProtectedFromRelease(v)) continue;
         pauseVideo(v, { byUser: false });
       }
-      if (playingVideo && playingVideo !== except) playingVideo = null;
+      if (playingVideo && playingVideo !== except) {
+        playSeq++;
+        playingVideo = null;
+      }
     };
 
     const playVideo = (video, { source = 'auto' } = {}) => {
@@ -35692,20 +35714,47 @@
         video.muted = true;
       }
 
+      const seq = ++playSeq;
       playingVideo = video;
       try {
         const p = video.play();
         if (p && typeof p.catch === 'function') {
-          p.catch(() => {
-            if (!video.muted) {
+          p.catch((err) => {
+            if (seq !== playSeq || !video.isConnected || registered.get(video) !== st) return;
+            const errName = err && err.name ? String(err.name) : '';
+            if (errName === 'AbortError' && !video.paused) return;
+            if (!video.muted && (!errName || errName === 'NotAllowedError')) {
               video.muted = true;
+              if (typeof video._xenhSyncVolumeUi === 'function') {
+                try {
+                  video._xenhSyncVolumeUi();
+                } catch (_) {}
+              }
               try {
-                video.play().catch(() => {});
-              } catch (_) {}
+                const p2 = video.play();
+                if (p2 && typeof p2.catch === 'function') {
+                  p2.catch(() => clearFailedPlayback(video, seq, source));
+                }
+              } catch (_) {
+                clearFailedPlayback(video, seq, source);
+              }
+            } else {
+              clearFailedPlayback(video, seq, source);
             }
           });
         }
-      } catch (_) {}
+      } catch (_) {
+        clearFailedPlayback(video, seq, source);
+      }
+    };
+
+    const notifyMediaReset = (video) => {
+      if (!video) return;
+      if (playingVideo === video) {
+        playSeq++;
+        playingVideo = null;
+      }
+      if (manualVideo === video) manualVideo = null;
     };
 
     const pickAutoplayCandidate = () => {
@@ -35773,6 +35822,7 @@
         isGif: Boolean(opts.isGif),
         wrap: opts.wrap || null,
         entryKey: String(opts.entryKey || ''),
+        onSyncUi: typeof opts.onSyncUi === 'function' ? opts.onSyncUi : null,
         lastActiveAt: 0,
         userPaused: false,
         savedTime: 0,
@@ -35824,6 +35874,7 @@
       playVideo,
       pauseVideo,
       pauseAll,
+      notifyMediaReset,
       setHover,
       acquireLightbox,
       releaseLightbox,
@@ -35906,6 +35957,22 @@
       }
     };
 
+    const initCardImage = (img, src, fallback = '') => {
+      img.loading = 'eager';
+      img.decoding = 'async';
+      if (fallback && fallback !== src) {
+        img.addEventListener(
+          'error',
+          () => {
+            if (img.isConnected) img.src = fallback;
+          },
+          { once: true }
+        );
+      }
+      if (src) img.src = src;
+      return img;
+    };
+
     const buildVideoElement = (m, entryKey, tweet, mediaIndex) => {
       const isGif = m.type === 'animated_gif';
       const playUrl =
@@ -35932,10 +35999,8 @@
       if (m.poster) {
         const poster = document.createElement('img');
         poster.className = 'xenh-mc-vposter';
-        poster.src = m.poster;
         poster.alt = '';
-        poster.loading = 'lazy';
-        poster.decoding = 'async';
+        initCardImage(poster, m.poster, m.displayUrl || '');
         wrap.appendChild(poster);
       }
 
@@ -36029,11 +36094,21 @@
       const syncPlayState = () => {
         const playing = !video.paused && !video.ended;
         wrap.classList.toggle('is-playing', playing);
+        if (video.readyState >= 2) wrap.classList.add('is-ready');
         playBtn.replaceChildren(createSvgIcon(playing ? ICONS.pause : ICONS.play, '13px'));
+      };
+      const resetReadyState = () => {
+        wrap.classList.remove('is-ready', 'is-playing');
+        playBtn.replaceChildren(createSvgIcon(ICONS.play, '13px'));
+        if (typeof media.notifyMediaReset === 'function') media.notifyMediaReset(video);
       };
       video.addEventListener('play', syncPlayState);
       video.addEventListener('playing', syncPlayState);
+      video.addEventListener('loadeddata', syncPlayState);
+      video.addEventListener('canplay', syncPlayState);
       video.addEventListener('pause', syncPlayState);
+      video.addEventListener('emptied', resetReadyState);
+      video.addEventListener('error', resetReadyState);
       video.addEventListener('timeupdate', () => {
         if (seek && video.duration > 0) {
           seek.value = String(Math.round((video.currentTime / video.duration) * 1000));
@@ -36052,7 +36127,7 @@
       wrap.addEventListener('mouseenter', () => media.setHover(video, true));
       wrap.addEventListener('mouseleave', () => media.setHover(video, false));
 
-      media.register(video, { src: playUrl, isGif, wrap, entryKey });
+      media.register(video, { src: playUrl, isGif, wrap, entryKey, onSyncUi: syncPlayState });
       return { wrap, video };
     };
 
@@ -36256,11 +36331,11 @@
           } else {
             const img = document.createElement('img');
             img.className = 'xenh-mc-img';
-            img.src = targetColW > 430 ? m.displayUrl || m.poster : m.poster || m.displayUrl;
             img.alt = m.alt || '';
-            img.loading = 'lazy';
-            img.decoding = 'async';
             if (m.focusPos) img.style.objectPosition = m.focusPos;
+            const primarySrc = targetColW > 430 ? m.displayUrl || m.poster : m.poster || m.displayUrl;
+            const fallbackSrc = primarySrc === m.displayUrl ? m.poster || '' : m.displayUrl || '';
+            initCardImage(img, primarySrc, fallbackSrc);
             cell.appendChild(img);
 
             if (m.hlsOnly) {
@@ -36345,10 +36420,8 @@
           if (subTw.avatar) {
             const av = document.createElement('img');
             av.className = 'xenh-mc-avatar';
-            av.src = subTw.avatar;
             av.alt = subTw.authorName;
-            av.loading = 'lazy';
-            av.decoding = 'async';
+            initCardImage(av, subTw.avatar);
             avLink.appendChild(av);
           }
           rail.appendChild(avLink);
@@ -36484,10 +36557,8 @@
           if (tweet.avatar) {
             const av = document.createElement('img');
             av.className = 'xenh-mc-avatar';
-            av.src = tweet.avatar;
             av.alt = tweet.authorName;
-            av.loading = 'lazy';
-            av.decoding = 'async';
+            initCardImage(av, tweet.avatar);
             avLink.appendChild(av);
           }
           hdr.appendChild(avLink);
@@ -36594,10 +36665,8 @@
               if (tweet.avatar) {
                 const av = document.createElement('img');
                 av.className = 'xenh-mc-media-author-av';
-                av.src = tweet.avatar;
                 av.alt = '';
-                av.loading = 'lazy';
-                av.decoding = 'async';
+                initCardImage(av, tweet.avatar);
                 ov.appendChild(av);
               }
               const nm = document.createElement('span');
@@ -36622,10 +36691,8 @@
             if (tweet.quoted.avatar) {
               const qAv = document.createElement('img');
               qAv.className = 'xenh-mc-quote-av';
-              qAv.src = tweet.quoted.avatar;
               qAv.alt = '';
-              qAv.loading = 'lazy';
-              qAv.decoding = 'async';
+              initCardImage(qAv, tweet.quoted.avatar);
               qHdr.appendChild(qAv);
             }
             const qName = document.createElement('span');
@@ -36660,10 +36727,8 @@
             if (tweet.card.imgUrl) {
               const limg = document.createElement('img');
               limg.className = 'xenh-mc-linkcard-img';
-              limg.src = tweet.card.imgUrl;
               limg.alt = '';
-              limg.loading = 'lazy';
-              limg.decoding = 'async';
+              initCardImage(limg, tweet.card.imgUrl);
               lc.appendChild(limg);
             }
             const lbody = document.createElement('div');
@@ -37733,6 +37798,7 @@
           }
         }
         stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
+        scheduleWindowRender();
         maybePrefetchNextPage();
       }
     };

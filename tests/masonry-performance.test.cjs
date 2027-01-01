@@ -21,8 +21,8 @@ test('column thresholds drive author, body, quote, conversation and media estima
     const m=engine.cardMetrics(width);
     assert.deepEqual([m.avatar,m.body,m.header],[avatar,body,header]);
     const post={id:'a',text:'one\ntwo',media:[{width:640,height:360}],quoted:{text:'short'}};
-    const media=engine.computeMediaBoxMetrics(post,width,'all');
-    const sub=engine.computeMediaBoxMetrics(post,width,'all',true);
+    const media=engine.computeMediaBoxMetrics(post,width);
+    const sub=engine.computeMediaBoxMetrics(post,width,true);
     assert.equal(media.width,body-2);
     assert.equal(sub.width,width-2*m.pad-avatar-8-2);
     const entries=[{key:'a',tweetId:'a'},{key:'b',tweetId:'a',kind:'thread',threadTweetIds:['a','b','c','d']}];
@@ -99,11 +99,11 @@ test('manual priority, pause, throttling, offscreen eviction, background and cle
     ${region('  function createMediaPlaybackController(', '  function createMasonryCardRenderer(')}
     return createMediaPlaybackController({getAutoplayEnabled:enabled});
   `)(document,{innerWidth:1280,innerHeight:900},{connection},fn=>(next=fn,1),()=>{next=null},()=>auto);
-  function video(top) {
+  function video(top, isGif=true) {
     const v={top,isConnected:true,paused:true,pause(){this.paused=true},play(){this.paused=false},
       getBoundingClientRect(){return {top:this.top,bottom:this.top+200,height:200,width:200,left:0,right:200}},
       setAttribute(k,v){this[k]=v},getAttribute(k){return this[k]},removeAttribute(k){delete this[k]},load(){}};
-    media.register(v,{src:'fixture',isGif:true});
+    media.register(v,{src:isGif?'fixture':'movie',isGif});
     return v;
   }
   const a=video(300), b=video(600);
@@ -136,6 +136,35 @@ test('manual priority, pause, throttling, offscreen eviction, background and cle
   assert.equal(media.getStats().warm,0);
   media.unregister(a);
   media.unregister(b);
+  document.hidden=false;
+  const inline=video(300,false);
+  media.playVideo(inline,{source:'manual'});
+  inline.currentTime=8;
+  media.acquireLightbox(null);
+  media.scheduleEvaluate({immediate:true});
+  assert.equal(inline.paused,true);
+  const preview=video(300,false);
+  media.acquireLightbox(preview);
+  assert.equal(media.getSavedTime(preview),8);
+  preview.readyState=2;
+  preview.currentTime=15;
+  media.releaseLightbox(preview,true);
+  media.acquireLightbox(null);
+  assert.equal(inline.currentTime,15);
+  assert.equal(inline.paused,true);
+  assert.equal(preview.src,undefined);
+  media.releaseLightbox(null);
+  settle();
+  assert.equal(inline.paused,false);
+  media.unregister(inline);
   assert.equal(listeners.size,0);
   assert.deepEqual(media.getStats(),{registered:0,warm:0,playing:0});
+});
+
+test('preview follows conversation order, skips masked rows and keeps the focal post once',()=>{
+  const sequence=Function('canShowTweet',region('  function masonryMediaSequence(', '  function bindPreviewZoom(')+';return masonryMediaSequence')(t=>!!t && !t.masked);
+  const entries=[{key:'a',tweetId:'3',threadTweetIds:['1','2','3']},{key:'b',tweetId:'4'}];
+  const result=sequence({getEntries:mode=>{assert.equal(mode,'media');return entries},
+    getTweet:id=>({id,masked:id==='2',media:[{},{}]})});
+  assert.deepEqual(result.map(r=>r.key+r.tweet.id),['a1','a3','b4']);
 });

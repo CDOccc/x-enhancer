@@ -2550,14 +2550,6 @@
       ko: '접기',
       es: 'Mostrar menos',
     },
-    masonry_no_media: {
-      'zh-CN': '当前已加载的推文中暂无图片或视频。',
-      'zh-TW': '目前已載入的貼文中暫無圖片或影片。',
-      en: 'No photos or videos in the loaded posts yet.',
-      ja: '読み込み済みのポストに画像や動画はありません。',
-      ko: '불러온 게시물에 사진이나 동영상이 아직 없습니다.',
-      es: 'Aún no hay fotos ni videos en las publicaciones cargadas.',
-    },
     masonry_lb_view_orig: {
       'zh-CN': '查看原图',
       'zh-TW': '檢視原圖',
@@ -3261,6 +3253,8 @@
     likes_prev_img: { 'zh-CN': '上一张', 'zh-TW': '上一張', en: 'Previous', ja: '前へ', ko: '이전', es: 'Anterior' },
     likes_next_img: { 'zh-CN': '下一张', 'zh-TW': '下一張', en: 'Next', ja: '次へ', ko: '다음', es: 'Siguiente' },
     likes_close_preview: { 'zh-CN': '关闭预览', 'zh-TW': '關閉預覽', en: 'Close preview', ja: 'プレビューを閉じる', ko: '미리보기 닫기', es: 'Cerrar vista previa' },
+    masonry_preview: { 'zh-CN': '媒体预览', 'zh-TW': '媒體預覽', en: 'Media preview', ja: 'メディアプレビュー', ko: '미디어 미리보기', es: 'Vista previa multimedia' },
+    masonry_reply: { 'zh-CN': '回复', 'zh-TW': '回覆', en: 'Reply', ja: '返信', ko: '답글', es: 'Responder' },
     vp_play_pause: { 'zh-CN': '播放 / 暂停', 'zh-TW': '播放 / 暫停', en: 'Play / Pause', ja: '再生 / 一時停止', ko: '재생 / 일시정지', es: 'Reproducir / Pausar' },
     vp_play: { 'zh-CN': '播放', 'zh-TW': '播放', en: 'Play', ja: '再生', ko: '재생', es: 'Reproducir' },
     vp_pause: { 'zh-CN': '暂停', 'zh-TW': '暫停', en: 'Pause', ja: '一時停止', ko: '일시정지', es: 'Pausar' },
@@ -10253,6 +10247,7 @@
           const nextLocale = detectUserLocale();
           if (nextLocale !== (renderedUiLocale || cachedActiveLocale) && typeof onUiLanguageChanged === 'function') {
             onUiLanguageChanged();
+            if (state.config.enableMasonryFeed) masonryFeature.onConfigChange('language');
           }
         }
       }
@@ -15357,9 +15352,6 @@
         box-sizing: border-box;
         width: 100%;
       }
-      .xenh-masonry-root.is-media-only .xenh-masonry-stage-wrap {
-        padding: 12px 16px 32px;
-      }
       .xenh-masonry-stage {
         position: relative;
         width: 100%;
@@ -15405,15 +15397,6 @@
       }
       .xenh-masonry-card:hover {
         background: var(--xenh-masonry-hover-bg, rgba(255, 255, 255, 0.03));
-      }
-      .xenh-masonry-root.is-media-only .xenh-masonry-card {
-        padding: 0;
-        border-bottom: none;
-        background: transparent;
-        overflow: visible;
-      }
-      .xenh-masonry-root.is-media-only .xenh-masonry-card:hover {
-        background: transparent;
       }
 
       .xenh-mc-repost,
@@ -15688,45 +15671,6 @@
         background: rgba(128, 128, 128, 0.1);
         overflow: hidden;
       }
-      .xenh-masonry-root.is-media-only .xenh-mc-media {
-        margin-top: 0;
-        border-radius: 14px;
-      }
-      .xenh-mc-media-author-ov {
-        position: absolute;
-        left: 0;
-        right: 0;
-        top: 0;
-        z-index: 4;
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        padding: 8px 10px 20px;
-        background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72), transparent);
-        color: #fff;
-        text-decoration: none;
-        font-size: 12px;
-        font-weight: 700;
-        opacity: 0;
-        transition: opacity 0.16s ease;
-      }
-      .xenh-masonry-card:hover .xenh-mc-media-author-ov,
-      .xenh-mc-media-author-ov:focus-visible {
-        opacity: 1;
-      }
-      .xenh-mc-media-author-av {
-        width: 20px;
-        height: 20px;
-        border-radius: 9999px;
-        object-fit: cover;
-        flex-shrink: 0;
-        background: rgba(255, 255, 255, 0.2);
-      }
-      .xenh-mc-media-author-name {
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
       .xenh-mc-media-grid {
         display: grid;
         gap: 2px;
@@ -15739,6 +15683,24 @@
       .xenh-mc-media-grid.is-count-3 > :first-child { grid-row: span 2; }
       .xenh-mc-media-grid.is-count-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
 
+      .xenh-mc-video-preview {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        z-index: 5;
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        border: 0;
+        color: #fff;
+        background: rgba(0,0,0,.65);
+        cursor: pointer;
+        opacity: 0;
+      }
+      .xenh-mc-media-cell:hover .xenh-mc-video-preview,
+      .xenh-mc-video-preview:focus-visible { opacity: 1; }
       .xenh-mc-media-cell {
         position: relative;
         width: 100%;
@@ -16008,10 +15970,6 @@
         min-height: 20px;
         width: 100%;
         max-width: 100%;
-      }
-      .xenh-masonry-root.is-media-only .xenh-mc-actions {
-        margin-top: 6px;
-        padding: 0 2px;
       }
       .xenh-mc-act-slot {
         display: flex;
@@ -16340,18 +16298,15 @@
         font-size: 12.5px;
         color: var(--xenh-muted, rgb(113, 118, 123));
       }
+      .xenh-mlb-side-foot .xenh-mc-act-slot { flex: 1 1 0; }
+      .xenh-mlb-side-foot .xenh-mc-act { max-width: 100%; }
+      .xenh-mlb-side-foot .xenh-mc-act-cnt { overflow: hidden; text-overflow: ellipsis; }
       .xenh-mlb-side-foot {
         padding: 12px 14px;
         border-top: 1px solid var(--xenh-border, rgba(255, 255, 255, 0.14));
         display: flex;
         flex-direction: column;
         gap: 10px;
-      }
-      .xenh-mlb-act-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
       }
       .xenh-mlb-native-btn {
         width: 100%;
@@ -35081,7 +35036,6 @@
 
   function createMasonryLayoutEngine() {
     const ALL_MODE_GAP = 0;
-    const MEDIA_MODE_GAP = 10;
     const TALL_IMAGE_MAX_RATIO = 1.8;
 
     let columns = [];
@@ -35097,12 +35051,11 @@
     let gridWidth = 360;
     let offsetX = 0;
     let gap = ALL_MODE_GAP;
-    let contentMode = 'all';
     let totalHeight = 0;
     let shortestColumnBottom = 0;
 
-    const makeCacheKey = (key, cw, mode, expanded, rev = 0) =>
-      `${key}|${Math.round(cw)}|${mode}|${expanded ? 1 : 0}|${rev}`;
+    const makeCacheKey = (key, cw, expanded, rev = 0) =>
+      `${key}|${Math.round(cw)}|${expanded ? 1 : 0}|${rev}`;
 
     const setCachedHeight = (cacheKey, h) => {
       heightCache.delete(cacheKey);
@@ -35113,12 +35066,12 @@
       heightCache.set(cacheKey, h);
     };
 
-    const computeAutoColumns = (availWidth, targetWidth, mode) => {
+    const computeAutoColumns = (availWidth, targetWidth) => {
       const w = Math.max(240, Number(availWidth) || 600);
       const tw = Math.max(240, Math.min(540, Number(targetWidth) || 360));
-      const g = mode === 'media' ? MEDIA_MODE_GAP : ALL_MODE_GAP;
+      const g = ALL_MODE_GAP;
       const raw = Math.max(1, Math.floor((w + g) / (tw + g)));
-      const maxAuto = mode === 'media' ? 14 : 8;
+      const maxAuto = 8;
       return Math.max(1, Math.min(maxAuto, raw));
     };
 
@@ -35131,10 +35084,10 @@
       return { wide, narrow, avatar, pad, body, header: wide || thread ? 22 : avatar + 4 };
     };
 
-    const computeMediaBoxMetrics = (tweet, cw, mode = contentMode, thread = false) => {
+    const computeMediaBoxMetrics = (tweet, cw, thread = false) => {
       const media = tweet && Array.isArray(tweet.media) ? tweet.media : [];
       if (media.length === 0) return { width: 0, height: 0, ratio: 0, isTall: false, isPortraitBox: false };
-      const innerW = Math.max(120, (mode === 'media' ? cw : cardMetrics(cw, thread).body) - 2);
+      const innerW = Math.max(120, cardMetrics(cw, thread).body - 2);
       if (media.length === 1) {
         const m = media[0];
         const mw = Number(m.width) || 0;
@@ -35200,12 +35153,9 @@
       }
       return Math.min(maxLines, lines) * 20;
     };
-    const estimateCardHeight = (entry, tweet, cw, mode, expanded, getTweet) => {
+    const estimateCardHeight = (entry, tweet, cw, expanded, getTweet) => {
       if (!tweet) return 120;
-      const mediaMetrics = computeMediaBoxMetrics(tweet, cw, mode);
-      if (mode === 'media') {
-        return Math.max(100, mediaMetrics.height + 28);
-      }
+      const mediaMetrics = computeMediaBoxMetrics(tweet, cw);
       if (entry.kind === 'thread' && Array.isArray(entry.threadTweetIds) && entry.threadTweetIds.length >= 2) {
         const ids = entry.threadTweetIds;
         const shown = ids.length > 3 ? [ids[0], ids[ids.length - 1]] : ids;
@@ -35214,7 +35164,7 @@
         for (const id of shown) {
           const sub = getTweet?.(id);
           if (!sub) continue;
-          const mediaH = computeMediaBoxMetrics(sub, cw, mode, true).height;
+          const mediaH = computeMediaBoxMetrics(sub, cw, true).height;
           th += Math.max(m.avatar, m.header + textHeight(sub, m.body, 4)
             + (mediaH ? mediaH + 10 : 0) + (sub.visibility?.softInterventionText ? 36 : 0)) + 10;
         }
@@ -35261,12 +35211,12 @@
       if (!entry || itemByKey.has(entry.key)) return null;
       const expanded = Boolean(expandedKeys && expandedKeys.has(entry.key));
       const revision = entry.layoutRevision || 0;
-      const cKey = makeCacheKey(entry.key, colWidth, contentMode, expanded, revision);
+      const cKey = makeCacheKey(entry.key, colWidth, expanded, revision);
       const cachedH = heightCache.get(cKey);
       const h =
         typeof cachedH === 'number' && cachedH > 40
           ? cachedH
-          : estimateCardHeight(entry, tweet, colWidth, contentMode, expanded, getTweet);
+          : estimateCardHeight(entry, tweet, colWidth, expanded, getTweet);
       const col = pickShortestColumn();
       const colArr = columns[col];
       const top = colArr.length > 0 ? colBottoms[col] + gap : 0;
@@ -35296,12 +35246,10 @@
       colWidth: explicitColW,
       offsetX: explicitOffsetX,
       gap: nextGap,
-      contentMode: nextMode = 'all',
       expandedKeys,
     }) => {
       layoutEpoch++;
-      contentMode = nextMode === 'media' ? 'media' : 'all';
-      const defaultGap = contentMode === 'media' ? MEDIA_MODE_GAP : ALL_MODE_GAP;
+      const defaultGap = ALL_MODE_GAP;
       gap = nextGap !== undefined ? Math.max(0, Number(nextGap) || 0) : defaultGap;
       containerWidth = Math.max(260, Math.floor(Number(nextContainerW) || 600));
       columnCount = Math.max(1, Math.min(14, Math.floor(Number(nextCols) || 1)));
@@ -35363,7 +35311,7 @@
         const nextH = Math.max(60, Math.round(Number(rawH) || 0));
         const expanded = Boolean(expandedKeys && expandedKeys.has(key));
         if (!Number.isFinite(rawH) || rawH <= 40) continue;
-        const cKey = makeCacheKey(key, colWidth, contentMode, expanded, item.revision);
+        const cKey = makeCacheKey(key, colWidth, expanded, item.revision);
         if (item.height === nextH && item.measured && heightCache.get(cKey) === nextH) continue;
         setCachedHeight(cKey, nextH);
         item.measured = true;
@@ -35483,7 +35431,6 @@
         gridWidth,
         offsetX,
         gap,
-        contentMode,
         totalHeight,
         shortestColumnBottom,
         itemCount: itemByKey.size,
@@ -35866,6 +35813,26 @@
     return { toggle, clear: () => pending.clear() };
   }
 
+  function findMasonryReplyButton(id) {
+    if (!/^\d+$/.test(id) || document.querySelector('[role="dialog"]')) return null;
+    const matches = [];
+    for (const article of document.querySelectorAll('main li[data-index] article, main [data-testid="cellInnerDiv"] article')) {
+      if (article.closest('#xenh-masonry-host, #xenh-profile-likes-feed')) continue;
+      const ids = new Set();
+      for (const link of article.querySelectorAll('a[href*="/status/"]')) {
+        if (link.closest('article') !== article || link.origin !== location.origin) continue;
+        const match = link.pathname.match(/^\/[^/]+\/status\/(\d+)\/?$/);
+        if (match) ids.add(match[1]);
+      }
+      if (ids.size !== 1 || !ids.has(String(id))) continue;
+      for (const icon of article.querySelectorAll('button[data-testid="reply"], button use[href="#icon-reply"]')) {
+        const btn = icon.closest('button');
+        if (btn.closest('article') === article && !btn.disabled && btn.ariaDisabled !== 'true') matches.push(btn);
+      }
+    }
+    return matches.length === 1 ? matches[0] : null;
+  }
+
   function createMasonryActions({ store, getSpaContext }) {
     const queue = createViewerQueue(store, sendViewerIntent);
     let activePopoverCleanup = null;
@@ -35930,7 +35897,7 @@
       }
 
       menu.style.visibility = 'hidden';
-      document.body.appendChild(menu);
+      (anchorBtn.closest('#xenh-masonry-lightbox') || document.body).appendChild(menu);
       const rect = anchorBtn.getBoundingClientRect();
       const mw = menu.offsetWidth || 200;
       const mh = menu.offsetHeight || 90;
@@ -35947,13 +35914,24 @@
 
       anchorBtn.setAttribute('aria-expanded', 'true');
       activePopoverAnchor = anchorBtn;
+      const menuButtons = [...menu.querySelectorAll('[role=menuitem]')];
+      menuButtons[0]?.focus({ preventScroll: true });
 
       const onOutside = (ev) => {
         if (menu.contains(ev.target) || anchorBtn.contains(ev.target)) return;
         closePopover();
       };
       const onKey = (ev) => {
-        if (ev.key === 'Escape') closePopover();
+        if (!['Escape', 'ArrowDown', 'ArrowUp', 'Tab'].includes(ev.key)) return;
+        ev.stopImmediatePropagation();
+        ev.preventDefault();
+        if (ev.key === 'Escape' || ev.key === 'Tab') {
+          closePopover();
+          anchorBtn.focus({ preventScroll: true });
+        } else {
+          const i = menuButtons.indexOf(document.activeElement);
+          menuButtons[(i + menuButtons.length + (ev.key === 'ArrowDown' ? 1 : -1)) % menuButtons.length]?.focus();
+        }
       };
       const onCloseEvt = () => closePopover();
       const mainEl = document.querySelector('main[role="main"]');
@@ -36021,7 +35999,27 @@
       );
     };
 
+    let replyTimer = 0;
+    const cancelReply = () => {
+      clearTimeout(replyTimer);
+      replyTimer = 0;
+    };
+    const reply = (tweet) => {
+      if (replyTimer) return;
+      const btn = findMasonryReplyButton(tweet.id);
+      if (!btn) return navigateSpa(tweet.tweetPath);
+      const url = location.href;
+      replyTimer = setTimeout(() => {
+        cancelReply();
+        if (location.href === url && store.getTweet(tweet.id) === tweet && !document.querySelector('[role="dialog"]')) {
+          navigateSpa(tweet.tweetPath);
+        }
+      }, 1400);
+      btn.click();
+    };
+
     return {
+      reply, cancelReply,
       toggleLike,
       toggleRetweet,
       toggleBookmark,
@@ -36050,11 +36048,13 @@
     let playingVideo = null;
     let manualVideo = null;
     let lightboxVideo = null;
+    let previewOpen = false;
+    const previewTimes = new Map();
     let hoveredVideo = null;
     let settleTimer = 0;
     let fastScrolling = false;
     let playSeq = 0;
-    const canAutoplay = () => !document.hidden && !lightboxVideo &&
+    const canAutoplay = () => !document.hidden && !previewOpen &&
       !navigator.connection?.saveData && getAutoplayEnabled();
 
     const clearFailedPlayback = (video, seq, source) => {
@@ -36188,7 +36188,7 @@
     const playVideo = (video, { source = 'auto' } = {}) => {
       const st = registered.get(video);
       if (!st || !video.isConnected) return;
-      if (lightboxVideo && video !== lightboxVideo) return;
+      if (previewOpen && video !== lightboxVideo) return;
       if (document.hidden) return;
       if ((source === 'auto' || source === 'hover') &&
           (!canAutoplay() || fastScrolling || st.userPaused || manualVideo)) return;
@@ -36271,7 +36271,7 @@
     const evaluateVideos = () => {
       settleTimer = 0;
       fastScrolling = false;
-      if (document.hidden || lightboxVideo) return;
+      if (document.hidden || previewOpen) return;
       for (const video of warmSet) {
         if (isVideoProtectedFromRelease(video)) {
           pauseAll({ except: video });
@@ -36306,7 +36306,7 @@
         pauseVideo(playingVideo, { byUser: false });
       }
       if (settleTimer) clearTimeout(settleTimer);
-      if (!registered.size || document.hidden || lightboxVideo) return;
+      if (!registered.size || document.hidden || previewOpen) return;
       settleTimer = setTimeout(evaluateVideos, immediate ? 20 : 120);
     };
 
@@ -36372,18 +36372,42 @@
     };
 
     const acquireLightbox = (video) => {
+      previewOpen = true;
       pauseAll({ except: video });
       lightboxVideo = video;
-      if (video) playVideo(video, { source: 'lightbox' });
+      const st = registered.get(video);
+      if (!st) return;
+      if (!st.isGif) {
+        for (const [v, other] of registered) {
+          if (v !== video && other.src === st.src) st.savedTime = v.currentTime || other.savedTime;
+        }
+        st.savedTime = previewTimes.get(st.src) ?? st.savedTime;
+      }
+      playVideo(video, { source: 'lightbox' });
     };
 
-    const releaseLightbox = (video) => {
+    const releaseLightbox = (video, switching = false) => {
       if (video && lightboxVideo === video) {
+        const st = registered.get(video);
+        if (st && !st.isGif && video.readyState >= 1) {
+          const time = video.ended ? 0 : video.currentTime;
+          previewTimes.set(st.src, time);
+          for (const [v, other] of registered) {
+            if (v === video || other.src !== st.src) continue;
+            other.savedTime = time;
+            if (warmSet.has(v)) {
+              try { v.currentTime = time; } catch (_) {}
+            }
+          }
+        }
         unregister(video);
         lightboxVideo = null;
       } else if (!video) {
         lightboxVideo = null;
       }
+      if (switching) return;
+      previewOpen = false;
+      previewTimes.clear();
       scheduleEvaluate({ immediate: true });
     };
 
@@ -36467,6 +36491,8 @@
         playingVideo = null;
         manualVideo = null;
         lightboxVideo = null;
+        previewOpen = false;
+        previewTimes.clear();
         hoveredVideo = null;
       },
     };
@@ -36587,627 +36613,7 @@
       return { wrap, video };
     };
 
-    const renderCard = ({ entry, tweet, colWidth, contentMode, near = true }) => {
-      const initCardImage = (img, src, fallback = '') => prepareImage(img, src, fallback, near);
-      const isMediaOnly = contentMode === 'media';
-      const card = markMasonryOwn(document.createElement('article'));
-      card.className = 'xenh-masonry-card';
-      applyMasonryCardMetrics(card, layout, colWidth);
-      card.setAttribute('data-xenh-mc-key', entry.key);
-      card.setAttribute('data-xenh-mc-tid', tweet.id);
-      card.style.width = `${colWidth}px`;
-      const ownedVideos = [];
-      let mediaBoxEl = null;
-
-      const onFocusIn = () => onPinChange && onPinChange(entry.key, 'focus', true);
-      const onFocusOut = (ev) => {
-        if (!card.contains(ev.relatedTarget)) {
-          onPinChange && onPinChange(entry.key, 'focus', false);
-        }
-      };
-      card.addEventListener('focusin', onFocusIn);
-      card.addEventListener('focusout', onFocusOut);
-
-      // Clicking blank tweet area opens native tweet detail (matches native X article behavior)
-      card.addEventListener('click', (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-        const tgt = e.target;
-        if (
-          tgt &&
-          tgt.closest &&
-          tgt.closest('a, button, input, video, .xenh-mc-media, .xenh-mc-quote, .xenh-mc-actions')
-        ) {
-          return;
-        }
-        try {
-          const sel = window.getSelection();
-          if (sel && !sel.isCollapsed && sel.toString().trim()) return;
-        } catch (_) {}
-        actions.navigateSpa(tweet.tweetPath);
-      });
-
-      const authorPath = tweet.authorHandle ? `/${tweet.authorHandle}` : tweet.tweetPath;
-
-      const isThreadCard =
-        !isMediaOnly &&
-        entry.kind === 'thread' &&
-        Array.isArray(entry.threadTweetIds) &&
-        entry.threadTweetIds.length >= 2;
-
-      const buildMoreBtnForTweet = (targetTweet) => {
-        const moreBtn = document.createElement('button');
-        moreBtn.type = 'button';
-        moreBtn.className = 'xenh-mc-more-btn';
-        moreBtn.setAttribute('data-xenh-mc-act', 'more');
-        moreBtn.setAttribute('aria-haspopup', 'menu');
-        moreBtn.setAttribute('aria-expanded', 'false');
-        moreBtn.setAttribute('aria-label', t('masonry_more_btn'));
-        moreBtn.setAttribute('data-xenh-tip', t('masonry_more_btn'));
-        moreBtn.appendChild(createSvgIcon(ICONS.moreDots, '17.5px'));
-        moreBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          hideHoverTooltip();
-          const cleanUrl = `https://x.com${targetTweet.tweetPath}`;
-          const items = [
-            {
-              icon: ICONS.externalLink,
-              label: t('likes_view_post'),
-              onSelect: () => actions.navigateSpa(targetTweet.tweetPath),
-            },
-            {
-              icon: ICONS.link,
-              label: t('copy_tweet_link'),
-              onSelect: () => actions.copyTweetLink(targetTweet),
-            },
-            {
-              icon: ICONS.externalLink,
-              label: t('likes_open_new_tab'),
-              onSelect: () => {
-                if (isSafeHttpUrl(cleanUrl)) window.open(cleanUrl, '_blank', 'noopener,noreferrer');
-              },
-            },
-          ];
-          const myUid = getLoggedInUserId();
-          const myHandle = getLoggedInHandle();
-          const isSelf =
-            (myUid && targetTweet.authorId && targetTweet.authorId === myUid) ||
-            (myHandle &&
-              targetTweet.authorHandle &&
-              targetTweet.authorHandle.toLowerCase() === myHandle);
-          if (!isSelf && targetTweet.authorId) {
-            const blockInfo = {
-              userId: targetTweet.authorId,
-              screenName: targetTweet.authorHandle,
-              name: targetTweet.authorName,
-            };
-            const alreadyBlocked = isUserBlockedNow(blockInfo);
-            const hLbl = targetTweet.authorHandle
-              ? `@${targetTweet.authorHandle}`
-              : targetTweet.authorName || targetTweet.authorId;
-            items.push({
-              icon: ICONS.block,
-              label: alreadyBlocked
-                ? t('masonry_unblock_user', { handle: hLbl })
-                : t('masonry_block_user', { handle: hLbl }),
-              danger: !alreadyBlocked,
-              onSelect: async () => {
-                if (isUserBlockedNow(blockInfo)) {
-                  await executeUnblockUser(blockInfo);
-                } else {
-                  await executeBlockUser(blockInfo, 'manual');
-                }
-              },
-            });
-          }
-          actions.openPopover(moreBtn, items);
-        });
-        return moreBtn;
-      };
-
-      const buildAuthorInlineLine = (targetTweet) => {
-        const tAuthorPath = targetTweet.authorHandle ? `/${targetTweet.authorHandle}` : targetTweet.tweetPath;
-        const authorLine = document.createElement('div');
-        authorLine.className = 'xenh-mc-author-inline';
-
-        const nameA = document.createElement('a');
-        nameA.className = 'xenh-mc-name';
-        nameA.href = tAuthorPath;
-        nameA.textContent = targetTweet.authorName || targetTweet.authorHandle;
-        nameA.addEventListener('click', (e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-          e.preventDefault();
-          e.stopPropagation();
-          actions.navigateSpa(tAuthorPath);
-        });
-        authorLine.appendChild(nameA);
-
-        if (targetTweet.verified) {
-          const vSvg = createSvgIcon(ICONS.verified, '15px');
-          vSvg.style.color =
-            targetTweet.verifiedType === 'Business' ? 'rgb(226, 183, 25)' : 'rgb(29, 155, 240)';
-          vSvg.style.flexShrink = '0';
-          authorLine.appendChild(vSvg);
-        }
-
-        if (targetTweet.authorHandle) {
-          const hA = document.createElement('a');
-          hA.className = 'xenh-mc-handle';
-          hA.href = tAuthorPath;
-          hA.textContent = `@${targetTweet.authorHandle}`;
-          hA.addEventListener('click', (e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-            e.preventDefault();
-            e.stopPropagation();
-            actions.navigateSpa(tAuthorPath);
-          });
-          authorLine.appendChild(hA);
-        }
-
-        if (targetTweet.createdAt) {
-          const rt = formatTweetRelativeTime(targetTweet.createdAt);
-          if (rt && rt.shortText) {
-            const dot = document.createElement('span');
-            dot.className = 'xenh-mc-dot';
-            dot.textContent = '·';
-            authorLine.appendChild(dot);
-            const tm = document.createElement('a');
-            tm.className = 'xenh-mc-time';
-            tm.href = targetTweet.tweetPath;
-            tm.textContent = rt.shortText;
-            if (rt.fullText) tm.title = rt.fullText;
-            tm.addEventListener('click', (e) => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-              e.preventDefault();
-              e.stopPropagation();
-              actions.navigateSpa(targetTweet.tweetPath);
-            });
-            authorLine.appendChild(tm);
-          }
-        }
-        return authorLine;
-      };
-
-      const threadMediaRefs = [];
-      const buildMediaBoxForTweet = (targetTweet, targetColW, targetMode) => {
-        const metrics = layout.computeMediaBoxMetrics(targetTweet, targetColW, targetMode, isThreadCard);
-        const mBox = document.createElement('div');
-        mBox.className = 'xenh-mc-media';
-        mBox.style.height = `${metrics.height}px`;
-        if (metrics.isPortraitBox && metrics.width > 0) {
-          mBox.style.width = `${metrics.width}px`;
-          mBox.style.maxWidth = '100%';
-        }
-
-        const count = Math.min(4, targetTweet.media.length);
-        const grid = document.createElement('div');
-        grid.className = `xenh-mc-media-grid is-count-${count}`;
-        const effMediaW = metrics.width > 0 ? metrics.width : targetColW;
-
-        for (let mi = 0; mi < count; mi++) {
-          const m = targetTweet.media[mi];
-          const cell = document.createElement('div');
-          cell.className = 'xenh-mc-media-cell';
-          if ((m.type === 'video' || m.type === 'animated_gif') && m.videoUrl) {
-            const { wrap, video } = buildVideoElement(m, entry.key, targetTweet, mi, effMediaW, near);
-            ownedVideos.push(video);
-            cell.appendChild(wrap);
-          } else {
-            const img = document.createElement('img');
-            img.className = 'xenh-mc-img';
-            img.alt = m.alt || '';
-            if (m.focusPos) img.style.objectPosition = m.focusPos;
-            const primarySrc = targetColW > 430 ? m.displayUrl || m.poster : m.poster || m.displayUrl;
-            const fallbackSrc = primarySrc === m.displayUrl ? m.poster || '' : m.displayUrl || '';
-            initCardImage(img, primarySrc, fallbackSrc);
-            cell.appendChild(img);
-
-            if (m.hlsOnly) {
-              const hlsOv = document.createElement('div');
-              hlsOv.className = 'xenh-mc-hls-overlay';
-              const pCircle = document.createElement('div');
-              pCircle.className = 'xenh-mc-hls-play';
-              pCircle.appendChild(createSvgIcon(ICONS.play, '20px'));
-              const pLbl = document.createElement('div');
-              pLbl.className = 'xenh-mc-hls-label';
-              pLbl.textContent = t('masonry_hls_notice');
-              hlsOv.appendChild(pCircle);
-              hlsOv.appendChild(pLbl);
-              cell.appendChild(hlsOv);
-              cell.addEventListener('click', (e) => {
-                e.stopPropagation();
-                actions.navigateSpa(targetTweet.tweetPath);
-              });
-            } else {
-              if (count === 1 && metrics.isTall) {
-                const fade = document.createElement('div');
-                fade.className = 'xenh-mc-tall-fade';
-                cell.appendChild(fade);
-                const badge = document.createElement('span');
-                badge.className = 'xenh-mc-badge';
-                badge.textContent = t('masonry_tall_badge');
-                cell.appendChild(badge);
-              }
-              const mediaIdx = mi;
-              const subTid = targetTweet.id;
-              cell.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (typeof onOpenLightbox === 'function') onOpenLightbox(entry.key, mediaIdx, subTid);
-              });
-            }
-          }
-          grid.appendChild(cell);
-        }
-        mBox.appendChild(grid);
-        return mBox;
-      };
-
-      if (!isMediaOnly && entry.pinned) {
-        const pinRow = document.createElement('div');
-        pinRow.className = 'xenh-mc-pinned';
-        pinRow.appendChild(createSvgIcon(ICONS.pin, '13px'));
-        const pinTxt = document.createElement('span');
-        pinTxt.textContent = t('masonry_pinned_post');
-        pinRow.appendChild(pinTxt);
-        card.appendChild(pinRow);
-      }
-
-      if (isThreadCard) {
-        card.classList.add('is-thread');
-        const threadTweets = entry.threadTweetIds
-          .map((id) => store.getTweet(id))
-          .filter(Boolean);
-        const totalInThread = threadTweets.length;
-        const hiddenMiddle = totalInThread > 3 ? totalInThread - 2 : 0;
-        const displayList =
-          hiddenMiddle > 0 ? [threadTweets[0], threadTweets[totalInThread - 1]] : threadTweets;
-        const threadList = document.createElement('div');
-        threadList.className = 'xenh-mc-thread-list';
-
-        for (let ti = 0; ti < displayList.length; ti++) {
-          const subTw = displayList[ti];
-          const isLastItem = ti === displayList.length - 1;
-          const row = document.createElement('div');
-          row.className = `xenh-mc-thread-item${isLastItem ? ' is-last' : ''}`;
-
-          const rail = document.createElement('div');
-          rail.className = 'xenh-mc-thread-rail';
-          const subAuthorPath = subTw.authorHandle ? `/${subTw.authorHandle}` : subTw.tweetPath;
-          const avLink = document.createElement('a');
-          avLink.className = 'xenh-mc-avatar-link';
-          avLink.href = subAuthorPath;
-          avLink.addEventListener('click', (e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-            e.preventDefault();
-            e.stopPropagation();
-            actions.navigateSpa(subAuthorPath);
-          });
-          if (subTw.avatar) {
-            const av = document.createElement('img');
-            av.className = 'xenh-mc-avatar';
-            av.alt = subTw.authorName;
-            initCardImage(av, subTw.avatar);
-            avLink.appendChild(av);
-          }
-          rail.appendChild(avLink);
-          if (!isLastItem) {
-            const line = document.createElement('div');
-            line.className = 'xenh-mc-thread-line';
-            rail.appendChild(line);
-          }
-          row.appendChild(rail);
-
-          const body = document.createElement('div');
-          body.className = 'xenh-mc-thread-body';
-
-          const subHdr = document.createElement('div');
-          subHdr.className = 'xenh-mc-thread-hdr';
-          subHdr.appendChild(buildAuthorInlineLine(subTw));
-          if (isLastItem) subHdr.appendChild(buildMoreBtnForTweet(subTw));
-          body.appendChild(subHdr);
-
-          const subNeedsMask = !canShowTweet(subTw);
-
-          if (subNeedsMask) {
-            const mask = document.createElement('div');
-            mask.className = 'xenh-mc-sensitive';
-            const msg = document.createElement('div');
-            msg.textContent =
-              (subTw.visibility && subTw.visibility.interstitialText) || t('masonry_sensitive_mask');
-            mask.appendChild(msg);
-            const showBtn = document.createElement('button');
-            showBtn.type = 'button';
-            showBtn.className = 'xenh-masonry-tb-btn';
-            showBtn.textContent = t('masonry_sensitive_show');
-            showBtn.addEventListener('click', (e) => {
-              e.stopPropagation();
-              revealTweet(subTw);
-              if (typeof onToggleExpand === 'function') onToggleExpand(entry.key, { remount: true });
-            });
-            mask.appendChild(showBtn);
-            body.appendChild(mask);
-          } else {
-            if (subTw.text) {
-              const txtEl = document.createElement('div');
-              txtEl.className = 'xenh-mc-text is-clamped';
-              appendRichTweetText(
-                txtEl,
-                { rawText: subTw.rawText, stripUrls: subTw.stripUrls, entities: subTw.entities },
-                actions.navigateSpa
-              );
-              body.appendChild(txtEl);
-            }
-            if (subTw.media.length > 0) {
-              const subMBox = buildMediaBoxForTweet(subTw, colWidth, 'all');
-              threadMediaRefs.push({ el: subMBox, tweet: subTw });
-              body.appendChild(subMBox);
-            }
-            if (subTw.visibility && subTw.visibility.softInterventionText) {
-              const sn = document.createElement('div');
-              sn.className = 'xenh-mc-soft-notice';
-              sn.textContent = subTw.visibility.softInterventionText;
-              body.appendChild(sn);
-            }
-          }
-
-          row.appendChild(body);
-          threadList.appendChild(row);
-
-          if (ti === 0 && hiddenMiddle > 0) {
-            const gapLink = document.createElement('a');
-            gapLink.className = 'xenh-mc-thread-gap';
-            gapLink.href = tweet.tweetPath;
-            const dots = document.createElement('span');
-            dots.className = 'xenh-mc-thread-gap-dots';
-            dots.textContent = '•••';
-            const gapTxt = document.createElement('span');
-            gapTxt.textContent = t('masonry_thread_more_count', { n: hiddenMiddle });
-            gapLink.appendChild(dots);
-            gapLink.appendChild(gapTxt);
-            gapLink.addEventListener('click', (e) => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-              e.preventDefault();
-              e.stopPropagation();
-              actions.navigateSpa(tweet.tweetPath);
-            });
-            threadList.appendChild(gapLink);
-          }
-        }
-
-        card.appendChild(threadList);
-
-        const moreThreadLink = document.createElement('a');
-        moreThreadLink.className = 'xenh-mc-thread-more';
-        moreThreadLink.href = tweet.tweetPath;
-        moreThreadLink.textContent = t('masonry_thread_show_full', { n: totalInThread });
-        moreThreadLink.addEventListener('click', (e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-          e.preventDefault();
-          e.stopPropagation();
-          actions.navigateSpa(tweet.tweetPath);
-        });
-        card.appendChild(moreThreadLink);
-      } else {
-        if (!isMediaOnly) {
-          if (entry.repostedBy) {
-            const rep = document.createElement('div');
-            rep.className = 'xenh-mc-repost';
-            rep.appendChild(createSvgIcon(ICONS.retweet, '13px'));
-            const repTxt = document.createElement('span');
-            repTxt.textContent = t('masonry_reposted_by', { name: entry.repostedBy });
-            rep.appendChild(repTxt);
-            card.appendChild(rep);
-          }
-
-          // Compact Single-Line Native Header
-          const hdr = document.createElement('div');
-          hdr.className = 'xenh-mc-header';
-
-          const avLink = document.createElement('a');
-          avLink.className = 'xenh-mc-avatar-link';
-          avLink.href = authorPath;
-          avLink.addEventListener('click', (e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-            e.preventDefault();
-            e.stopPropagation();
-            actions.navigateSpa(authorPath);
-          });
-          if (tweet.avatar) {
-            const av = document.createElement('img');
-            av.className = 'xenh-mc-avatar';
-            av.alt = tweet.authorName;
-            initCardImage(av, tweet.avatar);
-            avLink.appendChild(av);
-          }
-          hdr.appendChild(avLink);
-          hdr.appendChild(buildAuthorInlineLine(tweet));
-          hdr.appendChild(buildMoreBtnForTweet(tweet));
-          card.appendChild(hdr);
-
-          if (tweet.inReplyToScreenName) {
-            const repLine = document.createElement('div');
-            repLine.className = 'xenh-mc-replyto';
-            repLine.appendChild(document.createTextNode(t('likes_replying_to')));
-            const repA = document.createElement('a');
-            const repPath = `/${tweet.inReplyToScreenName}`;
-            repA.href = repPath;
-            repA.textContent = `@${tweet.inReplyToScreenName}`;
-            repA.addEventListener('click', (e) => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-              e.preventDefault();
-              e.stopPropagation();
-              actions.navigateSpa(repPath);
-            });
-            repLine.appendChild(repA);
-            card.appendChild(repLine);
-          }
-        }
-
-        // L4 Visibility / Sensitive Mask Guard
-        const needsMask = !canShowTweet(tweet);
-
-        if (needsMask) {
-          const mask = document.createElement('div');
-          mask.className = 'xenh-mc-sensitive';
-          const msg = document.createElement('div');
-          msg.textContent =
-            (tweet.visibility && tweet.visibility.interstitialText) || t('masonry_sensitive_mask');
-          mask.appendChild(msg);
-          const showBtn = document.createElement('button');
-          showBtn.type = 'button';
-          showBtn.className = 'xenh-masonry-tb-btn';
-          showBtn.textContent = t('masonry_sensitive_show');
-          showBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            revealTweet(tweet);
-            if (typeof onToggleExpand === 'function') onToggleExpand(entry.key, { remount: true });
-          });
-          mask.appendChild(showBtn);
-          card.appendChild(mask);
-        } else {
-          // Text (in All mode)
-          if (contentMode !== 'media' && tweet.text) {
-            const textWrap = document.createElement('div');
-            textWrap.className = 'xenh-mc-text-wrap';
-            const textEl = document.createElement('div');
-            const isExp = expandedKeys.has(entry.key);
-            textEl.className = `xenh-mc-text${isExp ? '' : ' is-clamped'}`;
-            appendRichTweetText(
-              textEl,
-              { rawText: tweet.rawText, stripUrls: tweet.stripUrls, entities: tweet.entities },
-              actions.navigateSpa
-            );
-            textWrap.appendChild(textEl);
-            if (
-              tweet.displayTextLength > 130 ||
-              tweet.isNoteTweet ||
-              (tweet.text.match(/\n/g) || []).length >= 4
-            ) {
-              const expBtn = document.createElement('button');
-              expBtn.type = 'button';
-              expBtn.className = 'xenh-mc-expand-btn';
-              expBtn.textContent = isExp ? t('masonry_collapse_text') : t('masonry_expand_text');
-              expBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (expandedKeys.has(entry.key)) expandedKeys.delete(entry.key);
-                else expandedKeys.add(entry.key);
-                const nowExp = expandedKeys.has(entry.key);
-                textEl.classList.toggle('is-clamped', !nowExp);
-                expBtn.textContent = nowExp ? t('masonry_collapse_text') : t('masonry_expand_text');
-                if (typeof onToggleExpand === 'function') onToggleExpand(entry.key, { remount: false });
-              });
-              textWrap.appendChild(expBtn);
-            }
-            card.appendChild(textWrap);
-          }
-
-          // Media Grid (aspect-locked before load)
-          if (tweet.media.length > 0) {
-            const mediaBox = buildMediaBoxForTweet(tweet, colWidth, contentMode);
-            mediaBoxEl = mediaBox;
-            if (isMediaOnly) {
-              const ov = document.createElement('a');
-              ov.className = 'xenh-mc-media-author-ov';
-              ov.href = authorPath;
-              ov.addEventListener('click', (e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                e.preventDefault();
-                e.stopPropagation();
-                actions.navigateSpa(authorPath);
-              });
-              if (tweet.avatar) {
-                const av = document.createElement('img');
-                av.className = 'xenh-mc-media-author-av';
-                av.alt = '';
-                initCardImage(av, tweet.avatar);
-                ov.appendChild(av);
-              }
-              const nm = document.createElement('span');
-              nm.className = 'xenh-mc-media-author-name';
-              nm.textContent = tweet.authorName || tweet.authorHandle;
-              ov.appendChild(nm);
-              mediaBox.appendChild(ov);
-            }
-            card.appendChild(mediaBox);
-          }
-
-          // L2 Quoted Tweet or Link Card (All mode)
-          if (!isMediaOnly && canShowTweet(tweet.quoted)) {
-            const q = document.createElement('div');
-            q.className = 'xenh-mc-quote';
-            q.addEventListener('click', (e) => {
-              e.stopPropagation();
-              if (tweet.quoted.tweetPath) actions.navigateSpa(tweet.quoted.tweetPath);
-            });
-            const qHdr = document.createElement('div');
-            qHdr.className = 'xenh-mc-quote-hdr';
-            if (tweet.quoted.avatar) {
-              const qAv = document.createElement('img');
-              qAv.className = 'xenh-mc-quote-av';
-              qAv.alt = '';
-              initCardImage(qAv, tweet.quoted.avatar);
-              qHdr.appendChild(qAv);
-            }
-            const qName = document.createElement('span');
-            qName.className = 'xenh-mc-quote-name';
-            qName.textContent = tweet.quoted.authorName || tweet.quoted.authorHandle || '';
-            qHdr.appendChild(qName);
-            if (tweet.quoted.verified) {
-              const qv = createSvgIcon(ICONS.verified, '14px');
-              qv.style.color =
-                tweet.quoted.verifiedType === 'Business' ? 'rgb(226, 183, 25)' : 'rgb(29, 155, 240)';
-              qv.style.flexShrink = '0';
-              qHdr.appendChild(qv);
-            }
-            if (tweet.quoted.authorHandle) {
-              const qH = document.createElement('span');
-              qH.className = 'xenh-mc-quote-handle';
-              qH.textContent = `@${tweet.quoted.authorHandle}`;
-              qHdr.appendChild(qH);
-            }
-            const qTxt = document.createElement('div');
-            qTxt.className = 'xenh-mc-quote-text';
-            qTxt.textContent = tweet.quoted.text;
-            q.appendChild(qHdr);
-            if (tweet.quoted.text) q.appendChild(qTxt);
-            card.appendChild(q);
-          } else if (!isMediaOnly && tweet.card) {
-            const lc = document.createElement('a');
-            lc.className = 'xenh-mc-linkcard';
-            lc.href = isSafeHttpUrl(tweet.card.url) ? tweet.card.url : '#';
-            lc.target = '_blank';
-            lc.rel = 'noopener noreferrer';
-            if (tweet.card.imgUrl) {
-              const limg = document.createElement('img');
-              limg.className = 'xenh-mc-linkcard-img';
-              limg.alt = '';
-              initCardImage(limg, tweet.card.imgUrl);
-              lc.appendChild(limg);
-            }
-            const lbody = document.createElement('div');
-            lbody.className = 'xenh-mc-linkcard-body';
-            if (tweet.card.domain) {
-              const ld = document.createElement('div');
-              ld.className = 'xenh-mc-linkcard-domain';
-              ld.textContent = tweet.card.domain;
-              lbody.appendChild(ld);
-            }
-            const lt = document.createElement('div');
-            lt.className = 'xenh-mc-linkcard-title';
-            lt.textContent = tweet.card.title;
-            lbody.appendChild(lt);
-            lc.appendChild(lbody);
-            card.appendChild(lc);
-          }
-
-          if (!isMediaOnly && tweet.visibility && tweet.visibility.softInterventionText) {
-            const sn = document.createElement('div');
-            sn.className = 'xenh-mc-soft-notice';
-            sn.textContent = tweet.visibility.softInterventionText;
-            card.appendChild(sn);
-          }
-        }
-      }
-
+    const buildActionBar = (tweet, mediaIndex = -1, beforeNavigate = () => {}) => {
       // Native X Bottom Action Bar (Reply / Retweet / Like / Views / Bookmark / Share / Copy / Download)
       const hiddenBtns = (state.config && state.config.hiddenTweetButtons) || {};
       const actBar = document.createElement('div');
@@ -37230,8 +36636,8 @@
         replyBtn.type = 'button';
         replyBtn.className = 'xenh-mc-act has-count';
         replyBtn.setAttribute('data-xenh-mc-act', 'reply');
-        replyBtn.setAttribute('aria-label', t('likes_view_replies'));
-        replyBtn.setAttribute('data-xenh-tip', t('likes_view_replies'));
+        replyBtn.setAttribute('aria-label', t('masonry_reply'));
+        replyBtn.setAttribute('data-xenh-tip', t('masonry_reply'));
         const rIco = document.createElement('span');
         rIco.className = 'xenh-mc-act-ico';
         rIco.appendChild(createSvgIcon(icons.reply, '18.75px'));
@@ -37242,7 +36648,8 @@
         replyBtn.appendChild(rCnt);
         replyBtn.addEventListener('click', (e) => {
           e.stopPropagation();
-          actions.navigateSpa(tweet.tweetPath);
+          beforeNavigate();
+          actions.reply(tweet);
         });
         appendCountSlot('reply', replyBtn);
       }
@@ -37276,7 +36683,7 @@
             {
               icon: ICONS.externalLink,
               label: t('likes_view_post'),
-              onSelect: () => actions.navigateSpa(tweet.tweetPath),
+              onSelect: () => { beforeNavigate(); actions.navigateSpa(tweet.tweetPath); },
             },
           ]);
         });
@@ -37301,7 +36708,7 @@
         appendCountSlot('like', likeBtn);
       }
 
-      if (!isMediaOnly && !hiddenBtns.views && tweet.viewsCount > 0) {
+      if (!hiddenBtns.views && tweet.viewsCount > 0) {
         const viewsBtn = document.createElement('button');
         viewsBtn.type = 'button';
         viewsBtn.className = 'xenh-mc-act has-count';
@@ -37318,6 +36725,7 @@
         viewsBtn.appendChild(vCnt);
         viewsBtn.addEventListener('click', (e) => {
           e.stopPropagation();
+          beforeNavigate();
           actions.navigateSpa(tweet.tweetPath);
         });
         appendCountSlot('views', viewsBtn);
@@ -37407,7 +36815,7 @@
       }
 
       if (state.config.enableMediaDownloadBtn && canShowTweet(tweet) && tweet.media.length > 0) {
-        const bundle = actions.buildDownloadBundle(tweet, -1);
+        const bundle = actions.buildDownloadBundle(tweet, mediaIndex);
         if (bundle) {
           const dlBtn = document.createElement('button');
           dlBtn.type = 'button';
@@ -37431,19 +36839,633 @@
       }
 
       if (actRight.childNodes.length > 0) actBar.appendChild(actRight);
-      card.appendChild(actBar);
+      return actBar;
+    };
+
+    const buildQuote = (tweet, navigate, near = true) => {
+            const q = document.createElement('div');
+            q.className = 'xenh-mc-quote';
+            q.tabIndex = 0;
+            q.setAttribute('role', 'link');
+            q.addEventListener('keydown', e => { if (e.key === 'Enter') q.click(); });
+            q.addEventListener('click', (e) => {
+              e.stopPropagation();
+              if (tweet.quoted.tweetPath) navigate(tweet.quoted.tweetPath);
+            });
+            const qHdr = document.createElement('div');
+            qHdr.className = 'xenh-mc-quote-hdr';
+            if (tweet.quoted.avatar) {
+              const qAv = document.createElement('img');
+              qAv.className = 'xenh-mc-quote-av';
+              qAv.alt = '';
+              prepareImage(qAv, tweet.quoted.avatar, '', near);
+              qHdr.appendChild(qAv);
+            }
+            const qName = document.createElement('span');
+            qName.className = 'xenh-mc-quote-name';
+            qName.textContent = tweet.quoted.authorName || tweet.quoted.authorHandle || '';
+            qHdr.appendChild(qName);
+            if (tweet.quoted.verified) {
+              const qv = createSvgIcon(ICONS.verified, '14px');
+              qv.style.color =
+                tweet.quoted.verifiedType === 'Business' ? 'rgb(226, 183, 25)' : 'rgb(29, 155, 240)';
+              qv.style.flexShrink = '0';
+              qHdr.appendChild(qv);
+            }
+            if (tweet.quoted.authorHandle) {
+              const qH = document.createElement('span');
+              qH.className = 'xenh-mc-quote-handle';
+              qH.textContent = `@${tweet.quoted.authorHandle}`;
+              qHdr.appendChild(qH);
+            }
+            const qTxt = document.createElement('div');
+            qTxt.className = 'xenh-mc-quote-text';
+            qTxt.textContent = tweet.quoted.text;
+            q.appendChild(qHdr);
+            if (tweet.quoted.text) q.appendChild(qTxt);
+            return q;
+    };
+
+    const buildAuthorInlineLine = (targetTweet, navigate = actions.navigateSpa) => {
+        const tAuthorPath = targetTweet.authorHandle ? `/${targetTweet.authorHandle}` : targetTweet.tweetPath;
+        const authorLine = document.createElement('div');
+        authorLine.className = 'xenh-mc-author-inline';
+
+        const nameA = document.createElement('a');
+        nameA.className = 'xenh-mc-name';
+        nameA.href = tAuthorPath;
+        nameA.textContent = targetTweet.authorName || targetTweet.authorHandle;
+        nameA.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          navigate(tAuthorPath);
+        });
+        authorLine.appendChild(nameA);
+
+        if (targetTweet.verified) {
+          const vSvg = createSvgIcon(ICONS.verified, '15px');
+          vSvg.style.color =
+            targetTweet.verifiedType === 'Business' ? 'rgb(226, 183, 25)' : 'rgb(29, 155, 240)';
+          vSvg.style.flexShrink = '0';
+          authorLine.appendChild(vSvg);
+        }
+
+        if (targetTweet.authorHandle) {
+          const hA = document.createElement('a');
+          hA.className = 'xenh-mc-handle';
+          hA.href = tAuthorPath;
+          hA.textContent = `@${targetTweet.authorHandle}`;
+          hA.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            navigate(tAuthorPath);
+          });
+          authorLine.appendChild(hA);
+        }
+
+        if (targetTweet.createdAt) {
+          const rt = formatTweetRelativeTime(targetTweet.createdAt);
+          if (rt && rt.shortText) {
+            const dot = document.createElement('span');
+            dot.className = 'xenh-mc-dot';
+            dot.textContent = '·';
+            authorLine.appendChild(dot);
+            const tm = document.createElement('a');
+            tm.className = 'xenh-mc-time';
+            tm.href = targetTweet.tweetPath;
+            tm.textContent = rt.shortText;
+            if (rt.fullText) tm.title = rt.fullText;
+            tm.addEventListener('click', (e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              navigate(targetTweet.tweetPath);
+            });
+            authorLine.appendChild(tm);
+          }
+        }
+        return authorLine;
+      };
+
+    const renderCard = ({ entry, tweet, colWidth, near = true }) => {
+      const buildMask = (target) => {
+        const mask = document.createElement('div');
+        mask.className = 'xenh-mc-sensitive';
+        const msg = document.createElement('div');
+        msg.textContent = target.visibility?.interstitialText || t('masonry_sensitive_mask');
+        const show = document.createElement('button');
+        show.type = 'button';
+        show.className = 'xenh-masonry-tb-btn';
+        show.textContent = t('masonry_sensitive_show');
+        show.addEventListener('click', e => {
+          e.stopPropagation();
+          revealTweet(target);
+          onToggleExpand?.(entry.key, { remount: true });
+        });
+        mask.append(msg, show);
+        return mask;
+      };
+      const initCardImage = (img, src, fallback = '') => prepareImage(img, src, fallback, near);
+      const card = markMasonryOwn(document.createElement('article'));
+      card.className = 'xenh-masonry-card';
+      applyMasonryCardMetrics(card, layout, colWidth);
+      card.setAttribute('data-xenh-mc-key', entry.key);
+      card.setAttribute('data-xenh-mc-tid', tweet.id);
+      card.style.width = `${colWidth}px`;
+      const ownedVideos = [];
+      let mediaBoxEl = null;
+
+      const onFocusIn = () => onPinChange && onPinChange(entry.key, 'focus', true);
+      const onFocusOut = (ev) => {
+        if (!card.contains(ev.relatedTarget)) {
+          onPinChange && onPinChange(entry.key, 'focus', false);
+        }
+      };
+      card.addEventListener('focusin', onFocusIn);
+      card.addEventListener('focusout', onFocusOut);
+
+      // Clicking blank tweet area opens native tweet detail (matches native X article behavior)
+      card.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        const tgt = e.target;
+        if (
+          tgt &&
+          tgt.closest &&
+          tgt.closest('a, button, input, video, .xenh-mc-media, .xenh-mc-quote, .xenh-mc-actions')
+        ) {
+          return;
+        }
+        try {
+          const sel = window.getSelection();
+          if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+        } catch (_) {}
+        actions.navigateSpa(tweet.tweetPath);
+      });
+
+      const authorPath = tweet.authorHandle ? `/${tweet.authorHandle}` : tweet.tweetPath;
+
+      const isThreadCard =
+        entry.kind === 'thread' &&
+        Array.isArray(entry.threadTweetIds) &&
+        entry.threadTweetIds.length >= 2;
+
+      const buildMoreBtnForTweet = (targetTweet) => {
+        const moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'xenh-mc-more-btn';
+        moreBtn.setAttribute('data-xenh-mc-act', 'more');
+        moreBtn.setAttribute('aria-haspopup', 'menu');
+        moreBtn.setAttribute('aria-expanded', 'false');
+        moreBtn.setAttribute('aria-label', t('masonry_more_btn'));
+        moreBtn.setAttribute('data-xenh-tip', t('masonry_more_btn'));
+        moreBtn.appendChild(createSvgIcon(ICONS.moreDots, '17.5px'));
+        moreBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          hideHoverTooltip();
+          const cleanUrl = `https://x.com${targetTweet.tweetPath}`;
+          const items = [
+            {
+              icon: ICONS.externalLink,
+              label: t('likes_view_post'),
+              onSelect: () => actions.navigateSpa(targetTweet.tweetPath),
+            },
+            {
+              icon: ICONS.link,
+              label: t('copy_tweet_link'),
+              onSelect: () => actions.copyTweetLink(targetTweet),
+            },
+            {
+              icon: ICONS.externalLink,
+              label: t('likes_open_new_tab'),
+              onSelect: () => {
+                if (isSafeHttpUrl(cleanUrl)) window.open(cleanUrl, '_blank', 'noopener,noreferrer');
+              },
+            },
+          ];
+          const myUid = getLoggedInUserId();
+          const myHandle = getLoggedInHandle();
+          const isSelf =
+            (myUid && targetTweet.authorId && targetTweet.authorId === myUid) ||
+            (myHandle &&
+              targetTweet.authorHandle &&
+              targetTweet.authorHandle.toLowerCase() === myHandle);
+          if (!isSelf && targetTweet.authorId) {
+            const blockInfo = {
+              userId: targetTweet.authorId,
+              screenName: targetTweet.authorHandle,
+              name: targetTweet.authorName,
+            };
+            const alreadyBlocked = isUserBlockedNow(blockInfo);
+            const hLbl = targetTweet.authorHandle
+              ? `@${targetTweet.authorHandle}`
+              : targetTweet.authorName || targetTweet.authorId;
+            items.push({
+              icon: ICONS.block,
+              label: alreadyBlocked
+                ? t('masonry_unblock_user', { handle: hLbl })
+                : t('masonry_block_user', { handle: hLbl }),
+              danger: !alreadyBlocked,
+              onSelect: async () => {
+                if (isUserBlockedNow(blockInfo)) {
+                  await executeUnblockUser(blockInfo);
+                } else {
+                  await executeBlockUser(blockInfo, 'manual');
+                }
+              },
+            });
+          }
+          actions.openPopover(moreBtn, items);
+        });
+        return moreBtn;
+      };
+
+      const threadMediaRefs = [];
+      const buildMediaBoxForTweet = (targetTweet, targetColW) => {
+        const metrics = layout.computeMediaBoxMetrics(targetTweet, targetColW, isThreadCard);
+        const mBox = document.createElement('div');
+        mBox.className = 'xenh-mc-media';
+        mBox.style.height = `${metrics.height}px`;
+        if (metrics.isPortraitBox && metrics.width > 0) {
+          mBox.style.width = `${metrics.width}px`;
+          mBox.style.maxWidth = '100%';
+        }
+
+        const count = Math.min(4, targetTweet.media.length);
+        const grid = document.createElement('div');
+        grid.className = `xenh-mc-media-grid is-count-${count}`;
+        const effMediaW = metrics.width > 0 ? metrics.width : targetColW;
+
+        for (let mi = 0; mi < count; mi++) {
+          const m = targetTweet.media[mi];
+          const cell = document.createElement('div');
+          cell.className = 'xenh-mc-media-cell';
+          if ((m.type === 'video' || m.type === 'animated_gif') && m.videoUrl) {
+            const { wrap, video } = buildVideoElement(m, entry.key, targetTweet, mi, effMediaW, near);
+            ownedVideos.push(video);
+            cell.appendChild(wrap);
+            const preview = document.createElement('button');
+            preview.type = 'button';
+            preview.className = 'xenh-mc-video-preview';
+            preview.setAttribute('aria-label', t('masonry_preview'));
+            preview.appendChild(createSvgIcon(ICONS.fullscreen, '17px'));
+            preview.addEventListener('click', e => {
+              e.stopPropagation();
+              preview.focus({ preventScroll: true });
+              onOpenLightbox?.(entry.key, mi, targetTweet.id);
+            });
+            cell.appendChild(preview);
+          } else {
+            const img = document.createElement('img');
+            img.className = 'xenh-mc-img';
+            cell.tabIndex = 0;
+            cell.setAttribute('role', 'button');
+            cell.setAttribute('aria-label', (m.hlsOnly ? t('likes_view_post') : t('masonry_preview')) + ' ' + (mi + 1) + (m.alt ? ' · ' + m.alt : ''));
+            cell.addEventListener('keydown', e => {
+              if (e.key !== 'Enter' && e.key !== ' ') return;
+              e.preventDefault();
+              e.stopPropagation();
+              cell.click();
+            });
+            img.alt = m.alt || '';
+            if (m.focusPos) img.style.objectPosition = m.focusPos;
+            const primarySrc = targetColW > 430 ? m.displayUrl || m.poster : m.poster || m.displayUrl;
+            const fallbackSrc = primarySrc === m.displayUrl ? m.poster || '' : m.displayUrl || '';
+            initCardImage(img, primarySrc, fallbackSrc);
+            cell.appendChild(img);
+
+            if (m.hlsOnly) {
+              const hlsOv = document.createElement('div');
+              hlsOv.className = 'xenh-mc-hls-overlay';
+              const pCircle = document.createElement('div');
+              pCircle.className = 'xenh-mc-hls-play';
+              pCircle.appendChild(createSvgIcon(ICONS.play, '20px'));
+              const pLbl = document.createElement('div');
+              pLbl.className = 'xenh-mc-hls-label';
+              pLbl.textContent = t('masonry_hls_notice');
+              hlsOv.appendChild(pCircle);
+              hlsOv.appendChild(pLbl);
+              cell.appendChild(hlsOv);
+              cell.addEventListener('click', (e) => {
+                e.stopPropagation();
+                actions.navigateSpa(targetTweet.tweetPath);
+              });
+            } else {
+              if (count === 1 && metrics.isTall) {
+                const fade = document.createElement('div');
+                fade.className = 'xenh-mc-tall-fade';
+                cell.appendChild(fade);
+                const badge = document.createElement('span');
+                badge.className = 'xenh-mc-badge';
+                badge.textContent = t('masonry_tall_badge');
+                cell.appendChild(badge);
+              }
+              const mediaIdx = mi;
+              const subTid = targetTweet.id;
+              cell.addEventListener('click', (e) => {
+                e.stopPropagation();
+                cell.focus({ preventScroll: true });
+                if (typeof onOpenLightbox === 'function') onOpenLightbox(entry.key, mediaIdx, subTid);
+              });
+            }
+          }
+          grid.appendChild(cell);
+        }
+        mBox.appendChild(grid);
+        return mBox;
+      };
+
+      if (entry.pinned) {
+        const pinRow = document.createElement('div');
+        pinRow.className = 'xenh-mc-pinned';
+        pinRow.appendChild(createSvgIcon(ICONS.pin, '13px'));
+        const pinTxt = document.createElement('span');
+        pinTxt.textContent = t('masonry_pinned_post');
+        pinRow.appendChild(pinTxt);
+        card.appendChild(pinRow);
+      }
+
+      if (isThreadCard) {
+        card.classList.add('is-thread');
+        const threadTweets = entry.threadTweetIds
+          .map((id) => store.getTweet(id))
+          .filter(Boolean);
+        const totalInThread = threadTweets.length;
+        const hiddenMiddle = totalInThread > 3 ? totalInThread - 2 : 0;
+        const displayList =
+          hiddenMiddle > 0 ? [threadTweets[0], threadTweets[totalInThread - 1]] : threadTweets;
+        const threadList = document.createElement('div');
+        threadList.className = 'xenh-mc-thread-list';
+
+        for (let ti = 0; ti < displayList.length; ti++) {
+          const subTw = displayList[ti];
+          const isLastItem = ti === displayList.length - 1;
+          const row = document.createElement('div');
+          row.className = `xenh-mc-thread-item${isLastItem ? ' is-last' : ''}`;
+
+          const rail = document.createElement('div');
+          rail.className = 'xenh-mc-thread-rail';
+          const subAuthorPath = subTw.authorHandle ? `/${subTw.authorHandle}` : subTw.tweetPath;
+          const avLink = document.createElement('a');
+          avLink.className = 'xenh-mc-avatar-link';
+          avLink.href = subAuthorPath;
+          avLink.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            actions.navigateSpa(subAuthorPath);
+          });
+          if (subTw.avatar) {
+            const av = document.createElement('img');
+            av.className = 'xenh-mc-avatar';
+            av.alt = subTw.authorName;
+            initCardImage(av, subTw.avatar);
+            avLink.appendChild(av);
+          }
+          rail.appendChild(avLink);
+          if (!isLastItem) {
+            const line = document.createElement('div');
+            line.className = 'xenh-mc-thread-line';
+            rail.appendChild(line);
+          }
+          row.appendChild(rail);
+
+          const body = document.createElement('div');
+          body.className = 'xenh-mc-thread-body';
+
+          const subHdr = document.createElement('div');
+          subHdr.className = 'xenh-mc-thread-hdr';
+          subHdr.appendChild(buildAuthorInlineLine(subTw));
+          if (isLastItem) subHdr.appendChild(buildMoreBtnForTweet(subTw));
+          body.appendChild(subHdr);
+
+          const subNeedsMask = !canShowTweet(subTw);
+
+          if (subNeedsMask) {
+            body.appendChild(buildMask(subTw));
+          } else {
+            if (subTw.text) {
+              const txtEl = document.createElement('div');
+              txtEl.className = 'xenh-mc-text is-clamped';
+              appendRichTweetText(
+                txtEl,
+                subTw,
+                actions.navigateSpa
+              );
+              body.appendChild(txtEl);
+            }
+            if (subTw.media.length > 0) {
+              const subMBox = buildMediaBoxForTweet(subTw, colWidth);
+              threadMediaRefs.push({ el: subMBox, tweet: subTw });
+              body.appendChild(subMBox);
+            }
+            if (subTw.visibility && subTw.visibility.softInterventionText) {
+              const sn = document.createElement('div');
+              sn.className = 'xenh-mc-soft-notice';
+              sn.textContent = subTw.visibility.softInterventionText;
+              body.appendChild(sn);
+            }
+          }
+
+          row.appendChild(body);
+          threadList.appendChild(row);
+
+          if (ti === 0 && hiddenMiddle > 0) {
+            const gapLink = document.createElement('a');
+            gapLink.className = 'xenh-mc-thread-gap';
+            gapLink.href = tweet.tweetPath;
+            const dots = document.createElement('span');
+            dots.className = 'xenh-mc-thread-gap-dots';
+            dots.textContent = '•••';
+            const gapTxt = document.createElement('span');
+            gapTxt.textContent = t('masonry_thread_more_count', { n: hiddenMiddle });
+            gapLink.appendChild(dots);
+            gapLink.appendChild(gapTxt);
+            gapLink.addEventListener('click', (e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              actions.navigateSpa(tweet.tweetPath);
+            });
+            threadList.appendChild(gapLink);
+          }
+        }
+
+        card.appendChild(threadList);
+
+        const moreThreadLink = document.createElement('a');
+        moreThreadLink.className = 'xenh-mc-thread-more';
+        moreThreadLink.href = tweet.tweetPath;
+        moreThreadLink.textContent = t('masonry_thread_show_full', { n: totalInThread });
+        moreThreadLink.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          actions.navigateSpa(tweet.tweetPath);
+        });
+        card.appendChild(moreThreadLink);
+      } else {
+        {
+          if (entry.repostedBy) {
+            const rep = document.createElement('div');
+            rep.className = 'xenh-mc-repost';
+            rep.appendChild(createSvgIcon(ICONS.retweet, '13px'));
+            const repTxt = document.createElement('span');
+            repTxt.textContent = t('masonry_reposted_by', { name: entry.repostedBy });
+            rep.appendChild(repTxt);
+            card.appendChild(rep);
+          }
+
+          // Compact Single-Line Native Header
+          const hdr = document.createElement('div');
+          hdr.className = 'xenh-mc-header';
+
+          const avLink = document.createElement('a');
+          avLink.className = 'xenh-mc-avatar-link';
+          avLink.href = authorPath;
+          avLink.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            actions.navigateSpa(authorPath);
+          });
+          if (tweet.avatar) {
+            const av = document.createElement('img');
+            av.className = 'xenh-mc-avatar';
+            av.alt = tweet.authorName;
+            initCardImage(av, tweet.avatar);
+            avLink.appendChild(av);
+          }
+          hdr.appendChild(avLink);
+          hdr.appendChild(buildAuthorInlineLine(tweet));
+          hdr.appendChild(buildMoreBtnForTweet(tweet));
+          card.appendChild(hdr);
+
+          if (tweet.inReplyToScreenName) {
+            const repLine = document.createElement('div');
+            repLine.className = 'xenh-mc-replyto';
+            repLine.appendChild(document.createTextNode(t('likes_replying_to')));
+            const repA = document.createElement('a');
+            const repPath = `/${tweet.inReplyToScreenName}`;
+            repA.href = repPath;
+            repA.textContent = `@${tweet.inReplyToScreenName}`;
+            repA.addEventListener('click', (e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              actions.navigateSpa(repPath);
+            });
+            repLine.appendChild(repA);
+            card.appendChild(repLine);
+          }
+        }
+
+        // L4 Visibility / Sensitive Mask Guard
+        const needsMask = !canShowTweet(tweet);
+
+        if (needsMask) {
+          card.appendChild(buildMask(tweet));
+        } else {
+          // Text (in All mode)
+          if (tweet.text) {
+            const textWrap = document.createElement('div');
+            textWrap.className = 'xenh-mc-text-wrap';
+            const textEl = document.createElement('div');
+            const isExp = expandedKeys.has(entry.key);
+            textEl.className = `xenh-mc-text${isExp ? '' : ' is-clamped'}`;
+            appendRichTweetText(
+              textEl,
+              tweet,
+              actions.navigateSpa
+            );
+            textWrap.appendChild(textEl);
+            if (
+              tweet.displayTextLength > 130 ||
+              tweet.isNoteTweet ||
+              (tweet.text.match(/\n/g) || []).length >= 4
+            ) {
+              const expBtn = document.createElement('button');
+              expBtn.type = 'button';
+              expBtn.className = 'xenh-mc-expand-btn';
+              expBtn.setAttribute('aria-expanded', String(isExp));
+              expBtn.textContent = isExp ? t('masonry_collapse_text') : t('masonry_expand_text');
+              expBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (expandedKeys.has(entry.key)) expandedKeys.delete(entry.key);
+                else expandedKeys.add(entry.key);
+                const nowExp = expandedKeys.has(entry.key);
+                expBtn.setAttribute('aria-expanded', String(nowExp));
+                textEl.classList.toggle('is-clamped', !nowExp);
+                expBtn.textContent = nowExp ? t('masonry_collapse_text') : t('masonry_expand_text');
+                if (typeof onToggleExpand === 'function') onToggleExpand(entry.key, { remount: false });
+              });
+              textWrap.appendChild(expBtn);
+            }
+            card.appendChild(textWrap);
+          }
+
+          // Media Grid (aspect-locked before load)
+          if (tweet.media.length > 0) {
+            const mediaBox = buildMediaBoxForTweet(tweet, colWidth);
+            mediaBoxEl = mediaBox;
+            card.appendChild(mediaBox);
+          }
+
+          // L2 Quoted Tweet or Link Card (All mode)
+          if (canShowTweet(tweet.quoted)) {
+            card.appendChild(buildQuote(tweet, actions.navigateSpa, near));
+          } else if (tweet.card) {
+            const lc = document.createElement('a');
+            lc.className = 'xenh-mc-linkcard';
+            lc.href = isSafeHttpUrl(tweet.card.url) ? tweet.card.url : '#';
+            lc.target = '_blank';
+            lc.rel = 'noopener noreferrer';
+            if (tweet.card.imgUrl) {
+              const limg = document.createElement('img');
+              limg.className = 'xenh-mc-linkcard-img';
+              limg.alt = '';
+              initCardImage(limg, tweet.card.imgUrl);
+              lc.appendChild(limg);
+            }
+            const lbody = document.createElement('div');
+            lbody.className = 'xenh-mc-linkcard-body';
+            if (tweet.card.domain) {
+              const ld = document.createElement('div');
+              ld.className = 'xenh-mc-linkcard-domain';
+              ld.textContent = tweet.card.domain;
+              lbody.appendChild(ld);
+            }
+            const lt = document.createElement('div');
+            lt.className = 'xenh-mc-linkcard-title';
+            lt.textContent = tweet.card.title;
+            lbody.appendChild(lt);
+            lc.appendChild(lbody);
+            card.appendChild(lc);
+          }
+
+          if (tweet.visibility && tweet.visibility.softInterventionText) {
+            const sn = document.createElement('div');
+            sn.className = 'xenh-mc-soft-notice';
+            sn.textContent = tweet.visibility.softInterventionText;
+            card.appendChild(sn);
+          }
+        }
+      }
+
+      card.appendChild(buildActionBar(tweet));
       syncActionButtons(card, tweet.id);
 
       return {
         el: card,
         tweetId: tweet.id,
         syncViewer: () => syncActionButtons(card, tweet.id),
-        updateWidth: (nextColW, nextMode) => {
+        updateWidth: (nextColW) => {
           card.style.width = `${nextColW}px`;
           applyMasonryCardMetrics(card, layout, nextColW);
           let mainMediaW = nextColW;
           if (mediaBoxEl && tweet.media.length > 0) {
-            const m = layout.computeMediaBoxMetrics(tweet, nextColW, nextMode);
+            const m = layout.computeMediaBoxMetrics(tweet, nextColW);
             mediaBoxEl.style.height = `${m.height}px`;
             if (m.isPortraitBox && m.width > 0) {
               mediaBoxEl.style.width = `${m.width}px`;
@@ -37460,7 +37482,7 @@
           if (threadMediaRefs.length > 0) {
             for (let i = 0; i < threadMediaRefs.length; i++) {
               const ref = threadMediaRefs[i];
-              const m = layout.computeMediaBoxMetrics(ref.tweet, nextColW, 'all', true);
+              const m = layout.computeMediaBoxMetrics(ref.tweet, nextColW, true);
               ref.el.style.height = `${m.height}px`;
               if (m.isPortraitBox && m.width > 0) {
                 ref.el.style.width = `${m.width}px`;
@@ -37483,12 +37505,64 @@
       };
     };
 
-    return { renderCard };
+    return { renderCard, buildAuthorInlineLine, buildQuote, buildActionBar, syncActionButtons };
   }
 
-  function createSplitLightbox({ store, media, actions, onCloseNavigate }) {
+  // Only traverse visible child posts, in conversation order, including collapsed rows.
+  function masonryMediaSequence(store) {
+    const sequence = [];
+    for (const entry of store.getEntries('media')) {
+      const ids = entry.threadTweetIds?.length ? entry.threadTweetIds : [entry.tweetId];
+      for (const id of ids) {
+        const tweet = store.getTweet(id);
+        if (canShowTweet(tweet) && tweet.media?.length) sequence.push({ key: entry.key, tweet });
+      }
+    }
+    return sequence;
+  }
+
+  function bindPreviewZoom(stage, image) {
+    let scale = 1, x = 0, y = 0, drag = null;
+    const clamp = (n, bound) => Math.max(-bound, Math.min(bound, n));
+    const paint = () => {
+      x = clamp(x, Math.max(0, (image.offsetWidth * scale - stage.clientWidth) / 2));
+      y = clamp(y, Math.max(0, (image.offsetHeight * scale - stage.clientHeight) / 2));
+      image.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')';
+      image.style.cursor = scale > 1 ? 'grab' : 'zoom-in';
+    };
+    const zoom = (value, event) => {
+      const rect = stage.getBoundingClientRect();
+      const next = Math.max(1, Math.min(8, value));
+      const factor = next / scale;
+      x = x * factor + (event ? event.clientX - rect.left - rect.width / 2 : 0) * (1 - factor);
+      y = y * factor + (event ? event.clientY - rect.top - rect.height / 2 : 0) * (1 - factor);
+      scale = next;
+      paint();
+    };
+    image.draggable = false;
+    image.style.touchAction = 'none';
+    image.style.cursor = 'zoom-in';
+    image.addEventListener('dblclick', e => zoom(scale > 1 ? 1 : 2.5, e));
+    image.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || scale <= 1) return;
+      image.setPointerCapture(e.pointerId);
+      drag = { id: e.pointerId, x: e.clientX - x, y: e.clientY - y };
+    });
+    image.addEventListener('pointermove', e => {
+      if (drag?.id !== e.pointerId) return;
+      x = e.clientX - drag.x;
+      y = e.clientY - drag.y;
+      paint();
+    });
+    image.addEventListener('lostpointercapture', () => { drag = null; });
+    return (ratio, event) => zoom(scale * ratio, event);
+  }
+
+  function createSplitLightbox({ store, media, actions, cardRenderer }) {
     let overlay = null;
-    let openedEntryKey = '';
+    let opener = null;
+    let zoom = null;
+    let sequence = null;
     let currentEntryKey = '';
     let currentTweetIdOverride = '';
     let currentMediaIdx = 0;
@@ -37498,7 +37572,7 @@
     let keyHandler = null;
     let origLoaded = false;
 
-    const getMediaEntries = () => store.getEntries('media').filter(entry => resolveMediaTweetForEntry(entry));
+    const getMediaEntries = () => sequence ||= masonryMediaSequence(store);
 
     const resolveMediaTweetForEntry = (entry, overrideTid = '') => {
       if (!entry) return null;
@@ -37530,61 +37604,30 @@
       return { entry, tweet, list, m };
     };
 
-    const canStep = (dir) => {
-      const { list } = getCurrentContext();
-      if (dir < 0 && currentMediaIdx > 0) return true;
-      if (dir > 0 && currentMediaIdx < list.length - 1) return true;
-      const mEntries = getMediaEntries();
-      const idx = mEntries.findIndex(entry => entry.key === currentEntryKey);
-      if (idx < 0) return false;
-      return dir < 0 ? idx > 0 : idx < mEntries.length - 1;
+    const neighbor = (dir) => {
+      const { tweet, list } = getCurrentContext();
+      if (!tweet) return null;
+      const idx = currentMediaIdx + dir;
+      if (list[idx]) return { key: currentEntryKey, tweet, idx };
+      const entries = getMediaEntries();
+      const pos = entries.findIndex(row => row.key === currentEntryKey && row.tweet.id === tweet.id);
+      const next = pos < 0 ? null : entries[pos + dir];
+      return next && { ...next, idx: dir > 0 ? 0 : next.tweet.media.length - 1 };
     };
 
     const step = (dir) => {
-      const { list } = getCurrentContext();
-      if (dir < 0 && currentMediaIdx > 0) {
-        currentMediaIdx--;
-        origLoaded = false;
-        renderSession();
-        return;
-      }
-      if (dir > 0 && currentMediaIdx < list.length - 1) {
-        currentMediaIdx++;
-        origLoaded = false;
-        renderSession();
-        return;
-      }
-      const mEntries = getMediaEntries();
-      const idx = mEntries.findIndex(entry => entry.key === currentEntryKey);
-      const nextIdx = idx + (dir > 0 ? 1 : -1);
-      if (nextIdx >= 0 && nextIdx < mEntries.length) {
-        const nextEntry = mEntries[nextIdx];
-        const nextTw = resolveMediaTweetForEntry(nextEntry, '');
-        if (!nextTw || !nextTw.media.length) return;
-        currentEntryKey = nextEntry.key;
-        currentTweetIdOverride = nextTw.id;
-        currentMediaIdx = dir > 0 ? 0 : nextTw.media.length - 1;
-        origLoaded = false;
-        renderSession();
-      }
+      const next = neighbor(dir);
+      if (!next) return;
+      currentEntryKey = next.key;
+      currentTweetIdOverride = next.tweet.id;
+      currentMediaIdx = next.idx;
+      origLoaded = false;
+      renderSession();
     };
 
     const preloadNeighbor = (dir) => {
-      const { list } = getCurrentContext();
-      let targetMedia = null;
-      if (dir > 0 && currentMediaIdx + 1 < list.length) {
-        targetMedia = list[currentMediaIdx + 1];
-      } else if (dir < 0 && currentMediaIdx - 1 >= 0) {
-        targetMedia = list[currentMediaIdx - 1];
-      } else {
-        const mEntries = getMediaEntries();
-        const idx = mEntries.findIndex(entry => entry.key === currentEntryKey);
-        const nextEntry = mEntries[idx + (dir > 0 ? 1 : -1)];
-        const nextTw = resolveMediaTweetForEntry(nextEntry);
-        if (nextTw && nextTw.media.length) {
-          targetMedia = dir > 0 ? nextTw.media[0] : nextTw.media[nextTw.media.length - 1];
-        }
-      }
+      const next = neighbor(dir);
+      const targetMedia = next?.tweet.media[next.idx];
       if (targetMedia && targetMedia.type === 'photo' && (targetMedia.displayUrl || targetMedia.poster)) {
         const pre = new Image();
         pre.decoding = 'async';
@@ -37593,43 +37636,14 @@
     };
 
     const syncSidebarViewer = () => {
-      if (!overlay) return;
-      const { tweet } = getCurrentContext();
-      if (!tweet) return;
-      const v = store.getViewer(tweet.id);
-      const rtBtn = overlay.querySelector('[data-xenh-mlb-act="retweet"]');
-      if (rtBtn) {
-        const rted = Boolean(v && v.retweeted);
-        rtBtn.classList.toggle('is-retweeted', rted);
-        const cnt = rtBtn.querySelector('.xenh-mc-act-cnt');
-        if (cnt) {
-          const n =
-            v && typeof v.retweetCount === 'number'
-              ? v.retweetCount
-              : Number(tweet.retweetCount) || 0;
-          cnt.textContent = formatCompactNumber(n);
-        }
-      }
-      const likeBtn = overlay.querySelector('[data-xenh-mlb-act="like"]');
-      if (likeBtn) {
-        const liked = Boolean(v && v.favorited);
-        likeBtn.classList.toggle('is-liked', liked);
-        const ico = likeBtn.querySelector('.xenh-mc-act-ico');
-        if (ico) ico.replaceChildren(createSvgIcon(liked ? ICONS.heartFilled : ICONS.heart, '18px'));
-        const cnt = likeBtn.querySelector('.xenh-mc-act-cnt');
-        if (cnt) cnt.textContent = v && v.favoriteCount !== null ? formatCompactNumber(v.favoriteCount) : '';
-      }
-      const bmBtn = overlay.querySelector('[data-xenh-mlb-act="bookmark"]');
-      if (bmBtn) {
-        const bm = Boolean(v && v.bookmarked);
-        bmBtn.classList.toggle('is-bookmarked', bm);
-        const ico = bmBtn.querySelector('.xenh-mc-act-ico');
-        if (ico) ico.replaceChildren(createSvgIcon(bm ? ICONS.bookmarkFilled : ICONS.bookmark, '18px'));
-      }
+      if (overlay) cardRenderer.syncActionButtons(overlay, currentTweetIdOverride);
     };
 
     const close = ({ immediate = false, navigateBack = true } = {}) => {
       if (!overlay) return;
+      ++loadSeq;
+      sequence = zoom = null;
+      actions.closePopover();
       if (activeVideo) {
         media.releaseLightbox(activeVideo);
         activeVideo = null;
@@ -37646,12 +37660,11 @@
       }
       const targetOverlay = overlay;
       overlay = null;
-      const crossed = openedEntryKey && currentEntryKey && openedEntryKey !== currentEntryKey;
-      const destKey = currentEntryKey;
+      targetOverlay.inert = true;
+      if (!immediate) targetOverlay.style.pointerEvents = 'none';
       dismissOverlayWithMotion(targetOverlay, { immediate, durationMs: 130 });
-      if (navigateBack && crossed && typeof onCloseNavigate === 'function') {
-        onCloseNavigate(destKey);
-      }
+      if (navigateBack && opener?.isConnected) opener.focus({ preventScroll: true });
+      opener = null;
     };
 
     const renderSession = () => {
@@ -37663,7 +37676,7 @@
       }
       const seq = ++loadSeq;
       if (activeVideo) {
-        media.releaseLightbox(activeVideo);
+        media.releaseLightbox(activeVideo, true);
         activeVideo = null;
       }
 
@@ -37673,15 +37686,23 @@
       const sideFoot = overlay.querySelector('.xenh-mlb-side-foot');
       if (!stage || !sideHdr || !sideBody || !sideFoot) return;
 
-      stage.replaceChildren();
+      actions.closePopover();
+      zoom = null;
+      const previous = stage.querySelector('.xenh-mlb-img[data-ready]');
+      if (previous && m.type === 'photo') {
+        previous.style.cssText = 'position:absolute;pointer-events:none;z-index:1';
+        previous.setAttribute('aria-hidden', 'true');
+        stage.replaceChildren(previous);
+      } else stage.replaceChildren();
 
       // Top overlay bar (counter + Original button)
       const topbar = document.createElement('div');
       topbar.className = 'xenh-mlb-topbar';
       const mEntries = getMediaEntries();
-      const orderIdx = mEntries.findIndex(entry => entry.key === currentEntryKey);
+      const orderIdx = mEntries.findIndex(entry => entry.key === currentEntryKey && entry.tweet.id === tweet.id);
       const counter = document.createElement('span');
       counter.className = 'xenh-mlb-pill is-static';
+      counter.setAttribute('aria-live', 'polite');
       counter.textContent =
         list.length > 1
           ? `${currentMediaIdx + 1} / ${list.length} · #${orderIdx + 1}/${mEntries.length}`
@@ -37697,9 +37718,14 @@
           e.stopPropagation();
           if (!canShowTweet(tweet) || getCurrentContext().m !== m) return;
           origLoaded = true;
-          const mainImg = stage.querySelector('.xenh-mlb-img');
-          if (mainImg) mainImg.src = m.origUrl;
-          origBtn.remove();
+          const full = new Image();
+          full.src = m.origUrl;
+          full.decode().then(() => {
+            if (seq !== loadSeq || !canShowTweet(tweet) || getCurrentContext().m !== m) return;
+            stage.querySelector('.xenh-mlb-img:not([aria-hidden])').src = full.src;
+            overlay.querySelector('.xenh-mlb-close').focus({ preventScroll: true });
+            origBtn.remove();
+          }).catch(() => { if (seq === loadSeq) origLoaded = false; });
         });
         topbar.appendChild(origBtn);
       }
@@ -37745,6 +37771,18 @@
         img.decoding = 'async';
         // Instant-open: paint cached thumbnail first, then swap to high-res displayUrl cleanly
         const fastSrc = origLoaded ? m.origUrl : m.poster || m.displayUrl || m.origUrl;
+        zoom = bindPreviewZoom(stage, img);
+        img.onload = () => {
+          if (seq !== loadSeq) return;
+          img.dataset.ready = 'true';
+          previous?.remove();
+        };
+        img.onerror = () => {
+          if (seq !== loadSeq) return;
+          previous?.remove();
+          if (m.displayUrl && img.src !== m.displayUrl && !origLoaded) img.src = m.displayUrl;
+          else img.alt = t('masonry_lb_native_detail');
+        };
         img.src = fastSrc;
         stage.appendChild(img);
 
@@ -37752,15 +37790,14 @@
         if (targetHi && targetHi !== fastSrc) {
           const loader = new Image();
           loader.decoding = 'async';
-          loader.onload = () => {
-            if (seq !== loadSeq || !overlay || !img.isConnected) return;
-            img.src = targetHi;
-          };
           loader.src = targetHi;
+          loader.decode().then(() => {
+            if (seq === loadSeq && !origLoaded && img.isConnected && canShowTweet(tweet)) img.src = targetHi;
+          }).catch(() => {});
         }
       }
 
-      if (canStep(-1)) {
+      if (neighbor(-1)) {
         const prev = document.createElement('button');
         prev.type = 'button';
         prev.className = 'xenh-mlb-nav is-prev';
@@ -37772,7 +37809,7 @@
         });
         stage.appendChild(prev);
       }
-      if (canStep(1)) {
+      if (neighbor(1)) {
         const next = document.createElement('button');
         next.type = 'button';
         next.className = 'xenh-mlb-nav is-next';
@@ -37805,29 +37842,10 @@
         avA.appendChild(av);
       }
       sideHdr.appendChild(avA);
-      const aInfo = document.createElement('div');
-      aInfo.className = 'xenh-mc-author';
-      const nRow = document.createElement('div');
-      nRow.className = 'xenh-mc-name-row';
-      const nLink = document.createElement('a');
-      nLink.className = 'xenh-mc-name';
-      nLink.href = authorPath;
-      nLink.textContent = tweet.authorName || tweet.authorHandle;
-      nLink.addEventListener('click', (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-        e.preventDefault();
+      sideHdr.appendChild(cardRenderer.buildAuthorInlineLine(tweet, path => {
         close({ immediate: true, navigateBack: false });
-        actions.navigateSpa(authorPath);
-      });
-      nRow.appendChild(nLink);
-      aInfo.appendChild(nRow);
-      if (tweet.authorHandle) {
-        const hDiv = document.createElement('div');
-        hDiv.className = 'xenh-mc-sub';
-        hDiv.textContent = `@${tweet.authorHandle}`;
-        aInfo.appendChild(hDiv);
-      }
-      sideHdr.appendChild(aInfo);
+        actions.navigateSpa(path);
+      }));
 
       // Right sidebar body (full text + timestamp + quote)
       sideBody.replaceChildren();
@@ -37836,7 +37854,7 @@
         txt.className = 'xenh-mlb-fulltext';
         appendRichTweetText(
           txt,
-          { rawText: tweet.rawText, stripUrls: tweet.stripUrls, entities: tweet.entities },
+          tweet,
           (path) => {
             close({ immediate: true, navigateBack: false });
             actions.navigateSpa(path);
@@ -37854,127 +37872,16 @@
         }
       }
       if (canShowTweet(tweet.quoted)) {
-        const q = document.createElement('div');
-        q.className = 'xenh-mc-quote';
-        q.style.margin = '0';
-        q.addEventListener('click', () => {
-          if (tweet.quoted.tweetPath) {
-            close({ immediate: true, navigateBack: false });
-            actions.navigateSpa(tweet.quoted.tweetPath);
-          }
-        });
-        const qh = document.createElement('div');
-        qh.className = 'xenh-mc-quote-hdr';
-        qh.textContent = `${tweet.quoted.authorName || ''} ${tweet.quoted.authorHandle ? `@${tweet.quoted.authorHandle}` : ''}`.trim();
-        const qt = document.createElement('div');
-        qt.className = 'xenh-mc-quote-text';
-        qt.textContent = tweet.quoted.text;
-        q.appendChild(qh);
-        if (tweet.quoted.text) q.appendChild(qt);
-        sideBody.appendChild(q);
+        sideBody.appendChild(cardRenderer.buildQuote(tweet, path => {
+          close({ immediate: true, navigateBack: false });
+          actions.navigateSpa(path);
+        }));
       }
 
       // Right sidebar footer (Like, Bookmark, Copy, Download/Stitch, Native Detail)
-      sideFoot.replaceChildren();
-      const actRow = document.createElement('div');
-      actRow.className = 'xenh-mlb-act-row';
-
-      const leftG = document.createElement('div');
-      leftG.className = 'xenh-mc-act-group';
-      const rightG = document.createElement('div');
-      rightG.className = 'xenh-mc-act-group';
-
-      const replyBtn = document.createElement('button');
-      replyBtn.type = 'button';
-      replyBtn.className = 'xenh-mc-act has-count';
-      replyBtn.setAttribute('aria-label', t('likes_view_replies'));
-      const rIco = document.createElement('span');
-      rIco.className = 'xenh-mc-act-ico';
-      rIco.appendChild(createSvgIcon(ICONS.reply, '18px'));
-      const rCnt = document.createElement('span');
-      rCnt.className = 'xenh-mc-act-cnt';
-      rCnt.textContent = formatCompactNumber(tweet.replyCount);
-      replyBtn.appendChild(rIco);
-      replyBtn.appendChild(rCnt);
-      replyBtn.addEventListener('click', () => {
-        close({ immediate: true, navigateBack: false });
-        actions.navigateSpa(tweet.tweetPath);
-      });
-      leftG.appendChild(replyBtn);
-
-      const rtBtn = document.createElement('button');
-      rtBtn.type = 'button';
-      rtBtn.className = 'xenh-mc-act has-count is-retweet';
-      rtBtn.setAttribute('data-xenh-mlb-act', 'retweet');
-      const rtIco = document.createElement('span');
-      rtIco.className = 'xenh-mc-act-ico';
-      rtIco.appendChild(createSvgIcon(ICONS.retweet, '18px'));
-      const rtCnt = document.createElement('span');
-      rtCnt.className = 'xenh-mc-act-cnt';
-      rtBtn.appendChild(rtIco);
-      rtBtn.appendChild(rtCnt);
-      rtBtn.addEventListener('click', () => actions.toggleRetweet(tweet.id));
-      leftG.appendChild(rtBtn);
-
-      const likeBtn = document.createElement('button');
-      likeBtn.type = 'button';
-      likeBtn.className = 'xenh-mc-act has-count is-like';
-      likeBtn.setAttribute('data-xenh-mlb-act', 'like');
-      const lIco = document.createElement('span');
-      lIco.className = 'xenh-mc-act-ico';
-      const lCnt = document.createElement('span');
-      lCnt.className = 'xenh-mc-act-cnt';
-      likeBtn.appendChild(lIco);
-      likeBtn.appendChild(lCnt);
-      likeBtn.addEventListener('click', () => actions.toggleLike(tweet.id));
-      leftG.appendChild(likeBtn);
-
-      const bmBtn = document.createElement('button');
-      bmBtn.type = 'button';
-      bmBtn.className = 'xenh-mc-act is-icon-only';
-      bmBtn.setAttribute('data-xenh-mlb-act', 'bookmark');
-      const bIco = document.createElement('span');
-      bIco.className = 'xenh-mc-act-ico';
-      bmBtn.appendChild(bIco);
-      bmBtn.addEventListener('click', () => actions.toggleBookmark(tweet.id));
-      rightG.appendChild(bmBtn);
-
-      const cpBtn = document.createElement('button');
-      cpBtn.type = 'button';
-      cpBtn.className = 'xenh-mc-act is-icon-only';
-      cpBtn.setAttribute('aria-label', t('copy_tweet_link'));
-      cpBtn.setAttribute('data-xenh-tip', t('copy_tweet_link'));
-      cpBtn.appendChild(createSvgIcon(ICONS.link, '17px'));
-      cpBtn.addEventListener('click', () => actions.copyTweetLink(tweet));
-      rightG.appendChild(cpBtn);
-
-      if (state.config.enableMediaDownloadBtn) {
-        const bundle = actions.buildDownloadBundle(tweet, currentMediaIdx);
-        if (bundle) {
-          const dlBtn = document.createElement('button');
-          dlBtn.type = 'button';
-          dlBtn.className = 'xenh-mc-act is-icon-only';
-          applyDownloadButtonIdleState(dlBtn, bundle, '17px');
-          dlBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (dlBtn._xenhSuppressNextClick) {
-              dlBtn._xenhSuppressNextClick = false;
-              return;
-            }
-            dlBtn._xenhCapsuleSuppressedUntilLeave = true;
-            hideHoverTooltip();
-            hideDownloadCapsule(true);
-            if (dlBtn.classList.contains('xenh-busy')) return;
-            runMediaDownload(dlBtn, bundle, '17px');
-          });
-          attachDownloadButtonStitchTriggers(dlBtn, { getBundle: () => bundle, svgWidth: '17px' });
-          rightG.appendChild(dlBtn);
-        }
-      }
-
-      actRow.appendChild(leftG);
-      actRow.appendChild(rightG);
-      sideFoot.appendChild(actRow);
+      sideFoot.replaceChildren(cardRenderer.buildActionBar(tweet, currentMediaIdx,
+        () => close({ immediate: true, navigateBack: false })));
+      if (!overlay.contains(document.activeElement)) overlay.querySelector('.xenh-mlb-close').focus({ preventScroll: true });
 
       const nativeBtn = document.createElement('button');
       nativeBtn.type = 'button';
@@ -38004,7 +37911,8 @@
       const tweet = resolveMediaTweetForEntry(entry, overrideTweetId);
       if (!tweet || !tweet.media.length) return;
 
-      openedEntryKey = entryKey;
+      opener = document.activeElement;
+      document.querySelector('#xenh-masonry-lightbox[inert]')?.remove();
       currentEntryKey = entryKey;
       currentTweetIdOverride = tweet.id;
       currentMediaIdx = Math.max(0, Math.min(mediaIdx, tweet.media.length - 1));
@@ -38013,6 +37921,10 @@
       const theme = getThemePalette();
       overlay = markMasonryOwn(document.createElement('div'));
       overlay.id = 'xenh-masonry-lightbox';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('aria-label', t('masonry_preview'));
+      overlay.style.overscrollBehavior = 'contain';
       overlay.className = 'xenh-backdrop-lightbox';
       overlay.style.setProperty('--xenh-mlb-bg', theme.mode === 'light' ? '#ffffff' : theme.bg || '#0f1419');
       overlay.style.setProperty('--xenh-text', theme.text);
@@ -38026,6 +37938,11 @@
 
       const stage = document.createElement('div');
       stage.className = 'xenh-mlb-stage';
+      stage.addEventListener('wheel', e => {
+        if (!zoom || e.ctrlKey) return;
+        e.preventDefault();
+        zoom(e.deltaY < 0 ? 1.25 : 0.8, e);
+      }, { passive: false });
       shell.appendChild(stage);
 
       const side = document.createElement('aside');
@@ -38056,7 +37973,10 @@
 
       shell.appendChild(side);
       overlay.appendChild(shell);
-      overlay.addEventListener('click', () => close());
+      overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+      overlay.addEventListener('wheel', e => {
+        if (!e.ctrlKey && !e.target.closest('.xenh-mlb-side-body')) e.preventDefault();
+      }, { passive: false });
 
       keyHandler = (e) => {
         if (e.isComposing || e.keyCode === 229) return;
@@ -38066,6 +37986,24 @@
         if (getActiveFullscreenElement()) return;
         const activeEl = document.activeElement;
         const inVideoPlayer = Boolean(activeEl && activeEl.closest && activeEl.closest('.xenh-mlb-vplayer'));
+        if (overlay.querySelector('[role=menu]')) return;
+        if (e.key === 'Tab') {
+          const items = [...overlay.querySelectorAll('button,a[href],input,[tabindex]')]
+            .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+          const i = items.indexOf(activeEl);
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const index = i < 0 ? (e.shiftKey ? items.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + items.length) % items.length;
+          (items[index] || closeBtn).focus();
+          return;
+        }
+        if (e.ctrlKey || e.altKey || e.metaKey) return;
+        if (zoom && ['+', '=', '-', '0'].includes(e.key)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          zoom(e.key === '0' ? 0 : e.key === '-' ? 0.8 : 1.25);
+          return;
+        }
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -38084,10 +38022,15 @@
 
       unsubStore = store.subscribe((ev) => {
         if (ev && ev.type === 'viewer') syncSidebarViewer();
+        else {
+          sequence = null;
+          if (!getCurrentContext().m) close({ immediate: true });
+        }
       });
 
       document.body.appendChild(overlay);
       renderSession();
+      closeBtn.focus({ preventScroll: true });
     };
 
     return {
@@ -38106,6 +38049,13 @@
     onRetry,
   }) {
     const NATIVE_STICKY_INSET = 53;
+    // Several ResizeObserver batches may follow a cold remount. Keep the
+    // original reading key until scrolling actually leaves the restored offset.
+    let restored = null;
+    const readingAnchor = (snap, inset) => {
+      if (restored && Math.abs(restored.top - snap.rawLocalTop) > 1) restored = null;
+      return restored?.anchor || layout.captureAnchor(snap.rawLocalTop, inset);
+    };
     const getStickyInset = () => {
       try {
         const primary = getPrimaryColumn();
@@ -38162,7 +38112,6 @@
     let markedHomeComposer = null;
 
     const getPrefs = () => ({
-      masonryContentMode: 'all',
       masonryColumns: Number(state.config.masonryColumns) || 0,
       masonryCardWidth: Number(state.config.masonryCardWidth) || 360,
       masonryCanvasMode: state.config.masonryCanvasMode || 'standard',
@@ -38290,7 +38239,7 @@
     const flushMeasuredHeights = (snap) => {
       if (!stageEl || pendingMeasures.size === 0) return;
       const inset = getStickyInset();
-      const anchor = snap.rawLocalTop > 0 && layout.captureAnchor(snap.rawLocalTop, inset);
+      const anchor = snap.rawLocalTop > 0 && readingAnchor(snap, inset);
       const res = layout.applyMeasuredHeights(pendingMeasures, expandedKeys);
       pendingMeasures.clear();
       if (!res.changed) return;
@@ -38298,6 +38247,7 @@
       const top = anchor ? layout.resolveAnchorScrollTop(anchor, inset) : null;
       if (top !== null && Math.abs(top - snap.rawLocalTop) >= 1) {
         scrollAdapter.getScrollerEl().scrollTop = snap.stageOffsetTop + top;
+        if (restored) restored.top = top;
         snap.localTop = Math.max(0, top);
         snap.localBottom = snap.localTop + snap.viewportHeight;
       }
@@ -38331,11 +38281,12 @@
     const syncFooter = () => {
       if (!footerEl) return;
       const meta = store.getMeta();
-      const prefs = getPrefs();
-      const list = store.getEntries(prefs.masonryContentMode);
-      const sig = `${meta.loading ? lastLayoutCols + ':' + lastLayoutColWidth : 0}|${meta.error}|${meta.reachedEnd ? 1 : 0}|${meta.bottomCursor}|${list.length}|${prefs.masonryContentMode}|${getActiveLocale()}`;
+      const list = store.getEntries();
+      const sig = `${meta.loading ? lastLayoutCols + ':' + lastLayoutColWidth : 0}|${meta.error}|${meta.reachedEnd ? 1 : 0}|${meta.bottomCursor}|${list.length}|${getActiveLocale()}`;
       if (footerEl._xenhSig === sig) return;
       footerEl._xenhSig = sig;
+      footerEl.setAttribute('role', meta.error ? 'alert' : 'status');
+      footerEl.setAttribute('aria-busy', String(Boolean(meta.loading)));
       footerEl.replaceChildren();
 
       if (meta.loading) {
@@ -38366,9 +38317,7 @@
       } else if (list.length === 0) {
         const empty = document.createElement('div');
         empty.textContent =
-          prefs.masonryContentMode === 'media' && store.getAllCount() > 0
-            ? t('masonry_no_media')
-            : t(({ home: 'masonry_empty_home', profile_media: 'masonry_empty_profile_media',
+          t(({ home: 'masonry_empty_home', profile_media: 'masonry_empty_profile_media',
                 bookmarks: 'masonry_empty_bookmarks', search: 'masonry_empty_search',
                 list: 'masonry_empty_list' })[store.getFeedKey().split(':')[0]] || 'likes_empty');
         footerEl.appendChild(empty);
@@ -38422,7 +38371,6 @@
       scrollAdapter.ensureConnected();
       const snap = scrollAdapter.getSnapshot();
       flushMeasuredHeights(snap);
-      const prefs = getPrefs();
       const lState = layout.getState();
 
       const ahead = Math.min(1320, Math.max(480, snap.viewportHeight * 0.7 + snap.velocity * 140));
@@ -38473,7 +38421,6 @@
           entry,
           tweet,
           colWidth: lState.colWidth,
-          contentMode: prefs.masonryContentMode,
         });
         rendered.el.style.transform = `translate3d(${item.x}px, ${item.top}px, 0)`;
         Object.assign(rendered, { x: item.x, y: item.top, near });
@@ -38554,7 +38501,7 @@
       const targetCols =
         fixedCols > 0
           ? Math.max(1, Math.min(fixedCols, Math.max(1, Math.floor(maxCanvasW / 240))))
-          : layout.computeAutoColumns(maxCanvasW, cardPref, 'all');
+          : layout.computeAutoColumns(maxCanvasW, cardPref);
       const effectiveCols = itemCount > 0 ? Math.min(targetCols, itemCount) : targetCols;
 
       let showSidebar = false;
@@ -38661,7 +38608,7 @@
         const hasScrolledIntoFeed = preSnap.rawLocalTop + stickyInset > 0;
         const anchor =
           preserveAnchor && hasScrolledIntoFeed
-            ? layout.captureAnchor(preSnap.rawLocalTop, stickyInset)
+            ? readingAnchor(preSnap, stickyInset)
             : null;
         const cardWidthChanged = geom.colW !== lastLayoutColWidth;
 
@@ -38672,7 +38619,6 @@
           columnCount: geom.effectiveCols,
           colWidth: geom.colW,
           offsetX: 0,
-          contentMode: 'all',
           expandedKeys,
         });
         lastLayoutWidth = geom.gridW;
@@ -38689,7 +38635,7 @@
           pendingMeasures.clear();
           for (const mounted of mountedCards.values()) {
             if (typeof mounted.updateWidth === 'function') {
-              mounted.updateWidth(res.colWidth, 'all');
+              mounted.updateWidth(res.colWidth);
             } else {
               mounted.el.style.width = `${res.colWidth}px`;
             }
@@ -38698,7 +38644,10 @@
         }
         if (anchor) {
           const nextLocalTop = layout.resolveAnchorScrollTop(anchor, stickyInset);
-          if (nextLocalTop !== null) scrollAdapter.setLocalScrollTop(nextLocalTop);
+          if (nextLocalTop !== null) {
+            scrollAdapter.setLocalScrollTop(nextLocalTop);
+            restored = { anchor, top: nextLocalTop };
+          }
         }
       } else {
         const res = layout.appendEntries({
@@ -38711,13 +38660,6 @@
 
       syncFooter();
       if (!inFrame) scheduleWindowRender();
-    };
-
-    const scrollToEntryKey = (entryKey) => {
-      const it = layout.getItem(entryKey);
-      if (!it || !scrollAdapter) return;
-      scrollAdapter.setLocalScrollTop(it.top - getStickyInset() - 12);
-      scheduleWindowRender();
     };
 
     const mount = (nextHostEl) => {
@@ -38766,7 +38708,7 @@
         store,
         media,
         actions,
-        onCloseNavigate: scrollToEntryKey,
+        cardRenderer,
       });
 
       if (typeof ResizeObserver === 'function') {
@@ -38836,6 +38778,8 @@
           return;
         }
         if (ev.type === 'reset' || ev.type === 'replace') {
+          restored = null;
+          lightbox?.close({ immediate: true, navigateBack: false });
           layout.clearHeightCache();
           unmountAllCards();
           lastRenderedStoreVersion = store.getVersion();
@@ -38869,7 +38813,8 @@
         lightbox.close({ immediate: true, navigateBack: false });
         lightbox = null;
       }
-      if (actions && typeof actions.closePopover === 'function') actions.closePopover();
+      actions.cancelReply();
+      actions.closePopover();
       colDividerEls = [];
       if (selectionListener) {
         document.removeEventListener('selectionchange', selectionListener);
@@ -38901,6 +38846,7 @@
       layout.layoutAll({ entries: [] });
       pinnedReasons.clear();
       expandedKeys.clear();
+      restored = null;
       if (rootEl) {
         rootEl.remove();
         rootEl = null;
@@ -38985,13 +38931,14 @@
         const stickyInset = getStickyInset();
         const snap = scrollAdapter.getSnapshot();
         if (snap.rawLocalTop + stickyInset <= 0) return null;
-        return layout.captureAnchor(snap.rawLocalTop, stickyInset);
+        return readingAnchor(snap, stickyInset);
       },
       restoreAnchor: (anchor) => {
         if (!anchor || !scrollAdapter || !rootEl || !rootEl.isConnected) return false;
         const nextLocalTop = layout.resolveAnchorScrollTop(anchor, getStickyInset());
         if (nextLocalTop === null) return false;
         scrollAdapter.setLocalScrollTop(nextLocalTop);
+        restored = { anchor, top: nextLocalTop };
         scheduleWindowRender();
         return true;
       },
@@ -41122,7 +41069,7 @@
     const deactivate = ({ restoreWindowScroll = true } = {}) => {
       if (activeMode === 'timeline') invalidateRequests();
       saveCurrentAnchor();
-      if (!/^\/home\/?$/i.test(location.pathname)) detachHomeTabWatcher();
+      if (!state.config.enableMasonryFeed || !isPageEnabled('home') || !/^\/home\/?$/i.test(location.pathname)) detachHomeTabWatcher();
       // Unconditionally call idempotent view.dispose() even if React already detached rootEl
       // so global scroll-lock, wide classes, and document listeners never leak on SPA unmount.
       view.dispose({ restoreWindowScroll });
@@ -41165,6 +41112,7 @@
       revealedTweets.clear();
       invalidateRequests();
       if (!isExploreForYouRoute()) releaseExploreOverlay();
+      if (!activeMode && !state.config.enableMasonryFeed) return;
       const tlRoute = resolveTimelineRoute();
       if (activeMode === 'likes' && !isActiveForLikes()) {
         deactivate({ restoreWindowScroll: false });
@@ -41182,7 +41130,7 @@
 
     const onConfigChange = (changedKey) => {
       if (changedKey === 'autoShowSensitiveContent' || changedKey === 'language' || changedKey === 'all') {
-        revealedTweets.clear();
+        if (changedKey !== 'language') revealedTweets.clear();
         if (view.isMounted()) deactivate({ restoreWindowScroll: true });
         if (isInlineLikesViewRequested()) {
           closeInlineLikesImageLightbox(true);
@@ -45294,6 +45242,9 @@
 
     const canvasSelect = document.createElement('select');
     canvasSelect.className = 'xenh-select-pill';
+    canvasSelect.dataset.panelFocus = 'canvas';
+    canvasDesc.id = 'xenh-canvas-desc';
+    canvasSelect.setAttribute('aria-describedby', canvasDesc.id);
     canvasSelect.setAttribute('aria-label', t('set_masonryCanvasMode_t'));
     for (const optDef of [
       { value: 'standard', label: t('masonry_canvas_std') },
@@ -45328,9 +45279,12 @@
 
     const colSelect = document.createElement('select');
     colSelect.className = 'xenh-select-pill';
+    colSelect.dataset.panelFocus = 'columns';
+    colDesc.id = 'xenh-columns-desc';
+    colSelect.setAttribute('aria-describedby', colDesc.id);
     colSelect.setAttribute('aria-label', t('set_masonryColumns_t'));
     const curCols = Number(state.config.masonryColumns) || 0;
-    const colChoices = [0, 2, 3, 4, 5, 6, 8];
+    const colChoices = [0, 2, 3, 4, 5, 6, 7, 8];
     if (curCols > 0 && !colChoices.includes(curCols)) {
       colChoices.push(curCols);
       colChoices.sort((a, b) => a - b);
@@ -45373,6 +45327,10 @@
       rangeInput.step = '10';
       rangeInput.value = String(Number(state.config.masonryCardWidth) || 360);
       rangeInput.setAttribute('aria-label', t('set_masonryCardWidth_t'));
+      rangeInput.dataset.panelFocus = 'width';
+      widthDesc.id = 'xenh-width-desc';
+      rangeInput.setAttribute('aria-describedby', widthDesc.id);
+      rangeInput.setAttribute('aria-valuetext', rangeInput.value + 'px');
       const rangeVal = document.createElement('span');
       rangeVal.className = 'xenh-panel-range-val';
       rangeVal.textContent = `${rangeInput.value}px`;
@@ -45380,6 +45338,7 @@
       rangeInput.addEventListener('input', () => {
         const w = Math.max(260, Math.min(520, Math.round(Number(rangeInput.value) || 360)));
         rangeVal.textContent = `${w}px`;
+        rangeInput.setAttribute('aria-valuetext', w + 'px');
         state.config.masonryCardWidth = w;
         if (typeof masonryFeature !== 'undefined' && masonryFeature) {
           masonryFeature.onConfigChange('masonryCardWidth');
@@ -45456,6 +45415,8 @@
     hdr.className = 'xenh-tweetbtn-header';
     const sum = document.createElement('span');
     sum.textContent = t('masonry_pages_summary', { n: enabledCount, total: pageDefs.length });
+    sum.setAttribute('role', 'status');
+    sum.setAttribute('aria-live', 'polite');
     hdr.appendChild(sum);
 
     const enableAllBtn = document.createElement('button');
@@ -45480,6 +45441,9 @@
       tile.type = 'button';
       tile.className = `xenh-masonry-page-tile${isOn ? ' is-enabled' : ''}`;
       tile.setAttribute('data-xenh-masonry-page', def.key);
+      tile.dataset.panelFocus = 'page-' + def.key;
+      tile.setAttribute('aria-label', t(def.titleKey));
+      tile.setAttribute('aria-describedby', 'xenh-page-' + def.key);
       tile.setAttribute('aria-pressed', String(isOn));
 
       const left = document.createElement('div');
@@ -45499,6 +45463,7 @@
       const subEl = document.createElement('div');
       subEl.className = 'xenh-sidebar-tile-sub';
       subEl.textContent = t(def.descKey);
+      subEl.id = 'xenh-page-' + def.key;
       info.appendChild(titleEl);
       info.appendChild(subEl);
       left.appendChild(info);
@@ -45540,6 +45505,7 @@
     langInfo.appendChild(langDesc);
     const langSelect = document.createElement('select');
     langSelect.className = 'xenh-lang-select';
+    langSelect.dataset.panelFocus = 'language';
     langSelect.setAttribute('aria-label', t('lang_title'));
     const detectedLoc = detectUserLocale();
     const autoOpt = document.createElement('option');
@@ -46382,6 +46348,7 @@
     // Preserve scroll position and any un-submitted text across the rebuild.
     const prevScrollTop = contentEl.scrollTop;
     const prevTab = contentEl.getAttribute('data-xenh-tab');
+    const focusKey = contentEl.contains(document.activeElement) && document.activeElement.dataset.panelFocus;
 
     sidebarEl.querySelectorAll('.xenh-tab-btn').forEach((btn) => {
       const isAct = btn.dataset.tabId === state.activePanelTab;
@@ -46502,6 +46469,7 @@
             const isJustToggled = recentToggleKey === item.key && !prefersReducedMotion();
             const checkedNow = Boolean(state.config[item.key]);
             const swBtn = createSwitchButton(isJustToggled ? !checkedNow : checkedNow, itemTitleText);
+            swBtn.dataset.panelFocus = item.key;
             if (isJustToggled) {
               swBtn.setAttribute('aria-checked', String(checkedNow));
               requestAnimationFrame(() => {
@@ -46541,6 +46509,9 @@
       }
     }
     if (prevTab === tab.id && prevScrollTop) contentEl.scrollTop = prevScrollTop;
+    if (prevTab === tab.id && focusKey) {
+      contentEl.querySelector('[data-panel-focus="' + CSS.escape(focusKey) + '"]')?.focus({ preventScroll: true });
+    }
     ensureRateLimitCountdownTicker();
   }
 

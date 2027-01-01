@@ -53,6 +53,55 @@ function installFixture(stress, size) {
       data.feed.entries.__refs.push(post.rest_id);
     }
   }
+  if (location.pathname==='/home') {
+    const bar=document.createElement('div');
+    bar.setAttribute('role','tablist');
+    bar.innerHTML='<button role="tab" aria-selected="true">A</button><button role="tab" aria-selected="false">B</button>';
+    document.querySelector('section').before(bar);
+    const entries=data.feed.entries.__refs.map(key=>data[key]);
+    const following=structuredClone(entries.slice(0,60));
+    const fresh=structuredClone(entries[1]);
+    fresh.entry_id='tweet-9999';
+    fresh.content.content.tweet_results.result.rest_id='9999';
+    for(const [i,row] of following.entries()) {
+      row.entry_id='tweet-'+(700+i);
+      row.content.content.tweet_results.result.rest_id=String(700+i);
+    }
+    const response=entries=>({data:{home:{home_timeline_urt:{instructions:[{entries}]}}}});
+    window.feeds=[response(entries),response(following),response([fresh])];
+    if(document.querySelector('li[data-index]')) {
+      data.latest={...data.feed, entries:{__refs:following.map(row=>row.entry_id)}};
+      for(const row of following) data[row.entry_id]=row;
+    }
+    window.requestFeed=i=>{
+      const xhr=new XMLHttpRequest();
+      const op=i===1?'HomeLatestTimelineQuery':'HomeTimeline';
+      if(i!==2 && data.latest) {
+        const environment={getStore:()=>({getSource:()=>({get:key=>data[key]})})};
+        const fiber={dependencies:{firstContext:{memoizedValue:{environment}}},
+          memoizedProps:{timeline:{__id:i?'latest':'feed',__fragmentOwner:{node:{params:{name:op}}}},fetchPage(){}},
+          updateQueue:{memoCache:{data:[[{isBottomLoading:false,async fetchBottom(){}}]]}}};
+        for(const tag of ['main','li','article']) document.querySelector(tag).__reactFiber$fixture=fiber;
+        return;
+      }
+      const vars=i===2?{requestContext:'poll'}:{};
+      xhr.onload=()=>{
+        const body=JSON.parse(xhr.responseText);
+        if(i===2 && data.latest) {
+          data.fresh=body.data.home.home_timeline_urt.instructions[0].entries[0];
+          data.feed.entries.__refs.unshift('fresh');
+        }
+      };
+      xhr.open('GET','/i/api/graphql/q/'+op+'?variables='+encodeURIComponent(JSON.stringify(vars))+'&fixture='+i);
+      xhr.send();
+    };
+    [...bar.children].forEach((btn,i)=>btn.onclick=()=>{
+      for(const tab of bar.children) tab.ariaSelected=String(btn===tab);
+      window.requestFeed(i);
+    });
+    window.requestFeed(0);
+    return;
+  }
   if (document.querySelector('#react-root')) {
     const xhr = new XMLHttpRequest();
     xhr.open('GET','/i/api/graphql/q/Bookmarks?variables=%7B%7D');
@@ -86,6 +135,105 @@ function installFixture(stress, size) {
   for (const tag of ['main','li','article']) document.querySelector(tag).__reactFiber$fixture=fiber;
 }
 
+async function interactions(page, classic) {
+  page.setDefaultTimeout(3500);
+  const card = page.locator('[data-xenh-mc-tid="101"]').first();
+  const cell = card.locator('.xenh-mc-media-cell').first();
+  const dialog = page.locator('#xenh-masonry-lightbox:not([inert])');
+  const top = () => cell.evaluate(el => el.getBoundingClientRect().top);
+  await cell.focus();
+  const before = await top();
+  await page.keyboard.press('Enter');
+  await dialog.waitFor();
+  assert.equal(await dialog.getAttribute('role'),'dialog');
+  assert.ok(await dialog.getAttribute('aria-label'));
+  assert.equal(await dialog.getAttribute('aria-modal'),'true');
+  const active = () => dialog.evaluate(el=>el.contains(document.activeElement));
+  for(const key of ['Shift+Tab',...Array(16).fill('Tab')]) {
+    await page.keyboard.press(key);
+    assert.ok(await active());
+  }
+  const img = dialog.locator('.xenh-mlb-img[data-ready]');
+  await img.dblclick();
+  assert.match(await img.evaluate(el=>el.style.transform),/scale\(2.5\)/);
+  await page.mouse.down();
+  await page.mouse.move(510,360);
+  await page.mouse.up();
+  assert.doesNotMatch(await img.evaluate(el=>el.style.transform),/translate\(0px, 0px\)/);
+  await img.dispatchEvent('wheel',{deltaY:-1});
+  assert.match(await img.evaluate(el=>el.style.transform),/scale\(3.125\)/);
+  await page.keyboard.press('0');
+  assert.match(await img.evaluate(el=>el.style.transform),/scale\(1\)/);
+  if (!classic) {
+    await page.keyboard.press('ArrowRight');
+    await dialog.locator('.xenh-mlb-img[data-ready][src*="sample102"]').waitFor();
+    assert.equal(await dialog.locator('.is-next').count(),0);
+    await page.keyboard.press('ArrowLeft');
+    await dialog.locator('.xenh-mlb-img[data-ready][src*="fixture"]').waitFor();
+  }
+  await dialog.locator('[data-xenh-mc-act=retweet]').click();
+  await dialog.locator('[role=menu]').waitFor();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  assert.ok(await active());
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'detached'});
+  assert.ok(await cell.evaluate(el=>el===document.activeElement));
+  assert.ok(Math.abs(await top()-before)<3);
+  const originalTop=await top();
+  await cell.locator('img').evaluate(async img=>{
+    img.src='https://pbs.twimg.com/media/fixture-reload.jpg';
+    await img.decode();
+  });
+  await page.waitForTimeout(200);
+  const loadDrift=Math.abs(await top()-originalTop);
+  assert.ok(loadDrift<3);
+  console.log('preview and image drift',Math.abs(originalTop-before),loadDrift);
+  await page.evaluate(classic=>{
+    const row=document.querySelector('main [data-testid=cellInnerDiv] article, main li[data-index] article');
+    row.innerHTML='<a href="/fixture/status/101"></a>'+(classic?'<button data-testid="reply"></button>':'<button><svg><use href="#icon-reply"/></svg></button>');
+    window.replyClicks=0;
+    row.querySelector('button').onclick=()=>{
+      window.replyClicks++;
+      const d=document.createElement('div');
+      d.setAttribute('role','dialog');
+      d.id='fixture-dialog';
+      document.body.append(d);
+    };
+  },classic);
+  await card.locator('[data-xenh-mc-act=reply]').click();
+  assert.equal(await page.evaluate(()=>window.replyClicks),1);
+  await page.waitForTimeout(1450);
+  await page.evaluate(()=>document.querySelector('#fixture-dialog').remove());
+  await page.evaluate(()=>window.openFixturePanel());
+  await page.locator('[data-tab-id=masonry]').click();
+  const cols = page.locator('[data-panel-focus=columns]');
+  await cols.focus();
+  await cols.selectOption('7');
+  await page.waitForTimeout(300);
+  assert.equal(await cols.inputValue(),'7');
+  assert.ok(await cols.evaluate(el=>el===document.activeElement));
+  await cols.selectOption('0');
+  const width=page.locator('[data-panel-focus=width]');
+  await width.press('ArrowRight');
+  assert.equal(await width.getAttribute('aria-valuetext'),'370px');
+  const label = await card.locator('[data-xenh-mc-act=reply]').getAttribute('aria-label');
+  await page.locator('[data-tab-id=general]').click();
+  await page.locator('.xenh-lang-select').selectOption(label==='Reply'?'zh-CN':'en');
+  await page.waitForTimeout(400);
+  assert.notEqual(await card.locator('[data-xenh-mc-act=reply]').getAttribute('aria-label'),label);
+  await page.locator('.xenh-panel-close').click();
+  await page.waitForTimeout(250);
+  await page.evaluate(()=>{
+    const row=document.querySelector('main [data-testid=cellInnerDiv] article, main li[data-index] article');
+    row.querySelector('a').href='/fixture/status/555';
+  });
+  await card.locator('[data-xenh-mc-act=reply]').click();
+  await page.waitForURL(/\/status\/101(?:\?|$)/);
+  await page.goBack();
+  await card.waitFor();
+}
+
 async function check(browser, classic, enabled, unknown=false, stress=false, columns=0, size=0) {
   const context = await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:900}});
   const page = await context.newPage();
@@ -96,7 +244,8 @@ async function check(browser, classic, enabled, unknown=false, stress=false, col
   await page.addInitScript({content:`
     window.unsafeWindow = window;
     window.GM_getValue = (k,d) => k==='xenh_config_v2'?JSON.stringify({enableMasonryFeed:${enabled},masonryColumns:${columns}}):d;
-    window.GM_setValue=window.GM_registerMenuCommand=()=>{};
+    window.GM_setValue=()=>{};
+    window.GM_registerMenuCommand=(name,fn)=>{window.openFixturePanel ||= fn};
     window.GM_addStyle=css=>{const s=document.createElement('style');s.textContent=css;
       (document.head||document.documentElement).appendChild(s);return s;};
     window.startState=[document.readyState,!!document.body];
@@ -115,6 +264,8 @@ async function check(browser, classic, enabled, unknown=false, stress=false, col
     const req = route.request();
     if(req.method()!=='GET') {writes.push(req.method());return route.abort();}
     if(req.url().startsWith('https://pbs.twimg.com/media/fixture')) media.push(req.url());
+    if(req.url().startsWith('https://pbs.twimg.com/media/'))return route.fulfill({
+      contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="768"><rect width="1024" height="768" fill="blue"/></svg>'});
     if(req.isNavigationRequest()) {
       const content = classic ? '<div id="react-root"><main role="main"><div data-testid="primaryColumn"><section role="region"><div data-testid="cellInnerDiv"><article></article></div></section></div></main></div>'
         : '<div style="max-width:1280px"><div style="display:grid;grid-template-columns:256px 1024px"><nav></nav>' +
@@ -126,10 +277,12 @@ async function check(browser, classic, enabled, unknown=false, stress=false, col
         ${content}<script>window.firstScriptHash=window.scriptHash;${unknown?'':'('+installFixture.toString()+')('+stress+','+size+')'}</script></body></html>`});
     }
     if(req.url().includes('/graphql/q/Bookmarks'))return route.fulfill({json:await page.evaluate(()=>window.responseBody)});
+    if(req.url().includes('/graphql/q/Home'))return route.fulfill({json:await page.evaluate(i=>window.feeds[i],new URL(req.url()).searchParams.get('fixture'))});
     return route.fulfill({status:200,body:''});
   });
   try {
-    await page.goto('https://x.com/i/history');
+    const home=stress && !!process.env.MASONRY_HOME;
+    await page.goto(home?'https://x.com/home':'https://x.com/i/history');
     await page.waitForTimeout(900);
     const stats=()=>page.evaluate(()=>({
       early:window.startState,hash:window.firstScriptHash,
@@ -246,6 +399,60 @@ async function check(browser, classic, enabled, unknown=false, stress=false, col
         });
         console.log('anchor drift',drift);
         assert.ok(drift<3);
+        const capture=()=>page.evaluate(()=>{
+          const scroller=document.querySelector('[data-xenh-masonry-scroller]');
+          const y=scroller.getBoundingClientRect().top+53;
+          const rect=card=>card.getBoundingClientRect();
+          const anchor=[...document.querySelectorAll('.xenh-masonry-card')]
+            .filter(card=>rect(card).top<=y && rect(card).bottom>=y)
+            .sort((a,b)=>rect(b).top-rect(a).top)[0];
+          return {key:anchor.dataset.xenhMcKey,top:rect(anchor).top};
+        });
+        const offset=async a=>page.evaluate(({key,top})=>{
+          const el=[...document.querySelectorAll('.xenh-masonry-card')].find(c=>c.dataset.xenhMcKey===key);
+          return el ? Math.abs(el.getBoundingClientRect().top-top) : -1;
+        },a);
+        await page.evaluate(()=>{
+          const el=document.querySelector('[data-xenh-masonry-scroller]');
+          el.scrollTop=3200;
+        });
+        await page.waitForTimeout(400);
+        const anchor=await capture();
+        const expanded=await page.evaluate(()=>{
+          const b=[...document.querySelectorAll('.xenh-mc-expand-btn')].find(btn=>btn.getBoundingClientRect().top>150);
+          b?.click();
+          return b?.getAttribute('aria-expanded');
+        });
+        assert.equal(expanded,'true');
+        await page.waitForTimeout(400);
+        const expandDrift=await offset(anchor);
+        console.log('expand drift',expandDrift);
+        assert.ok(expandDrift>=0 && expandDrift<3);
+        await page.evaluate(()=>history.pushState({},'', '/fixture/status/101'));
+        await page.waitForTimeout(500);
+        assert.equal((await stats()).root,0);
+        await page.evaluate(()=>history.back());
+        await page.waitForTimeout(1000);
+        const detailDrift=await offset(anchor);
+        console.log('detail return drift',detailDrift);
+        assert.ok(detailDrift>=0 && detailDrift<3);
+        if(home) {
+          const reading=await capture();
+          await page.evaluate(()=>window.requestFeed(2));
+          await page.waitForTimeout(600);
+          console.log('poll',await page.evaluate(()=>[document.querySelectorAll('li[data-index]').length,
+            document.querySelectorAll('.xenh-masonry-newposts-slot').length,performance.getEntriesByType('resource').filter(e=>e.name.includes('graphql/q/Home')).map(e=>e.responseStatus)]),errors);
+          await page.locator('.xenh-masonry-newposts-pill').waitFor({timeout:3000});
+          assert.equal(await offset(reading),0);
+          await page.evaluate(()=>document.querySelectorAll('[role=tab]')[1].click());
+          await page.waitForTimeout(650);
+          await page.locator('[data-xenh-mc-tid="700"]').waitFor({timeout:3000});
+          await page.evaluate(()=>document.querySelectorAll('[role=tab]')[0].click());
+          await page.waitForTimeout(950);
+          const tabDrift=await offset(reading);
+          console.log('new post drift 0, tab drift',tabDrift);
+          assert.ok(tabDrift>=0 && tabDrift<3);
+        }
       }
       await page.evaluate(()=>history.pushState({},'', '/i/lists/123/members'));
       await page.waitForTimeout(700);
@@ -275,6 +482,7 @@ async function check(browser, classic, enabled, unknown=false, stress=false, col
       await page.waitForTimeout(300);
       assert.equal((await stats()).mask,classic?0:1);
       assert.ok(media.length>0);
+      if(!process.env.MASONRY_BASELINE) await interactions(page, classic);
       await page.evaluate(()=>history.pushState({},'', '/i/lists/123/members'));
       await page.waitForTimeout(600);
       const after = await stats();

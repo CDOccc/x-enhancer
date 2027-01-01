@@ -29952,7 +29952,7 @@
     }
   }
 
-  function computeInlineLikesVideoViewportScore(video) {
+  function computeInlineLikesVideoViewportScore(video, manager = inlineLikesVideoMgr) {
     const p = getInlineLikesPlayerState(video);
     const target = (p && p.wrap) || video;
     if (!target || typeof target.getBoundingClientRect !== 'function') {
@@ -29979,8 +29979,8 @@
     const centerY = (rect.top + rect.bottom) / 2;
     const targetY = vh * 0.46;
     const distNorm = Math.min(1, Math.abs(centerY - targetY) / Math.max(1, vh * 0.65));
-    const hysteresis = video === inlineLikesVideoMgr.activeVideo ? 0.14 : 0;
-    const manualBonus = video === inlineLikesVideoMgr.manualVideo ? 0.25 : 0;
+    const hysteresis = video === manager.activeVideo ? 0.14 : 0;
+    const manualBonus = video === manager.manualVideo ? 0.25 : 0;
     const score = ratio * 0.65 + (1 - distNorm) * 0.35 + hysteresis + manualBonus;
     return { eligible, ratio, score };
   }
@@ -34702,6 +34702,7 @@
 
   // ---- Core Layer (Pure JS: ZERO window / DOM / React / GraphQL deps) -----
   function createFeedStore() {
+    let cursor = null;
     let revision = 0;
     const reconcile = v => {
       const current = viewerById.get(v.id);
@@ -34749,6 +34750,7 @@
     };
 
     const reset = ({ feedKey: nextKey = '', accountUid: nextUid = '' } = {}) => {
+      cursor = null;
       feedKey = String(nextKey || '');
       accountUid = String(nextUid || '');
       entries = [];
@@ -34761,6 +34763,28 @@
       meta = { bottomCursor: '', reachedEnd: false, loading: false, error: '', errorKind: '' };
       version++;
       emit({ type: 'reset', version, feedKey, accountUid });
+    };
+
+    // Entries and normalized records grow independently (a thread has several tweets).
+    // Only the ordered entry list is spliced. Record arrays remain append-only.
+    const syncSession = (session, force = false) => {
+      const prev = cursor;
+      const replace = force || prev?.session !== session || session.feedKey !== feedKey ||
+        session.accountUid !== accountUid || session.entries.length < prev.entries ||
+        session.tweets.length < prev.tweets || session.viewers.length < prev.viewers;
+      const reordered = !replace && prev.order !== session.orderVersion;
+      const start = replace ? 0 : prev.entries;
+      cursor = { session, order: session.orderVersion, entries: session.entries.length,
+        tweets: session.tweets.length, viewers: session.viewers.length };
+      return syncSnapshot({
+        feedKey: session.feedKey, accountUid: session.accountUid,
+        bottomCursor: session.bottomCursor, loading: session.loading,
+        reachedEnd: session.reachedEnd, error: session.error, errorKind: session.errorKind,
+        mode: replace ? 'replace' : reordered ? 'prepend' : 'append',
+        normalizedEntries: reordered ? session.entries : session.entries.slice(start),
+        tweets: session.tweets.slice(replace ? 0 : prev.tweets),
+        viewers: session.viewers.slice(replace ? 0 : prev.viewers),
+      });
     };
 
     const syncSnapshot = ({
@@ -34799,6 +34823,17 @@
             if (!vst || !Object.keys(vst.actions).length) viewerById.delete(vid);
           }
         }
+        structuralChange = true;
+      }
+
+      // A batch inserted after pins changes both order indexes, but the tweet
+      // and action maps are still valid. Rebuild only the ordered projections.
+      if (!switched && mode === 'prepend') {
+        entries = [];
+        mediaEntries = [];
+        entryByKey.clear();
+        entryOrderByKey.clear();
+        mediaOrderByKey.clear();
         structuralChange = true;
       }
 
@@ -34866,7 +34901,7 @@
       if (structuralChange || metaChanged) {
         version++;
         emit({
-          type: switched ? 'replace' : structuralChange ? 'append' : 'meta',
+          type: switched ? 'replace' : structuralChange ? mode : 'meta',
           version,
           appendedKeys,
           meta,
@@ -34922,6 +34957,7 @@
 
     return {
       reset,
+      syncSession,
       syncSnapshot,
       setViewerState,
       reconcile,
@@ -34981,6 +35017,7 @@
       `${key}|${Math.round(cw)}|${mode}|${expanded ? 1 : 0}|${rev}`;
 
     const setCachedHeight = (cacheKey, h) => {
+      heightCache.delete(cacheKey);
       if (heightCache.size >= MAX_HEIGHT_CACHE) {
         const firstKey = heightCache.keys().next().value;
         if (firstKey !== undefined) heightCache.delete(firstKey);
@@ -35112,7 +35149,8 @@
     const placeOneEntry = (entry, tweet, expandedKeys) => {
       if (!entry || itemByKey.has(entry.key)) return null;
       const expanded = Boolean(expandedKeys && expandedKeys.has(entry.key));
-      const cKey = makeCacheKey(entry.key, colWidth, contentMode, expanded, 0);
+      const revision = entry.layoutRevision || 0;
+      const cKey = makeCacheKey(entry.key, colWidth, contentMode, expanded, revision);
       const cachedH = heightCache.get(cKey);
       const h =
         typeof cachedH === 'number' && cachedH > 40
@@ -35125,6 +35163,7 @@
         key: entry.key,
         col,
         idxInCol: colArr.length,
+        revision,
         x: Math.round(offsetX + col * (colWidth + gap)),
         top,
         width: colWidth,
@@ -35204,7 +35243,7 @@
 
     const applyMeasuredHeights = (measuredMap, expandedKeys) => {
       if (!measuredMap || measuredMap.size === 0) {
-        return { changedItems: [], totalHeight, shortestColumnBottom };
+        return { changed: false, totalHeight, shortestColumnBottom };
       }
       const dirtyFromByCol = new Map();
       for (const [key, rawH] of measuredMap.entries()) {
@@ -35212,37 +35251,35 @@
         if (!item) continue;
         const nextH = Math.max(60, Math.round(Number(rawH) || 0));
         const expanded = Boolean(expandedKeys && expandedKeys.has(key));
-        const cKey = makeCacheKey(key, colWidth, contentMode, expanded, 0);
+        if (!Number.isFinite(rawH) || rawH <= 40) continue;
+        const cKey = makeCacheKey(key, colWidth, contentMode, expanded, item.revision);
+        if (item.height === nextH && item.measured && heightCache.get(cKey) === nextH) continue;
         setCachedHeight(cKey, nextH);
-        if (Math.abs(nextH - item.height) < 1 && item.measured) continue;
-        item.height = nextH;
         item.measured = true;
+        if (nextH === item.height) continue;
+        item.height = nextH;
         const prevDirty = dirtyFromByCol.get(item.col);
         if (prevDirty === undefined || item.idxInCol < prevDirty) {
           dirtyFromByCol.set(item.col, item.idxInCol);
         }
       }
       if (dirtyFromByCol.size === 0) {
-        return { changedItems: [], totalHeight, shortestColumnBottom };
+        return { changed: false, totalHeight, shortestColumnBottom };
       }
-      const changedItems = [];
+      // Keep the sorted column arrays. Only mounted cards need DOM writes.
       for (const [col, startIdx] of dirtyFromByCol.entries()) {
         const colArr = columns[col];
         let y = startIdx > 0 ? colArr[startIdx - 1].bottom + gap : 0;
         for (let i = startIdx; i < colArr.length; i++) {
           const it = colArr[i];
-          const prevTop = it.top;
           it.top = y;
           it.bottom = y + it.height;
           y = it.bottom + gap;
-          if (i === startIdx || it.top !== prevTop) {
-            changedItems.push(it);
-          }
         }
         colBottoms[col] = colArr.length > 0 ? colArr[colArr.length - 1].bottom : 0;
       }
       recomputeBounds();
-      return { changedItems, totalHeight, shortestColumnBottom };
+      return { changed: true, totalHeight, shortestColumnBottom };
     };
 
     const queryVisible = (viewTop, viewBottom, overscanTop = 700, overscanBottom = 1100) => {
@@ -35340,6 +35377,14 @@
         itemCount: itemByKey.size,
       }),
       clearHeightCache: () => heightCache.clear(),
+      invalidate: (entry) => {
+        entry.layoutRevision = (entry.layoutRevision || 0) + 1;
+        const item = itemByKey.get(entry.key);
+        if (item) {
+          item.revision = entry.layoutRevision;
+          item.measured = false;
+        }
+      },
     };
   }
 
@@ -35379,7 +35424,6 @@
     let velocityPxPerMs = 0;
     let prevWindowScrollY = 0;
     let entryHref = '';
-    let scrollRaf = 0;
 
     const measureStageOffset = () => {
       if (!scroller || !scroller.isConnected) return;
@@ -35417,7 +35461,7 @@
         localTop,
         localBottom: localTop + viewportHeight,
         viewportHeight,
-        velocity: velocityPxPerMs,
+        velocity: performance.now() - lastScrollTs > 180 ? 0 : velocityPxPerMs,
         stageOffsetTop,
       };
     };
@@ -35431,13 +35475,7 @@
       velocityPxPerMs = dt > 220 ? instVel : velocityPxPerMs * 0.55 + instVel * 0.45;
       lastScrollTop = st;
       lastScrollTs = now;
-      if (!scrollRaf) {
-        scrollRaf = requestAnimationFrame(() => {
-          scrollRaf = 0;
-          if (!attached) return;
-          if (typeof onScroll === 'function') onScroll(getSnapshot());
-        });
-      }
+      if (attached) onScroll?.();
     };
 
     const onWindowResize = () => {
@@ -35488,10 +35526,6 @@
     const detach = ({ restoreWindowScroll = true } = {}) => {
       if (!attached) return;
       attached = false;
-      if (scrollRaf) {
-        cancelAnimationFrame(scrollRaf);
-        scrollRaf = 0;
-      }
       if (scroller) {
         scroller.removeEventListener('scroll', onScrollerScroll);
         try {
@@ -35896,7 +35930,7 @@
   // ---- View Layer (MediaPlaybackController, Card, Lightbox, Toolbar, VirtualView) ----
   function createMediaPlaybackController({ getAutoplayEnabled }) {
     const MAX_WARM_VIDEOS = 6;
-    const MAX_PREWARM_VISIBLE = 4;
+    const MAX_PREWARM_VISIBLE = 2;
     const FAST_SCROLL_VELOCITY = 1.8;
 
     const registered = new Map(); // video -> { src, isGif, wrap, entryKey, priority, lastActiveAt, userPaused, savedTime }
@@ -35908,6 +35942,8 @@
     let settleTimer = 0;
     let fastScrolling = false;
     let playSeq = 0;
+    const canAutoplay = () => !document.hidden && !lightboxVideo &&
+      !navigator.connection?.saveData && getAutoplayEnabled();
 
     const clearFailedPlayback = (video, seq, source) => {
       if (seq !== playSeq) return;
@@ -36042,6 +36078,8 @@
       if (!st || !video.isConnected) return;
       if (lightboxVideo && video !== lightboxVideo) return;
       if (document.hidden) return;
+      if ((source === 'auto' || source === 'hover') &&
+          (!canAutoplay() || fastScrolling || st.userPaused || manualVideo)) return;
       if (!attachSource(video, { preload: 'auto' })) return;
 
       pauseAll({ except: video });
@@ -36118,65 +36156,36 @@
       if (manualVideo === video) manualVideo = null;
     };
 
-    const pickAutoplayCandidate = () => {
-      if (document.hidden || lightboxVideo || fastScrolling) return null;
-      if (typeof getAutoplayEnabled === 'function' && !getAutoplayEnabled()) return null;
-      if (manualVideo && manualVideo.isConnected && !manualVideo.paused) return manualVideo;
-
-      if (hoveredVideo && hoveredVideo.isConnected) {
-        const hst = registered.get(hoveredVideo);
-        if (hst && !hst.userPaused) return hoveredVideo;
-      }
-
-      const vh = window.innerHeight || 900;
-      const vw = window.innerWidth || 1280;
-      const cx = vw * 0.5;
-      const cy = vh * 0.45;
-      let best = null;
-      let bestScore = -Infinity;
-
-      for (const [v, st] of registered.entries()) {
-        if (!v.isConnected || st.userPaused) continue;
-        const r = v.getBoundingClientRect();
-        if (r.width <= 0 || r.height <= 0) continue;
-        const visH = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
-        const ratio = visH / r.height;
-        if (ratio < 0.55) continue;
-        const dx = Math.abs(r.left + r.width * 0.5 - cx) / vw;
-        const dy = Math.abs(r.top + r.height * 0.5 - cy) / vh;
-        // Hysteresis bonus for currently playing video to avoid flapping
-        const hyst = v === playingVideo ? 0.25 : 0;
-        const score = ratio - dy * 0.65 - dx * 0.2 + hyst;
-        if (score > bestScore) {
-          bestScore = score;
-          best = v;
+    const evaluateVideos = () => {
+      settleTimer = 0;
+      fastScrolling = false;
+      if (document.hidden || lightboxVideo) return;
+      for (const video of warmSet) {
+        if (isVideoProtectedFromRelease(video)) {
+          pauseAll({ except: video });
+          return;
         }
       }
-      return best;
-    };
-
-    const prewarmVisibleVideos = () => {
-      if (document.hidden || lightboxVideo || fastScrolling || registered.size === 0) return;
-      const vh = window.innerHeight || 900;
-      const vw = window.innerWidth || 1280;
-      const cx = vw * 0.5;
-      const cy = vh * 0.45;
+      const auto = canAutoplay();
+      const manager = { activeVideo: playingVideo, manualVideo };
       const visible = [];
       for (const [v, st] of registered.entries()) {
-        if (!v.isConnected || !st.src) continue;
-        const r = v.getBoundingClientRect();
-        if (r.width <= 0 || r.height <= 0) continue;
-        if (r.bottom < -120 || r.top > vh + 120) continue;
-        const dx = Math.abs(r.left + r.width * 0.5 - cx) / vw;
-        const dy = Math.abs(r.top + r.height * 0.5 - cy) / vh;
-        visible.push({ v, dist: dy * 0.8 + dx * 0.2 });
+        if (!v.isConnected || !st.src || st.userPaused || (!auto && v !== manualVideo)) continue;
+        const { eligible, ratio, score } = computeInlineLikesVideoViewportScore(v, manager);
+        if (v === manualVideo && (ratio > 0 || isVideoProtectedFromRelease(v))) {
+          visible.push({ v, score: 10 });
+        } else if (auto && eligible) {
+          visible.push({ v, score: v === hoveredVideo ? 5 : score });
+        }
       }
-      if (visible.length === 0) return;
-      visible.sort((a, b) => a.dist - b.dist);
-      const limit = Math.min(MAX_PREWARM_VISIBLE, visible.length);
-      for (let i = 0; i < limit; i++) {
-        attachSource(visible[i].v, { preload: 'auto' });
+      visible.sort((a, b) => b.score - a.score);
+      const keep = new Set(visible.slice(0, MAX_PREWARM_VISIBLE).map(item => item.v));
+      for (const v of warmSet) if (!keep.has(v)) detachSource(v);
+      const candidate = visible[0]?.v;
+      if (candidate && candidate !== playingVideo) {
+        playVideo(candidate, { source: candidate === manualVideo ? 'manual' : 'auto' });
       }
+      for (const v of keep) if (v !== candidate) attachSource(v, { preload: 'metadata' });
     };
 
     const scheduleEvaluate = ({ velocity = 0, immediate = false } = {}) => {
@@ -36185,24 +36194,13 @@
         pauseVideo(playingVideo, { byUser: false });
       }
       if (settleTimer) clearTimeout(settleTimer);
-      settleTimer = setTimeout(
-        () => {
-          settleTimer = 0;
-          fastScrolling = false;
-          prewarmVisibleVideos();
-          const cand = pickAutoplayCandidate();
-          if (cand && cand !== playingVideo) {
-            playVideo(cand, { source: 'auto' });
-          } else if (!cand && playingVideo && playingVideo !== lightboxVideo && playingVideo !== manualVideo) {
-            pauseVideo(playingVideo, { byUser: false });
-          }
-        },
-        immediate ? 20 : 120
-      );
+      if (!registered.size || document.hidden || lightboxVideo) return;
+      settleTimer = setTimeout(evaluateVideos, immediate ? 20 : 120);
     };
 
     const register = (video, opts) => {
       if (!video) return;
+      if (!registered.size) listen(true);
       registered.set(video, {
         src: String(opts.src || ''),
         isGif: Boolean(opts.isGif),
@@ -36226,6 +36224,12 @@
       if (lightboxVideo === video) lightboxVideo = null;
       detachSource(video, { force: true });
       registered.delete(video);
+      if (!registered.size) {
+        clearTimeout(settleTimer);
+        settleTimer = 0;
+        fastScrolling = false;
+        listen(false);
+      }
     };
 
     const syncAllMuteState = (muted) => {
@@ -36248,30 +36252,10 @@
     const setHover = (video, isHovering) => {
       if (isHovering) {
         hoveredVideo = video;
-        if (settleTimer) {
-          clearTimeout(settleTimer);
-          settleTimer = 0;
-        }
-        fastScrolling = false;
-        if (!document.hidden && !lightboxVideo && video && video.isConnected) {
-          const st = registered.get(video);
-          if (st) {
-            st.userPaused = false;
-            if (video.paused || playingVideo !== video) {
-              playVideo(video, { source: 'hover' });
-            }
-          }
-        }
+        if (!fastScrolling && canAutoplay()) scheduleEvaluate({ immediate: true });
       } else if (hoveredVideo === video) {
         hoveredVideo = null;
-        if (
-          typeof getAutoplayEnabled === 'function' &&
-          !getAutoplayEnabled() &&
-          manualVideo !== video &&
-          !isVideoProtectedFromRelease(video)
-        ) {
-          pauseVideo(video, { byUser: false });
-        }
+        if (!fastScrolling) scheduleEvaluate();
       }
     };
 
@@ -36292,8 +36276,13 @@
     };
 
     const onVisibilityChange = () => {
-      if (document.hidden) pauseAll();
-      else scheduleEvaluate({ immediate: true });
+      if (document.hidden) {
+        clearTimeout(settleTimer);
+        pauseAll();
+        for (const v of warmSet) {
+          if (v !== manualVideo && v !== lightboxVideo) detachSource(v);
+        }
+      } else scheduleEvaluate({ immediate: true });
     };
     const onFullscreenChange = () => {
       const fsEl = getActiveFullscreenElement();
@@ -36312,10 +36301,13 @@
         } catch (_) {}
       }
     };
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    document.addEventListener('fullscreenchange', onFullscreenChange);
-    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
-    document.addEventListener('mozfullscreenchange', onFullscreenChange);
+    const listen = (enabled) => {
+      const method = enabled ? 'addEventListener' : 'removeEventListener';
+      document[method]('visibilitychange', onVisibilityChange);
+      for (const name of ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange']) {
+        document[method](name, onFullscreenChange);
+      }
+    };
 
     return {
       register,
@@ -36349,10 +36341,7 @@
           clearTimeout(settleTimer);
           settleTimer = 0;
         }
-        document.removeEventListener('visibilitychange', onVisibilityChange);
-        document.removeEventListener('fullscreenchange', onFullscreenChange);
-        document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
-        document.removeEventListener('mozfullscreenchange', onFullscreenChange);
+        listen(false);
         for (const v of Array.from(registered.keys())) {
           if (typeof v._xenhDestroyPlayer === 'function') {
             try {
@@ -36424,8 +36413,9 @@
       }
     };
 
-    const initCardImage = (img, src, fallback = '') => {
-      img.loading = 'eager';
+    const prepareImage = (img, src, fallback, near) => {
+      img.loading = near ? 'eager' : 'lazy';
+      img.fetchPriority = near ? 'auto' : 'low';
       img.decoding = 'async';
       if (fallback && fallback !== src) {
         img.addEventListener(
@@ -36440,7 +36430,7 @@
       return img;
     };
 
-    const buildVideoElement = (m, entryKey, tweet, mediaIndex, colW = 360) => {
+    const buildVideoElement = (m, entryKey, tweet, mediaIndex, colW, near) => {
       const isGif = m.type === 'animated_gif';
       const playUrl =
         (state.config.forceMaxMediaQuality ? m.videoUrl : m.balancedVideoUrl || m.videoUrl) || '';
@@ -36448,7 +36438,7 @@
         compact: colW < 310,
         extraWrapClass: 'xenh-masonry-vplayer',
         extraVideoClass: 'xenh-masonry-video',
-        posterLoading: 'eager',
+        posterLoading: near ? 'eager' : 'lazy',
         posterFallback: m.displayUrl || '',
         controller: {
           attach: (v) => media.attachSource(v),
@@ -36475,7 +36465,8 @@
       return { wrap, video };
     };
 
-    const renderCard = ({ entry, tweet, colWidth, contentMode }) => {
+    const renderCard = ({ entry, tweet, colWidth, contentMode, near = true }) => {
+      const initCardImage = (img, src, fallback = '') => prepareImage(img, src, fallback, near);
       const isMediaOnly = contentMode === 'media';
       const card = markMasonryOwn(document.createElement('article'));
       card.className = `xenh-masonry-card${colWidth < 350 ? ' is-narrow' : ''}`;
@@ -36674,7 +36665,7 @@
           const cell = document.createElement('div');
           cell.className = 'xenh-mc-media-cell';
           if ((m.type === 'video' || m.type === 'animated_gif') && m.videoUrl) {
-            const { wrap, video } = buildVideoElement(m, entry.key, targetTweet, mi, effMediaW);
+            const { wrap, video } = buildVideoElement(m, entry.key, targetTweet, mi, effMediaW, near);
             ownedVideos.push(video);
             cell.appendChild(wrap);
           } else {
@@ -38019,10 +38010,22 @@
     let selectionListener = null;
 
     const mountedCards = new Map(); // entryKey -> { el, tweetId, syncViewer, updateWidth, destroy }
+    const cardsByTweet = new Map();
+    const destroyCard = (key, card) => {
+      pendingMeasures.delete(key);
+      cardRo?.unobserve(card.el);
+      const group = cardsByTweet.get(card.tweetId);
+      group?.delete(card);
+      if (!group?.size) cardsByTweet.delete(card.tweetId);
+      mountedCards.delete(key);
+      card.destroy();
+    };
     const pinnedReasons = new Map(); // entryKey -> Set<reason>
     const expandedKeys = new Set();
     const pendingMeasures = new Map();
-    let measureRaf = 0;
+    let lastTop = 0;
+    let lastFrameCost = 0;
+    let reflowPending = false;
     let renderRaf = 0;
     let lastLayoutWidth = 0;
     let lastLayoutCols = 0;
@@ -38130,6 +38133,10 @@
     const syncThemeVars = () => {
       if (!rootEl) return;
       const theme = getThemePalette();
+      if (rootEl.dataset.theme !== theme.mode) {
+        layout.clearHeightCache();
+        rootEl.dataset.theme = theme.mode;
+      }
       rootEl.classList.toggle('is-light', theme.mode === 'light');
       rootEl.style.setProperty(
         '--xenh-masonry-bar-bg',
@@ -38153,38 +38160,33 @@
       );
     };
 
-    const flushMeasuredHeights = () => {
-      measureRaf = 0;
+    const flushMeasuredHeights = (snap) => {
       if (!stageEl || pendingMeasures.size === 0) return;
-      const batch = new Map(pendingMeasures);
+      const inset = getStickyInset();
+      const anchor = snap.rawLocalTop > 0 && layout.captureAnchor(snap.rawLocalTop, inset);
+      const res = layout.applyMeasuredHeights(pendingMeasures, expandedKeys);
       pendingMeasures.clear();
-      const res = layout.applyMeasuredHeights(batch, expandedKeys);
-      if (res.changedItems.length > 0) {
-        for (const it of res.changedItems) {
-          const mounted = mountedCards.get(it.key);
-          if (mounted && mounted.el) {
-            mounted.el.style.transform = `translate3d(${it.x}px, ${it.top}px, 0)`;
-          }
-        }
-        stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
-        scheduleWindowRender();
-        maybePrefetchNextPage();
+      if (!res.changed) return;
+      stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
+      const top = anchor ? layout.resolveAnchorScrollTop(anchor, inset) : null;
+      if (top !== null && Math.abs(top - snap.rawLocalTop) >= 1) {
+        scrollAdapter.getScrollerEl().scrollTop = snap.stageOffsetTop + top;
+        snap.localTop = Math.max(0, top);
+        snap.localBottom = snap.localTop + snap.viewportHeight;
       }
     };
 
     const queueMeasure = (key, height) => {
       if (!key || !(height > 40)) return;
       pendingMeasures.set(key, height);
-      if (!measureRaf) {
-        measureRaf = requestAnimationFrame(flushMeasuredHeights);
-      }
+      scheduleWindowRender();
     };
 
-    const maybePrefetchNextPage = () => {
+    const maybePrefetchNextPage = (snapshot) => {
       if (document.hidden || !scrollAdapter) return;
       const meta = store.getMeta();
       if (meta.loading || meta.reachedEnd || meta.error || !meta.bottomCursor) return;
-      const snap = scrollAdapter.getSnapshot();
+      const snap = snapshot || scrollAdapter.getSnapshot();
       const lState = layout.getState();
       const colRemainingPx = lState.shortestColumnBottom - snap.localBottom;
       const scrollerRemainingPx =
@@ -38259,13 +38261,12 @@
         if (lightbox) lightbox.open(entryKey, mediaIdx, overrideTweetId);
       },
       onToggleExpand: (entryKey, { remount } = {}) => {
+        pendingMeasures.delete(entryKey);
+        const entry = store.getEntry(entryKey);
+        if (entry && remount) layout.invalidate(entry);
         if (remount) {
           const cur = mountedCards.get(entryKey);
-          if (cur) {
-            if (cardRo) cardRo.unobserve(cur.el);
-            cur.destroy();
-            mountedCards.delete(entryKey);
-          }
+          if (cur) destroyCard(entryKey, cur);
           scheduleWindowRender();
         } else {
           const cur = mountedCards.get(entryKey);
@@ -38278,12 +38279,23 @@
     const renderVisibleWindow = () => {
       renderRaf = 0;
       if (!stageEl || !scrollAdapter) return;
+      const start = performance.now();
+      if (reflowPending) {
+        reflowPending = false;
+        reflowLayout({ preserveAnchor: true, inFrame: true });
+      }
       scrollAdapter.ensureConnected();
       const snap = scrollAdapter.getSnapshot();
+      flushMeasuredHeights(snap);
       const prefs = getPrefs();
       const lState = layout.getState();
 
-      const visible = layout.queryVisible(snap.localTop, snap.localBottom, 700, 1200);
+      const ahead = Math.min(1320, Math.max(480, snap.viewportHeight * 0.7 + snap.velocity * 140));
+      const lead = lastFrameCost > 4 ? Math.max(420, ahead * 0.6) : ahead;
+      const back = Math.min(600, lead * 0.55);
+      const down = snap.localTop >= lastTop;
+      lastTop = snap.localTop;
+      const visible = layout.queryVisible(snap.localTop, snap.localBottom, down ? back : lead, down ? lead : back);
       const wantKeys = new Set();
       for (let i = 0; i < visible.length; i++) wantKeys.add(visible[i].key);
       for (const key of pinnedReasons.keys()) {
@@ -38291,11 +38303,9 @@
       }
 
       // Unmount cards outside window (except pinned)
-      for (const [key, mounted] of Array.from(mountedCards.entries())) {
+      for (const [key, mounted] of mountedCards) {
         if (wantKeys.has(key)) continue;
-        if (cardRo) cardRo.unobserve(mounted.el);
-        mounted.destroy();
-        mountedCards.delete(key);
+        destroyCard(key, mounted);
       }
 
       // Mount newly visible cards & sync positions
@@ -38304,29 +38314,45 @@
         const item = layout.getItem(key);
         if (!item) continue;
         const existing = mountedCards.get(key);
+        const near = item.bottom >= snap.rawLocalTop && item.top <= snap.rawLocalTop + snap.viewportHeight;
         if (existing) {
-          existing.el.style.width = `${lState.colWidth}px`;
-          existing.el.style.transform = `translate3d(${item.x}px, ${item.top}px, 0)`;
+          if (existing.x !== item.x || existing.y !== item.top) {
+            existing.el.style.transform = `translate3d(${item.x}px, ${item.top}px, 0)`;
+            existing.x = item.x;
+            existing.y = item.top;
+          }
+          if (near && !existing.near) {
+            existing.near = true;
+            for (const img of existing.el.querySelectorAll('img[loading="lazy"]')) {
+              img.fetchPriority = 'auto';
+              img.loading = 'eager';
+            }
+          }
           continue;
         }
         const entry = store.getEntry(key);
         const tweet = entry && entry.tweetId ? store.getTweet(entry.tweetId) : null;
         if (!entry || !tweet) continue;
         const rendered = cardRenderer.renderCard({
+          near,
           entry,
           tweet,
           colWidth: lState.colWidth,
           contentMode: prefs.masonryContentMode,
         });
         rendered.el.style.transform = `translate3d(${item.x}px, ${item.top}px, 0)`;
+        Object.assign(rendered, { x: item.x, y: item.top, near });
         mountedCards.set(key, rendered);
+        if (!cardsByTweet.has(rendered.tweetId)) cardsByTweet.set(rendered.tweetId, new Set());
+        cardsByTweet.get(rendered.tweetId).add(rendered);
         frag.appendChild(rendered.el);
         if (cardRo) cardRo.observe(rendered.el);
       }
       if (frag.childNodes.length > 0) stageEl.appendChild(frag);
 
       media.scheduleEvaluate({ velocity: snap.velocity });
-      maybePrefetchNextPage();
+      maybePrefetchNextPage(snap);
+      lastFrameCost = performance.now() - start;
     };
 
     const scheduleWindowRender = () => {
@@ -38334,11 +38360,7 @@
     };
 
     const unmountAllCards = () => {
-      for (const mounted of mountedCards.values()) {
-        if (cardRo) cardRo.unobserve(mounted.el);
-        mounted.destroy();
-      }
-      mountedCards.clear();
+      for (const [key, mounted] of mountedCards) destroyCard(key, mounted);
       pendingMeasures.clear();
     };
 
@@ -38478,7 +38500,7 @@
       root.classList.toggle('xenh-masonry-full-bleed', geom.isFullBleed);
     };
 
-    const reflowLayout = ({ force = false, preserveAnchor = true } = {}) => {
+    const reflowLayout = ({ force = false, preserveAnchor = true, inFrame = false } = {}) => {
       if (!stageEl || !stageWrap || !scrollAdapter) return;
       applyCanvasClasses();
       const prefs = getPrefs();
@@ -38528,13 +38550,14 @@
         syncColumnDividers(res.columnCount, res.colWidth, 'all', hasItems);
 
         if (cardWidthChanged) {
+          pendingMeasures.clear();
           for (const mounted of mountedCards.values()) {
             if (typeof mounted.updateWidth === 'function') {
               mounted.updateWidth(res.colWidth, 'all');
             } else {
               mounted.el.style.width = `${res.colWidth}px`;
             }
-            queueMeasure(mounted.el.getAttribute('data-xenh-mc-key'), mounted.el.offsetHeight);
+            if (!cardRo) queueMeasure(mounted.el.getAttribute('data-xenh-mc-key'), mounted.el.offsetHeight);
           }
         }
         if (anchor) {
@@ -38543,7 +38566,7 @@
         }
       } else {
         const res = layout.appendEntries({
-          entries,
+          entries: entries.slice(layout.getState().itemCount),
           getTweet: store.getTweet,
           expandedKeys,
         });
@@ -38551,7 +38574,7 @@
       }
 
       syncFooter();
-      scheduleWindowRender();
+      if (!inFrame) scheduleWindowRender();
     };
 
     const scrollToEntryKey = (entryKey) => {
@@ -38586,6 +38609,7 @@
       stageWrap.className = 'xenh-masonry-stage-wrap';
       stageEl = markMasonryOwn(document.createElement('div'));
       stageEl.className = 'xenh-masonry-stage';
+      stageEl.style.overflowAnchor = 'none';
       stageWrap.appendChild(stageEl);
       rootEl.appendChild(stageWrap);
 
@@ -38607,8 +38631,8 @@
           for (let i = 0; i < roEntries.length; i++) {
             const el = roEntries[i].target;
             const k = el && el.getAttribute('data-xenh-mc-key');
-            if (!k) continue;
-            const h = Math.round(el.offsetHeight || roEntries[i].contentRect.height || 0);
+            if (!k || mountedCards.get(k)?.el !== el) continue;
+            const h = Math.round(roEntries[i].borderBoxSize?.[0]?.blockSize || el.offsetHeight || 0);
             if (h > 40) queueMeasure(k, h);
           }
         });
@@ -38618,7 +38642,10 @@
         getScroller: () => resolveMasonryScrollerEl(),
         getStage: () => stageEl,
         onScroll: () => scheduleWindowRender(),
-        onResize: () => reflowLayout({ force: false, preserveAnchor: true }),
+        onResize: () => {
+          reflowPending = true;
+          scheduleWindowRender();
+        },
       });
       scrollAdapter.attach();
 
@@ -38662,15 +38689,17 @@
       unsubStore = store.subscribe((ev) => {
         if (!ev) return;
         if (ev.type === 'viewer') {
-          for (const m of mountedCards.values()) {
-            if (m.tweetId === ev.tweetId) m.syncViewer();
-          }
+          for (const m of cardsByTweet.get(ev.tweetId) || []) m.syncViewer();
           return;
         }
         if (ev.type === 'reset' || ev.type === 'replace') {
+          layout.clearHeightCache();
           unmountAllCards();
           lastRenderedStoreVersion = store.getVersion();
           reflowLayout({ force: true, preserveAnchor: false });
+        } else if (ev.type === 'prepend') {
+          lastRenderedStoreVersion = store.getVersion();
+          reflowLayout({ force: true, preserveAnchor: true });
         } else if (ev.type === 'append') {
           lastRenderedStoreVersion = store.getVersion();
           reflowLayout({ force: false, preserveAnchor: false });
@@ -38689,10 +38718,8 @@
         cancelAnimationFrame(renderRaf);
         renderRaf = 0;
       }
-      if (measureRaf) {
-        cancelAnimationFrame(measureRaf);
-        measureRaf = 0;
-      }
+      reflowPending = false;
+      lastTop = lastFrameCost = 0;
       if (lightbox) {
         lightbox.close({ immediate: true, navigateBack: false });
         lightbox = null;
@@ -38725,7 +38752,10 @@
         scrollAdapter = null;
       }
       clearCanvasClasses();
+      layout.clearHeightCache();
+      layout.layoutAll({ entries: [] });
       pinnedReasons.clear();
+      expandedKeys.clear();
       if (rootEl) {
         rootEl.remove();
         rootEl = null;
@@ -38796,6 +38826,10 @@
       mount,
       dispose,
       reflowLayout,
+      scheduleReflow: () => {
+        reflowPending = true;
+        scheduleWindowRender();
+      },
       syncThemeVars,
       setNewPostsNotice,
       scrollToTop,
@@ -39515,7 +39549,6 @@
     let activeLikesCtx = null; // { route, hostEl, tablist, anchorLink }
     let activeTimelineCtx = null; // { route, feedKey, hostEl, nativeSec, tablist, anchorLink }
     let lastLikesSig = '';
-    let lastTimelineSig = '';
     let homeTabObserver = null;
     let homeTabObservedEl = null;
     let homeTabClickHandler = null;
@@ -39820,28 +39853,7 @@
 
     const pushTimelineSessionToStore = (sess, { forceReplace = false } = {}) => {
       if (!sess || timelineSessions.get(sess.feedKey) !== sess || activeTimelineCtx?.feedKey !== sess.feedKey) return;
-      const firstKey = sess.entries[0] ? sess.entries[0].key : '';
-      const lastKey = sess.entries.length > 0 ? sess.entries[sess.entries.length - 1].key : '';
-      const sig = `${sess.feedKey}|${sess.entries.length}|${firstKey}|${lastKey}|${sess.loading ? 1 : 0}|${sess.error}|${sess.reachedEnd ? 1 : 0}|${sess.bottomCursor}`;
-      if (!forceReplace && sig === lastTimelineSig && store.getFeedKey() === sess.feedKey) return;
-      lastTimelineSig = sig;
-      const needReplace =
-        forceReplace ||
-        store.getFeedKey() !== sess.feedKey ||
-        store.getAccountUid() !== sess.accountUid ||
-        sess.entries.length < store.getAllCount();
-      store.syncSnapshot({
-        feedKey: sess.feedKey,
-        accountUid: sess.accountUid,
-        normalizedEntries: sess.entries,
-        tweets: sess.tweets,
-        viewers: sess.viewers,
-        bottomCursor: sess.bottomCursor,
-        reachedEnd: sess.reachedEnd,
-        loading: sess.loading,
-        error: sess.error,
-        mode: needReplace ? 'replace' : 'append',
-      });
+      store.syncSession(sess, forceReplace);
     };
 
     const collectNormTweetIds = (norm) => {
@@ -39857,7 +39869,7 @@
       return ids;
     };
 
-    const appendNormTweetsAndViewers = (sess, norm, { prepend = false } = {}) => {
+    const appendNormTweetsAndViewers = (sess, norm) => {
       const twList =
         Array.isArray(norm.extraTweets) && norm.extraTweets.length > 0
           ? norm.extraTweets
@@ -39870,13 +39882,16 @@
           : norm.viewer
             ? [norm.viewer]
             : [];
-      if (prepend) {
-        for (let i = twList.length - 1; i >= 0; i--) sess.tweets.unshift(twList[i]);
-        for (let i = vwList.length - 1; i >= 0; i--) sess.viewers.unshift(vwList[i]);
-      } else {
-        for (let i = 0; i < twList.length; i++) sess.tweets.push(twList[i]);
-        for (let i = 0; i < vwList.length; i++) sess.viewers.push(vwList[i]);
-      }
+      sess.tweets.push(...twList);
+      sess.viewers.push(...vwList);
+    };
+
+    const insertBatch = (sess, batch) => {
+      let at = 0;
+      while (sess.entries[at]?.pinned) at++;
+      sess.entries.splice(at, 0, ...batch.map(norm => norm.entry));
+      for (const norm of batch) appendNormTweetsAndViewers(sess, norm);
+      sess.orderVersion = (sess.orderVersion || 0) + 1;
     };
 
     const syncNewPostsNotice = (sess) => {
@@ -39925,18 +39940,10 @@
       sess.hasNewAlert = false;
 
       if (toPrepend.length > 0) {
-        // Keep pinned entries ahead of newly prepended regular posts
-        let insertAt = 0;
-        while (insertAt < sess.entries.length && sess.entries[insertAt] && sess.entries[insertAt].pinned) {
-          insertAt++;
-        }
-        for (let i = toPrepend.length - 1; i >= 0; i--) {
-          const norm = toPrepend[i];
-          sess.entries.splice(insertAt, 0, norm.entry);
-          appendNormTweetsAndViewers(sess, norm, { prepend: true });
-        }
+        insertBatch(sess, toPrepend.filter(norm => norm.entry.pinned)
+          .concat(toPrepend.filter(norm => !norm.entry.pinned)));
         sess.updatedAt = Date.now();
-        pushTimelineSessionToStore(sess, { forceReplace: true });
+        pushTimelineSessionToStore(sess);
       }
       syncNewPostsNotice(sess);
       view.scrollToTop();
@@ -40002,15 +40009,12 @@
           newPinned.push(norm);
         } else {
           sess.entries.push(norm.entry);
-          appendNormTweetsAndViewers(sess, norm, { prepend: false });
+          appendNormTweetsAndViewers(sess, norm);
         }
         added++;
       }
       if (newPinned.length > 0) {
-        for (let i = newPinned.length - 1; i >= 0; i--) {
-          sess.entries.unshift(newPinned[i].entry);
-          appendNormTweetsAndViewers(sess, newPinned[i], { prepend: true });
-        }
+        insertBatch(sess, newPinned);
       }
       if (added > 0) sess.emptyPages = 0;
       else if (reqCursor) sess.emptyPages++;
@@ -40777,17 +40781,18 @@
         const normalizedEntries = [];
         const tweets = [];
         const viewers = [];
-        for (let i = 0; i < il.items.length; i++) {
+        const count = store.getAllCount();
+        const needReplace = needsMount || store.getFeedKey() !== feedKey ||
+          store.getAccountUid() !== myUid || il.items.length < count ||
+          (count > 0 && (store.getEntries()[0].tweetId !== firstId ||
+            store.getEntries()[count - 1].tweetId !== il.items[count - 1]?.tweetId));
+        for (let i = needReplace ? 0 : count; i < il.items.length; i++) {
           const norm = normalizeLegacyTweetToMasonry(il.items[i], 'likes');
           if (!norm) continue;
           normalizedEntries.push(norm.entry);
           tweets.push(norm.tweet);
           viewers.push(norm.viewer);
         }
-        const needReplace =
-          store.getFeedKey() !== feedKey ||
-          store.getAccountUid() !== myUid ||
-          il.items.length < store.getAllCount();
         store.syncSnapshot({
           feedKey,
           accountUid: myUid,
@@ -40977,7 +40982,7 @@
       // so global scroll-lock, wide classes, and document listeners never leak on SPA unmount.
       view.dispose({ restoreWindowScroll });
       sectionGuard.release();
-      media.pauseAll();
+      media.dispose();
       if (activeMode === 'timeline') {
         removeTimelineHost();
       }
@@ -40985,7 +40990,6 @@
       activeLikesCtx = null;
       activeTimelineCtx = null;
       lastLikesSig = '';
-      lastTimelineSig = '';
     };
 
     const isFreshLikesSync = (route) => {
@@ -41073,11 +41077,10 @@
         changedKey === 'masonryCanvasMode'
       ) {
         if (view.isMounted()) {
-          view.reflowLayout({ force: true, preserveAnchor: true });
+          view.scheduleReflow();
         }
       } else if (changedKey === 'profileLikesAutoplayVideos') {
-        if (!state.config.profileLikesAutoplayVideos) media.pauseAll();
-        else if (view.isMounted()) media.scheduleEvaluate({ immediate: true });
+        if (view.isMounted()) media.scheduleEvaluate({ immediate: true });
       }
     };
 

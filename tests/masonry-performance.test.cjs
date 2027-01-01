@@ -1,0 +1,120 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const source = require('node:fs').readFileSync(require.resolve('../x-enhancer.user.js'),'utf8');
+function region(start,end) {
+  const i=source.indexOf(start), j=source.indexOf(end,i+1);
+  assert.ok(i>=0 && i<j,start);
+  return source.slice(i,j);
+}
+const {createFeedStore,createMasonryLayoutEngine,insertBatch}=Function(
+  region('  function createFeedStore()', '  // ---- Adapter Layer')+
+  region('  const viewerActions =','  function createMasonryActions(')+
+  region('    const appendNormTweetsAndViewers =','    const syncNewPostsNotice =')+
+  'return {createFeedStore,createMasonryLayoutEngine,insertBatch}')();
+
+test('metadata, thread append, pinned batch, isolated viewer update and replacement',()=>{
+  const store=createFeedStore(), events=[];
+  store.subscribe(ev=>events.push(ev.type));
+  const session={feedKey:'home',accountUid:'A',entries:[{key:'p',tweetId:'p',pinned:true}],
+    tweets:[{id:'p'}],viewers:[{id:'p',favorited:false}]};
+  store.syncSession(session);
+  session.loading=true;
+  // Replaying any historical viewer on a loading change is a bug.
+  Object.defineProperty(session.viewers[0],'favorited',{get(){throw Error('historical read')}});
+  store.syncSession(session);
+  session.entries.push({key:'t',tweetId:'1',kind:'thread',threadTweetIds:['1','2']});
+  session.tweets.push({id:'1'},{id:'2',media:[{}]});
+  session.viewers.push({id:'1'},{id:'2'});
+  store.syncSession(session);
+  insertBatch(session,['3','4'].map(id=>({entry:{key:id,tweetId:id},tweet:{id,media:[{}]},viewer:{id}})));
+  store.syncSession(session);
+  assert.deepEqual(store.getEntries().map(e=>e.key),['p','3','4','t']);
+  assert.deepEqual(store.getEntries('media').map(e=>e.key),['3','4','t']);
+  assert.equal(store.getEntry('t').mediaTweetId,'2');
+  store.reconcile({id:'2',favorited:true});
+  assert.equal(store.getViewer('2').favorited,true);
+  store.syncSession({...session,entries:[],tweets:[],viewers:[],accountUid:'B'});
+  assert.deepEqual(events,['replace','meta','append','prepend','viewer','replace']);
+  assert.equal(store.getAllCount(),0);
+  assert.equal(store.getMediaCount(),0);
+});
+
+test('dirty columns match linear visibility, anchor and height cache revisions',()=>{
+  const layout=createMasonryLayoutEngine();
+  const entries=Array.from({length:600},(_,i)=>({key:String(i),tweetId:String(i)}));
+  const input={entries,columnCount:4,containerWidth:1440,getTweet:id=>({id,text:'test',media:[]})};
+  layout.layoutAll(input);
+  const anchor=layout.captureAnchor(2000,53);
+  const batch=new Map(entries.slice(0,50).map((e,i)=>[e.key,100+(i*37)%550]));
+  layout.applyMeasuredHeights(batch);
+  const top=layout.resolveAnchorScrollTop(anchor,53);
+  assert.equal(layout.getItem(anchor.entryKey).top-top-53,anchor.offsetInView);
+  for(let y=0;y<12000;y+=137) {
+    const expected=entries.map(e=>layout.getItem(e.key)).filter(i=>i.bottom>=y && i.top<=y+900);
+    assert.deepEqual(new Set(layout.queryVisible(y,y+900,0,0)),new Set(expected));
+  }
+  layout.layoutAll(input);
+  assert.equal(layout.getItem('0').height,100);
+  layout.invalidate(entries[0]);
+  layout.layoutAll(input);
+  assert.equal(layout.getItem('0').measured,false);
+  layout.layoutAll({...input,expandedKeys:new Set(['1'])});
+  assert.equal(layout.getItem('1').measured,false);
+  layout.layoutAll({...input,containerWidth:1200});
+  assert.equal(layout.getItem('2').measured,false);
+  assert.equal(layout.applyMeasuredHeights(new Map([['0',Infinity]])).changed,false);
+});
+
+test('manual priority, pause, throttling, offscreen eviction, background and cleanup',()=>{
+  const listeners=new Map();
+  const document={hidden:false,addEventListener:(k,f)=>listeners.set(k,f),removeEventListener:k=>listeners.delete(k)};
+  let next,auto=false;
+  const connection={saveData:false};
+  const media=Function('document','window','navigator','setTimeout','clearTimeout','enabled',`
+    const getInlineLikesPlayerState=()=>null, isVideoProtectedFromRelease=()=>false;
+    const videoVolumeSync={}, applySyncedVolumeToLikesVideo=()=>{}, isZeroVideoVolume=()=>false;
+    ${region('  function computeInlineLikesVideoViewportScore(', '  function evaluateInlineLikesPlayback(')}
+    ${region('  function createMediaPlaybackController(', '  function createMasonryCardRenderer(')}
+    return createMediaPlaybackController({getAutoplayEnabled:enabled});
+  `)(document,{innerWidth:1280,innerHeight:900},{connection},fn=>(next=fn,1),()=>{next=null},()=>auto);
+  function video(top) {
+    const v={top,isConnected:true,paused:true,pause(){this.paused=true},play(){this.paused=false},
+      getBoundingClientRect(){return {top:this.top,bottom:this.top+200,height:200,width:200,left:0,right:200}},
+      setAttribute(k,v){this[k]=v},getAttribute(k){return this[k]},removeAttribute(k){delete this[k]},load(){}};
+    media.register(v,{src:'fixture',isGif:true});
+    return v;
+  }
+  const a=video(300), b=video(600);
+  const settle=()=>{media.scheduleEvaluate();next()};
+  media.setHover(b,true);
+  settle();
+  assert.equal(media.getStats().warm,0);
+  media.playVideo(a,{source:'manual'});
+  auto=true;
+  settle();
+  assert.equal(a.paused,false);
+  assert.equal(b.paused,true);
+  media.pauseVideo(a,{byUser:true});
+  settle();
+  assert.equal(b.paused,false);
+  media.scheduleEvaluate({velocity:5});
+  assert.equal(b.paused,true);
+  next();
+  b.top=1100;
+  settle();
+  assert.equal(media.getStats().warm,0);
+  b.top=300;
+  connection.saveData=true;
+  settle();
+  assert.equal(media.getStats().warm,0);
+  connection.saveData=false;
+  settle();
+  document.hidden=true;
+  listeners.get('visibilitychange')();
+  assert.equal(media.getStats().warm,0);
+  media.unregister(a);
+  media.unregister(b);
+  assert.equal(listeners.size,0);
+  assert.deepEqual(media.getStats(),{registered:0,warm:0,playing:0});
+});

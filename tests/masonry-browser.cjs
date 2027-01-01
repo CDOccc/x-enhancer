@@ -5,10 +5,12 @@ const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-const source = fs.readFileSync(require.resolve('../x-enhancer.user.js'), 'utf8');
+const source = process.env.MASONRY_BASELINE
+  ? require('node:child_process').execFileSync('git',['show',process.env.MASONRY_BASELINE+':x-enhancer.user.js'],{encoding:'utf8',maxBuffer:8e6})
+  : fs.readFileSync(require.resolve('../x-enhancer.user.js'), 'utf8');
 const digest = crypto.createHash('sha256').update(source).digest('hex');
 
-function installFixture() {
+function installFixture(stress) {
   const tw = { __typename:'Tweet',rest_id:'101',legacy:{full_text:'Fixture',possibly_sensitive:true,
     favorite_count:3,extended_entities:{media:[{type:'photo',media_url_https:'https://pbs.twimg.com/media/fixture.jpg',
       original_info:{width:640,height:360}}]}},core:{user_results:{result:{__typename:'User',rest_id:'100',
@@ -17,12 +19,28 @@ function installFixture() {
     content:{__typename:'TimelineTweet',tweet_results:{result:tw}}}};
   const data = {feed:{entries:{__refs:['row']},bottom_cursor:'abc',is_terminated_at_bottom:false},row:entry};
   window.calls = 0;
+  if(stress) {
+    data.feed.bottom_cursor=null;
+    data.feed.is_terminated_at_bottom=true;
+    for(let i=0;i<400;i++) {
+      const row=structuredClone(entry);
+      const post=row.content.content.tweet_results.result;
+      post.rest_id=String(200+i);
+      post.legacy.possibly_sensitive=false;
+      post.legacy.full_text='Fixture '.repeat(2+i%27);
+      if(i%3) delete post.legacy.extended_entities;
+      row.entry_id='tweet-'+post.rest_id;
+      data[post.rest_id]=row;
+      data.feed.entries.__refs.push(post.rest_id);
+    }
+  }
   if (document.querySelector('#react-root')) {
     const xhr = new XMLHttpRequest();
     xhr.open('GET','/i/api/graphql/q/Bookmarks?variables=%7B%7D');
     xhr.onload = () => { window.payload = xhr.responseText.length; };
     xhr.send();
-    window.responseBody = {data:{bookmark_timeline_v2:{timeline:{instructions:[{entries:[entry]}]}}}};
+    const entries=data.feed.entries.__refs.map(key=>data[key]);
+    window.responseBody = {data:{bookmark_timeline_v2:{timeline:{instructions:[{entries}]}}}};
     return;
   }
   for (const id of ['102','103']) {
@@ -49,7 +67,7 @@ function installFixture() {
   for (const tag of ['main','li','article']) document.querySelector(tag).__reactFiber$fixture=fiber;
 }
 
-async function check(browser, classic, enabled, unknown=false) {
+async function check(browser, classic, enabled, unknown=false, stress=false) {
   const context = await browser.newContext({serviceWorkers:'block',viewport:{width:1440,height:900}});
   const page = await context.newPage();
   const errors=[],media=[],writes=[];
@@ -63,6 +81,14 @@ async function check(browser, classic, enabled, unknown=false) {
     window.GM_addStyle=css=>{const s=document.createElement('style');s.textContent=css;
       (document.head||document.documentElement).appendChild(s);return s;};
     window.startState=[document.readyState,!!document.body];
+    if (${stress}) {
+      const raf=window.requestAnimationFrame.bind(window);
+      window.frameCosts=[];
+      window.requestAnimationFrame=fn=>fn.name!=='renderVisibleWindow'?raf(fn):raf(now=>{
+        const start=performance.now();
+        try { fn(now); } finally { window.frameCosts.push(performance.now()-start); }
+      });
+    }
     ${source}
     window.scriptHash='${digest}';
   `});
@@ -77,7 +103,7 @@ async function check(browser, classic, enabled, unknown=false) {
           '<div style="width:600px;overflow:clip"><section><div><ul><li data-index="0"><article></article></li></ul></div></section></div>' +
           '</main><aside></aside></div></div></div>';
       return route.fulfill({contentType:'text/html',body:`<!doctype html><html><head><script src="/${classic?'responsive-web':'x-web'}/fixture.js"></script></head>
-        <body>${content}<script>window.firstScriptHash=window.scriptHash;${unknown?'':'('+installFixture.toString()+')()'}</script></body></html>`});
+        <body>${content}<script>window.firstScriptHash=window.scriptHash;${unknown?'':'('+installFixture.toString()+')('+stress+')'}</script></body></html>`});
     }
     if(req.url().includes('/graphql/q/Bookmarks'))return route.fulfill({json:await page.evaluate(()=>window.responseBody)});
     return route.fulfill({status:200,body:''});
@@ -97,6 +123,63 @@ async function check(browser, classic, enabled, unknown=false) {
     const result = await stats();
     console.log(classic?'Classic':'Relay',{enabled,unknown},JSON.stringify(result),errors);
     const count=Number(enabled&&!unknown);
+    if(stress) {
+      assert.equal(result.root,1);
+      assert.equal(result.host,1);
+      assert.equal(result.hidden,1);
+      assert.deepEqual(result.early,['loading',false]);
+      assert.equal(result.hash,digest);
+      const scroll=await page.evaluate(async()=>{
+        const el=document.querySelector('[data-xenh-masonry-scroller]');
+        const cards=()=>[...document.querySelectorAll('.xenh-masonry-card')];
+        const initial=cards();
+        window.frameCosts.length=0;
+        const frames=[], positions=new Set();
+        let peak=0,last=0,removed=0;
+        for(let i=0;i<=240;i++) {
+          const now=await new Promise(requestAnimationFrame);
+          if(last) frames.push(now-last);
+          last=now;
+          positions.add(el.scrollTop);
+          peak=Math.max(peak,cards().length);
+          if(i===120) removed=initial.filter(c=>!c.isConnected).length;
+          el.scrollTop=48*(120-Math.abs(120-i));
+        }
+        frames.sort((a,b)=>a-b);
+        const costs=window.frameCosts.sort((a,b)=>a-b);
+        return {frames:[frames[119],frames[227]],positions:positions.size,peak,removed,
+          renders:costs.length,renderP95:costs[Math.ceil(costs.length*.95)-1]};
+      });
+      console.log('scroll',scroll);
+      assert.ok(scroll.positions>=100 && scroll.peak<120 && scroll.removed>0);
+      if(!process.env.MASONRY_BASELINE) {
+        const drift=await page.evaluate(async()=>{
+          const scroller=document.querySelector('[data-xenh-masonry-scroller]');
+          scroller.scrollTop=1800;
+          const settle=()=>new Promise(resolve=>setTimeout(resolve,400));
+          await settle();
+          const cards=[...document.querySelectorAll('.xenh-masonry-card')];
+          const y=scroller.getBoundingClientRect().top+53;
+          const rect=card=>card.getBoundingClientRect();
+          const anchor=cards.filter(card=>rect(card).top<=y && rect(card).bottom>=y)
+            .sort((a,b)=>rect(b).top-rect(a).top)[0];
+          const before=rect(anchor);
+          const above=cards.find(card=>rect(card).left===before.left && rect(card).bottom<=before.top+0.5);
+          above.style.height=(rect(above).height+90)+'px';
+          await settle();
+          return Math.abs(rect(anchor).top-before.top);
+        });
+        console.log('anchor drift',drift);
+        assert.ok(drift<3);
+      }
+      await page.evaluate(()=>history.pushState({},'', '/i/lists/123/members'));
+      await page.waitForTimeout(700);
+      const after=await stats();
+      assert.equal(after.root+after.host+after.hidden+after.lock+after.cards,0);
+      assert.deepEqual(errors,[]);
+      assert.deepEqual(writes,[]);
+      return;
+    }
     assert.deepEqual(result,{early:['loading',false],hash:digest,host:count,root:count,cards:count*(classic?1:3),hidden:count,lock:count,mask:count*(classic?1:2)});
     assert.equal(media.length,0);
     if(count) {
@@ -131,6 +214,10 @@ async function check(browser, classic, enabled, unknown=false) {
   const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true});
   try {
     for(const classic of [false,true]) {
+      if(process.env.MASONRY_SCROLL) {
+        await check(browser,classic,true,false,true);
+        continue;
+      }
       await check(browser,classic,true);
       await check(browser,classic,false);
       await check(browser,classic,true,true);

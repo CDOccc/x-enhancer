@@ -25,6 +25,18 @@ function installFixture() {
     window.responseBody = {data:{bookmark_timeline_v2:{timeline:{instructions:[{entries:[entry]}]}}}};
     return;
   }
+  for (const id of ['102','103']) {
+    const row = structuredClone(entry);
+    const tweet = row.content.content.tweet_results.result;
+    tweet.rest_id = id;
+    const photo = {...tweet.legacy.extended_entities.media[0], media_url_https:'https://pbs.twimg.com/media/sample'+id+'.jpg'};
+    if (id === '102') photo.sensitive_media_warning = null;
+    tweet.legacy = {};
+    tweet.media_entities2 = [photo];
+    row.entry_id = 'tweet-'+id;
+    data[id] = row;
+    data.feed.entries.__refs.push(id);
+  }
   const environment = {getStore:()=>({getSource:()=>({get:key=>data[key]})})};
   const fiber = {dependencies:{firstContext:{memoizedValue:{environment}}},
     memoizedProps:{timeline:{__id:'feed',__fragmentOwner:{node:{params:{name:'BookmarkTimeline'}}}},
@@ -60,7 +72,10 @@ async function check(browser, classic, enabled, unknown=false) {
     if(req.url().startsWith('https://pbs.twimg.com/media/fixture')) media.push(req.url());
     if(req.isNavigationRequest()) {
       const content = classic ? '<div id="react-root"><main role="main"><div data-testid="primaryColumn"><section role="region"><div data-testid="cellInnerDiv"><article></article></div></section></div></main></div>'
-        : '<main><section><div><ul><li data-index="0"><article></article></li></ul></div></section></main>';
+        : '<div style="max-width:1280px"><div style="display:grid;grid-template-columns:256px 1024px"><nav></nav>' +
+          '<div style="display:grid;grid-template-columns:600px 424px"><main style="display:flex;flex-direction:column">' +
+          '<div style="width:600px;overflow:clip"><section><div><ul><li data-index="0"><article></article></li></ul></div></section></div>' +
+          '</main><aside></aside></div></div></div>';
       return route.fulfill({contentType:'text/html',body:`<!doctype html><html><head><script src="/${classic?'responsive-web':'x-web'}/fixture.js"></script></head>
         <body>${content}<script>window.firstScriptHash=window.scriptHash;${unknown?'':'('+installFixture.toString()+')()'}</script></body></html>`});
     }
@@ -82,18 +97,23 @@ async function check(browser, classic, enabled, unknown=false) {
     const result = await stats();
     console.log(classic?'Classic':'Relay',{enabled,unknown},JSON.stringify(result),errors);
     const count=Number(enabled&&!unknown);
-    assert.deepEqual(result,{early:['loading',false],hash:digest,host:count,root:count,cards:count,hidden:count,lock:count,mask:count});
+    assert.deepEqual(result,{early:['loading',false],hash:digest,host:count,root:count,cards:count*(classic?1:3),hidden:count,lock:count,mask:count*(classic?1:2)});
     assert.equal(media.length,0);
     if(count) {
       if (!classic) {
+        const sizes=await page.evaluate(()=>[
+          document.querySelector('.xenh-masonry-root').clientWidth,
+          document.querySelector('main').clientWidth,document.documentElement.scrollWidth,innerWidth
+        ]);
+        assert.ok(sizes[0] > 600 && sizes[0] === sizes[1] && sizes[2] <= sizes[3],JSON.stringify(sizes));
         await page.evaluate(()=>{for(let i=0;i<12;i++)document.querySelector('main').dispatchEvent(new Event('scroll'));});
         await page.waitForTimeout(400);
         assert.equal(await page.evaluate(()=>window.calls),1);
         assert.equal(await page.locator('.xenh-masonry-footer button').count(),0);
       }
-      await page.locator('.xenh-mc-sensitive button').click({timeout:2500});
+      await page.locator('.xenh-mc-sensitive button').first().click({timeout:2500});
       await page.waitForTimeout(300);
-      assert.equal((await stats()).mask,0);
+      assert.equal((await stats()).mask,classic?0:1);
       assert.ok(media.length>0);
       await page.evaluate(()=>history.pushState({},'', '/i/lists/123/members'));
       await page.waitForTimeout(600);

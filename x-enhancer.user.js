@@ -15158,11 +15158,34 @@
         height: 100% !important;
       }
       html.xenh-masonry-scroll-lock main[data-xenh-masonry-scroller="1"] {
+        align-items: stretch !important;
         height: 100vh !important;
         max-height: 100vh !important;
         overflow-y: auto !important;
         overflow-x: hidden !important;
         overflow-anchor: none !important;
+      }
+      /* x-web nests main and aside in a 600px + 424px grid. Resize the
+         tracks as well as main, or ancestor clipping hides whole columns. */
+      html.xenh-masonry-wide-std div:has(> div > div > main:not([role])[data-xenh-masonry-scroller="1"]) {
+        max-width: calc(var(--xenh-masonry-nav-w) + var(--xenh-masonry-shell-w)) !important;
+        margin-inline: auto !important;
+      }
+      html.xenh-masonry-wide-std div:has(> div > main:not([role])[data-xenh-masonry-scroller="1"]) {
+        grid-template-columns: var(--xenh-masonry-nav-w) minmax(0, 1fr) !important;
+        width: 100% !important;
+      }
+      html.xenh-masonry-wide-std div:has(> main:not([role])[data-xenh-masonry-scroller="1"]) {
+        grid-template-columns: minmax(0, 1fr) !important;
+        min-width: 0 !important;
+      }
+      html.xenh-masonry-wide-std main:not([role])[data-xenh-masonry-scroller="1"] ~ aside {
+        display: none !important;
+      }
+      html.xenh-masonry-wide-std main:not([role])[data-xenh-masonry-scroller="1"] div:has(#xenh-masonry-host, #xenh-profile-likes-feed) {
+        width: 100% !important;
+        max-width: none !important;
+        min-width: 0 !important;
       }
       html.xenh-masonry-wide-std header[role="banner"] {
         flex: 1 0 var(--xenh-masonry-nav-w, 275px) !important;
@@ -30935,9 +30958,15 @@
       urls: rawUrlEntities,
     };
     const media = extractTweetMediaList(tw);
+    // UserPhotoTimeline omits possibly_sensitive on both the post and its
+    // photos. An explicitly null warning on every photo differs from an
+    // absent field. Never infer clearance for a partial or wrapped record.
+    const knownMediaFlags = Array.isArray(tw.media_entities2) && tw.media_entities2.length > 0 &&
+      tw.media_entities2.every(item => typeof item?.possibly_sensitive === 'boolean' ||
+        (!rawVisWrapper && item?.type === 'photo' && item.sensitive_media_warning === null));
     if (media.length && !visibility.sensitive &&
         typeof legacy.possibly_sensitive !== 'boolean' && typeof tw.possibly_sensitive !== 'boolean' &&
-        !tw.media_entities2?.every?.(item => typeof item?.possibly_sensitive === 'boolean')) {
+        !knownMediaFlags) {
       visibility.sensitive = null;
     }
 

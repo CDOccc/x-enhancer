@@ -103,9 +103,11 @@ async function check(browser, classic, enabled, unknown=false) {
       if (!classic) {
         const sizes=await page.evaluate(()=>[
           document.querySelector('.xenh-masonry-root').clientWidth,
-          document.querySelector('main').clientWidth,document.documentElement.scrollWidth,innerWidth
+          document.querySelector('main').clientWidth,document.documentElement.scrollWidth,innerWidth,
+          document.querySelector('.xenh-masonry-stage').scrollWidth
         ]);
-        assert.ok(sizes[0] > 600 && sizes[0] === sizes[1] && sizes[2] <= sizes[3],JSON.stringify(sizes));
+        assert.ok(sizes[0] > 600 && sizes[0] === sizes[1] && sizes[2] <= sizes[3] &&
+          sizes[4] <= sizes[1],JSON.stringify(sizes));
         await page.evaluate(()=>{for(let i=0;i<12;i++)document.querySelector('main').dispatchEvent(new Event('scroll'));});
         await page.waitForTimeout(400);
         assert.equal(await page.evaluate(()=>window.calls),1);

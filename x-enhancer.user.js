@@ -15159,6 +15159,7 @@
       }
       html.xenh-masonry-scroll-lock main[data-xenh-masonry-scroller="1"] {
         align-items: stretch !important;
+        scrollbar-gutter: stable;
         height: 100vh !important;
         max-height: 100vh !important;
         overflow-y: auto !important;
@@ -38374,7 +38375,12 @@
     };
 
     const computeShellAndGridGeometry = (prefs, itemCount) => {
-      const viewportW = document.documentElement.clientWidth || window.innerWidth || 1280;
+      const mainScroller = hostEl?.closest('main:not([role])[data-xenh-masonry-scroller="1"]');
+      const viewportW = (mainScroller && document.body.clientWidth) ||
+        document.documentElement.clientWidth || window.innerWidth || 1280;
+      // x-web scrolls inside the primary track. Its scrollbar consumes part of
+      // that track, whereas Classic scrolls the entire shell.
+      const gutter = mainScroller ? Math.max(0, mainScroller.offsetWidth - mainScroller.clientWidth) : 0;
       const isMaximize = prefs.masonryCanvasMode === 'maximize';
       const navW = measureNativeNavWidth(isMaximize);
       const SCROLLBAR_RESERVE = 18;
@@ -38383,7 +38389,7 @@
       const SIDEBAR_TOTAL = SIDEBAR_W + SIDEBAR_GAP;
       const MAX_COMFORT_COL_W = 560;
 
-      const maxCanvasW = Math.max(280, viewportW - navW - SCROLLBAR_RESERVE);
+      const maxCanvasW = Math.max(280, viewportW - navW - Math.max(SCROLLBAR_RESERVE, gutter + 2));
       const hasNativeSidebar = Boolean(!isMaximize && document.querySelector('[data-testid="sidebarColumn"]'));
 
       const cardPref = Math.max(260, Math.min(520, Number(prefs.masonryCardWidth) || 360));
@@ -38447,7 +38453,7 @@
       const gridW = effectiveCols * colW;
       const isFullBleed = !showSidebar && maxCanvasW - gridW < 24;
       const borderOverhead = showSidebar || !isFullBleed ? 2 : 1;
-      const primaryOuterW = gridW + borderOverhead;
+      const primaryOuterW = gridW + borderOverhead + gutter;
       const shellW = primaryOuterW + (showSidebar ? SIDEBAR_TOTAL : 0);
 
       return {

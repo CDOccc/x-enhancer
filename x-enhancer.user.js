@@ -318,6 +318,18 @@
     'share',
   ]);
 
+  // Masonry column width (px). 600 matches X's native timeline column (live-verified primaryColumn width).
+  const MASONRY_CARD_WIDTH_MIN = 260;
+  const MASONRY_CARD_WIDTH_MAX = 720;
+  const MASONRY_CARD_WIDTH_DEFAULT = 600;
+  const MASONRY_MIN_FIXED_COL_W = 240;
+
+  function clampMasonryCardWidth(value, fallback = MASONRY_CARD_WIDTH_DEFAULT) {
+    const w = Number(value);
+    if (!Number.isFinite(w)) return fallback;
+    return Math.max(MASONRY_CARD_WIDTH_MIN, Math.min(MASONRY_CARD_WIDTH_MAX, Math.round(w)));
+  }
+
   const DEFAULT_CONFIG = Object.freeze({
     language: 'auto', // auto | zh-CN | zh-TW | en | ja | ko | es
     enableCopyBtn: true,
@@ -337,16 +349,18 @@
     restoreProfileLikesTab: false, // 默认关闭：在自己个人主页「转帖」右侧恢复「喜欢」标签页
     profileLikesAutoplayVideos: true, // 默认开启：喜欢页视频刷到自动播放，滚出视口立即暂停并释放缓存
     enableMasonryFeed: false, // 默认关闭：在已启用的页面使用瀑布流视图
-    masonryColumns: 0, // 0 = 自动，2..8 = 固定列数
-    masonryCardWidth: 360, // 260..520 px 每列目标宽度（自动列数模式）
+    masonryColumns: 2, // 0 = 自动，2..8 = 固定列数（默认 2 列）
+    masonryCardWidth: 600, // 260..720 px 每列目标宽度（自动列数模式），600 = X 原生时间线宽度
     masonryCanvasMode: 'standard', // standard | maximize
     masonryPages: {
       home: true,
-      profileMedia: true,
-      profileLikes: true,
+      profile: true,
+      communities: true,
+      lists: true,
       bookmarks: true,
       search: true,
-      lists: true,
+      quotes: true,
+      notifications: true,
     },
     hideNavControlPanelEntry: false, // 默认关闭：隐藏左侧栏「增强设置」入口（隐藏后通过油猴菜单打开）
     hideWhatsHappeningAds: false, // 默认关闭：隐藏右侧栏「有什么新鲜事」中的广告
@@ -477,12 +491,18 @@
         if (Number.isFinite(n)) target.masonryColumns = Math.max(0, Math.min(14, Math.round(n)));
       } else if (k === 'masonryCardWidth') {
         const w = Number(parsed[k]);
-        if (Number.isFinite(w)) target.masonryCardWidth = Math.max(260, Math.min(520, Math.round(w)));
+        if (Number.isFinite(w)) target.masonryCardWidth = clampMasonryCardWidth(w);
       } else if (k === 'masonryPages') {
         if (parsed[k] && typeof parsed[k] === 'object' && !Array.isArray(parsed[k])) {
           const nextPages = { ...DEFAULT_CONFIG.masonryPages };
           for (const pk of Object.keys(DEFAULT_CONFIG.masonryPages)) {
             if (typeof parsed[k][pk] === 'boolean') nextPages[pk] = parsed[k][pk];
+          }
+          if (
+            typeof parsed[k].profile !== 'boolean' &&
+            (typeof parsed[k].profileMedia === 'boolean' || typeof parsed[k].profileLikes === 'boolean')
+          ) {
+            nextPages.profile = parsed[k].profileMedia !== false || parsed[k].profileLikes !== false;
           }
           target.masonryPages = nextPages;
         }
@@ -1319,7 +1339,7 @@
       nextValue = Number.isFinite(n) ? Math.max(0, Math.min(14, Math.round(n))) : 0;
     } else if (key === 'masonryCardWidth') {
       const w = Number(value);
-      nextValue = Number.isFinite(w) ? Math.max(260, Math.min(520, Math.round(w))) : 360;
+      nextValue = clampMasonryCardWidth(w);
     } else if (key === 'masonryPages') {
       const src = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
       const nextPages = { ...DEFAULT_CONFIG.masonryPages };
@@ -1605,8 +1625,14 @@
       changedKey === 'masonryCardWidth' ||
       changedKey === 'masonryCanvasMode' ||
       changedKey === 'masonryPages' ||
+      changedKey === 'hiddenSidebarItems' ||
+      changedKey === 'hideNavControlPanelEntry' ||
       changedKey === 'autoShowSensitiveContent' ||
       changedKey === 'profileLikesAutoplayVideos' ||
+      changedKey === 'enableCopyBtn' ||
+      changedKey === 'enableMediaDownloadBtn' ||
+      changedKey === 'hiddenTweetButtons' ||
+      changedKey === 'forceMaxMediaQuality' ||
       changedKey === 'language' ||
       changedKey === 'all'
     ) {
@@ -2258,73 +2284,77 @@
       es: 'Reproducción automática en Me gusta',
     },
     set_profileLikesAutoplayVideos_d: {
-      'zh-CN': '浏览「喜欢」时自动播放当前视频，滑出画面后暂停并释放资源，减少内存与流量占用。',
-      'zh-TW': '瀏覽「喜歡」時自動播放目前影片，滑出畫面後暫停並釋放資源，減少記憶體與流量佔用。',
-      en: 'Autoplays visible videos in the inline Likes tab and pauses/unloads offscreen videos to save RAM & data.',
-      ja: '「いいね」閲覧中に表示中の動画を自動再生し、画面外に出ると停止・解放してメモリと通信量を節約します。',
-      ko: '마음에 들어요 탐색 시 현재 동영상을 자동 재생하고 화면 밖으로 나가면 일시정지 및 해제합니다.',
-      es: 'Reproduce automáticamente los videos visibles en Me gusta y los pausa/descarga al salir de pantalla.',
+      'zh-CN': '浏览「喜欢」时自动播放画面内的视频，移出视野后自动暂停。',
+      'zh-TW': '瀏覽「喜歡」時自動播放畫面內的影片，移出視野後自動暫停。',
+      en: 'Plays videos automatically as you browse Likes, and pauses them when they scroll out of view.',
+      ja: '「いいね」を閲覧中、画面内の動画を自動再生し、画面外に出ると一時停止します。',
+      ko: '마음에 들어요를 볼 때 화면에 보이는 동영상을 자동 재생하고, 화면 밖으로 벗어나면 일시정지합니다.',
+      es: 'Reproduce automáticamente los videos visibles al explorar Me gusta y los pausa al salir de la pantalla.',
     },
     sec_masonry_basic: {
-      'zh-CN': '瀑布流开关',
-      'zh-TW': '瀑布流開關',
-      en: 'Masonry Toggle',
-      ja: 'メイソンリー切替',
-      ko: '메이슨리 스위치',
-      es: 'Activar Masonry',
+      'zh-CN': '显示模式',
+      'zh-TW': '顯示模式',
+      en: 'Display',
+      ja: '表示モード',
+      ko: '표시 모드',
+      es: 'Visualización',
     },
     sec_masonry_layout: {
-      'zh-CN': '排版与画布',
-      'zh-TW': '排版與畫布',
-      en: 'Layout & Canvas',
-      ja: 'レイアウトとキャンバス',
-      ko: '레이아웃 및 캔버스',
-      es: 'Diseño y lienzo',
+      'zh-CN': '布局',
+      'zh-TW': '版面配置',
+      en: 'Layout',
+      ja: 'レイアウト',
+      ko: '레이아웃',
+      es: 'Diseño',
     },
     sec_masonry_pages: {
-      'zh-CN': '生效页面',
-      'zh-TW': '生效頁面',
-      en: 'Enabled Pages',
-      ja: '対象ページ',
+      'zh-CN': '适用页面',
+      'zh-TW': '適用頁面',
+      en: 'Pages',
+      ja: '適用ページ',
       ko: '적용 페이지',
-      es: 'Páginas activas',
+      es: 'Páginas',
     },
     set_enableMasonryFeed_t: {
-      'zh-CN': '启用瀑布流视图',
-      'zh-TW': '啟用瀑布流檢視',
-      en: 'Enable Masonry view',
-      ja: 'メイソンリー表示を有効化',
-      ko: '메이슨리 보기 사용',
+      'zh-CN': '启用瀑布视图',
+      'zh-TW': '啟用瀑布檢視',
+      en: 'Turn on Masonry View',
+      ja: 'メイソンリー表示をオン',
+      ko: '메이슨리 보기 켜기',
       es: 'Activar vista Masonry',
     },
     set_enableMasonryFeed_d: {
-      'zh-CN': '在已启用的页面以多列瀑布流与分屏灯箱浏览，关闭后立即恢复原生单列。',
-      'zh-TW': '在已啟用的頁面以多欄瀑布流與分屏燈箱瀏覽，關閉後立即恢復原生單欄。',
-      en: 'Browse enabled pages in a multi-column masonry layout with a split lightbox. Turn off to restore the native timeline immediately.',
-      ja: '対象ページをマルチカラムのメイソンリーと分割ライトボックスで閲覧します。オフにすると元の表示に戻ります。',
-      ko: '활성화된 페이지를 다중 열 메이슨리와 분할 라이트박스로 탐색합니다. 끄면 원래 단일 열로 즉시 복원됩니다.',
-      es: 'Explora las páginas activas en cuadrícula multicolumna con visor dividido. Desactívalo para volver al diseño original.',
+      'zh-CN': '将所选页面切换为多列布局，一屏浏览更多内容。',
+      'zh-TW': '將所選頁面切換為多欄版面，一次瀏覽更多內容。',
+      en: 'Shows the selected pages in multiple columns so you can see more at once.',
+      ja: '選択したページを複数列で表示し、一度により多くの内容を閲覧できます。',
+      ko: '선택한 페이지를 여러 열로 표시해 한 화면에서 더 많은 내용을 볼 수 있습니다.',
+      es: 'Muestra las páginas seleccionadas en varias columnas para ver más contenido a la vez.',
     },
-    masonry_empty_home: { 'zh-CN': '暂无首页帖子', 'zh-TW': '暫無首頁貼文', en: 'No home posts yet', ja: 'ホームにポストはありません', ko: '홈 게시물이 없습니다', es: 'No hay publicaciones en Inicio' },
+    masonry_empty_home: { 'zh-CN': '暂无帖子', 'zh-TW': '暫無貼文', en: 'No posts yet', ja: 'ポストはありません', ko: '게시물이 없습니다', es: 'No hay publicaciones' },
+    masonry_empty_profile: { 'zh-CN': '暂无帖子', 'zh-TW': '暫無貼文', en: 'No posts yet', ja: 'ポストはありません', ko: '게시물이 없습니다', es: 'No hay publicaciones' },
+    masonry_empty_communities: { 'zh-CN': '社群暂无帖子', 'zh-TW': '社群暫無貼文', en: 'No community posts yet', ja: 'コミュニティにポストはありません', ko: '커뮤니티 게시물이 없습니다', es: 'No hay publicaciones en la comunidad' },
     masonry_empty_bookmarks: { 'zh-CN': '暂无书签', 'zh-TW': '暫無書籤', en: 'No bookmarks yet', ja: 'ブックマークはありません', ko: '북마크가 없습니다', es: 'No hay elementos guardados' },
     masonry_empty_search: { 'zh-CN': '未找到相关帖子', 'zh-TW': '找不到相關貼文', en: 'No matching posts', ja: '該当するポストはありません', ko: '일치하는 게시물이 없습니다', es: 'No se encontraron publicaciones' },
+    masonry_empty_quotes: { 'zh-CN': '暂无引用帖子', 'zh-TW': '暫無引用貼文', en: 'No quote posts yet', ja: '引用ポストはありません', ko: '인용 게시물이 없습니다', es: 'No hay citas todavía' },
     masonry_empty_list: { 'zh-CN': '列表暂无帖子', 'zh-TW': '列表暫無貼文', en: 'No posts in this list', ja: 'リストにポストはありません', ko: '리스트에 게시물이 없습니다', es: 'No hay publicaciones en esta lista' },
+    masonry_empty_notifications: { 'zh-CN': '暂无提及帖子', 'zh-TW': '暫無提及貼文', en: 'No mentions yet', ja: 'メンションはありません', ko: '멘션이 없습니다', es: 'No hay menciones todavía' },
     masonry_empty_profile_media: { 'zh-CN': '暂无媒体帖子', 'zh-TW': '暫無媒體貼文', en: 'No media posts', ja: 'メディア付きポストはありません', ko: '미디어 게시물이 없습니다', es: 'No hay publicaciones multimedia' },
     set_masonryCanvasMode_t: {
-      'zh-CN': '画布宽度',
-      'zh-TW': '畫布寬度',
-      en: 'Canvas width',
-      ja: 'キャンバス幅',
-      ko: '캔버스 너비',
-      es: 'Ancho del lienzo',
+      'zh-CN': '页面宽度',
+      'zh-TW': '頁面寬度',
+      en: 'Page width',
+      ja: 'ページ幅',
+      ko: '페이지 너비',
+      es: 'Ancho de página',
     },
     set_masonryCanvasMode_d: {
-      'zh-CN': '标准宽屏保留两侧面板贴合信息流居中（满屏多列时自动收起右侧栏），画布最大化将左侧导航收起为图标条，悬停展开。',
-      'zh-TW': '標準寬螢幕保留兩側面板貼合資訊流置中（滿屏多欄時自動收起右側欄），畫布最大化將左側導覽收起為圖示條，懸停展開。',
-      en: 'Standard keeps both sidebars hugging the centered feed (auto-hiding the right sidebar when multi-column fills the window). Maximize collapses the left nav into an icon rail that expands on hover.',
-      ja: '標準は両サイドバーを中央のタイムラインに密着表示し、全幅表示時は右サイドバーを自動非表示にします。最大化では左ナビをホバー展開のアイコンバーにします。',
-      ko: '표준은 양쪽 사이드바를 중앙 타임라인에 밀착 배치하고 전체 너비 사용 시 오른쪽 사이드바를 자동 숨김 처리합니다. 최대화는 왼쪽 메뉴를 호버 시 펼쳐지는 아이콘 바로 접습니다.',
-      es: 'Estándar mantiene ambas barras laterales pegadas al contenido centrado (ocultando la derecha al usar todo el ancho). Maximizar contrae la barra izquierda en iconos desplegables al pasar el cursor.',
+      'zh-CN': '选择瀑布视图下的侧边栏与内容区宽度。',
+      'zh-TW': '選擇瀑布檢視下的側邊欄與內容區寬度。',
+      en: 'Choose how the sidebars and content fit the window.',
+      ja: 'サイドバーとコンテンツ領域の幅を選択します。',
+      ko: '사이드바와 콘텐츠 영역의 너비를 선택합니다.',
+      es: 'Elige cómo se ajustan las barras laterales y el contenido a la ventana.',
     },
     set_masonryColumns_t: {
       'zh-CN': '列数',
@@ -2335,28 +2365,84 @@
       es: 'Columnas',
     },
     set_masonryColumns_d: {
-      'zh-CN': '自动模式按下方每列宽度适配窗口宽度，也可固定为指定列数。',
-      'zh-TW': '自動模式按下方每欄寬度適配視窗寬度，也可固定為指定欄數。',
-      en: 'Auto adapts the column count to the window using the column width below, or choose a fixed column count.',
-      ja: '自動モードでは下の列幅に合わせてウィンドウ幅に適応します。固定の列数も選択できます。',
-      ko: '자동 모드는 아래 열 너비에 맞춰 창 크기에 적응하며, 원하는 열 수로 고정할 수도 있습니다.',
-      es: 'El modo automático ajusta las columnas según el ancho inferior, o puedes elegir un número fijo.',
+      'zh-CN': '选「自动」时随窗口宽度分列，也可固定列数。',
+      'zh-TW': '選「自動」時依視窗寬度分欄，也可固定欄數。',
+      en: 'Choose Auto to fit columns to the window, or pick a fixed number.',
+      ja: '「自動」ではウィンドウ幅に合わせて列数を調整します。固定の列数も選べます。',
+      ko: '\'자동\'을 선택하면 창 너비에 맞춰 열을 나누며, 열 수를 고정할 수도 있습니다.',
+      es: 'Elige Auto para ajustar las columnas a la ventana o fija un número.',
+    },
+    masonry_cols_live: {
+      'zh-CN': '当前 {n} 列',
+      'zh-TW': '目前 {n} 欄',
+      en: '{n} columns now',
+      ja: '現在 {n} 列',
+      ko: '현재 {n}열',
+      es: '{n} columnas ahora',
+    },
+    masonry_cols_clamped: {
+      'zh-CN': '窗口宽度仅能容纳 {n} 列',
+      'zh-TW': '視窗寬度僅能容納 {n} 欄',
+      en: 'Window fits only {n} columns',
+      ja: 'この幅では {n} 列まで',
+      ko: '창 너비상 {n}열까지만 표시',
+      es: 'La ventana solo admite {n} columnas',
     },
     set_masonryCardWidth_t: {
-      'zh-CN': '每列宽度',
-      'zh-TW': '每欄寬度',
+      'zh-CN': '单列宽度',
+      'zh-TW': '單欄寬度',
       en: 'Column width',
       ja: '列の幅',
       ko: '열 너비',
       es: 'Ancho de columna',
     },
     set_masonryCardWidth_d: {
-      'zh-CN': '自动列数模式下每列的期望宽度，窗口越宽自动分出越多列。',
-      'zh-TW': '自動欄數模式下每欄的期望寬度，視窗越寬自動分出越多欄。',
-      en: 'Target width per column in Auto mode. Wider windows automatically fit more columns.',
-      ja: '自動モード時の1列あたりの目標幅です。ウィンドウが広いほど列数が増えます。',
-      ko: '자동 모드에서 각 열의 목표 너비입니다. 창이 넓을수록 더 많은 열이 배치됩니다.',
-      es: 'Ancho objetivo por columna en modo automático. Cuanto más ancha la ventana, más columnas se muestran.',
+      'zh-CN': '调窄可容纳更多列。',
+      'zh-TW': '調窄可容納更多欄。',
+      en: 'Narrower columns fit more on screen.',
+      ja: '狭くするとより多くの列を表示できます。',
+      ko: '좁게 하면 더 많은 열을 표시할 수 있습니다.',
+      es: 'Las columnas más estrechas muestran más a la vez.',
+    },
+    masonry_width_compact: {
+      'zh-CN': '紧凑',
+      'zh-TW': '緊湊',
+      en: 'Compact',
+      ja: '狭い',
+      ko: '좁게',
+      es: 'Compacto',
+    },
+    masonry_width_roomy: {
+      'zh-CN': '宽松',
+      'zh-TW': '寬鬆',
+      en: 'Roomy',
+      ja: '広い',
+      ko: '넓게',
+      es: 'Amplio',
+    },
+    masonry_width_default: {
+      'zh-CN': '默认',
+      'zh-TW': '預設',
+      en: 'Default',
+      ja: '標準',
+      ko: '기본',
+      es: 'Original',
+    },
+    masonry_width_default_tip: {
+      'zh-CN': '恢复为 X 默认宽度（{w}px）',
+      'zh-TW': '恢復為 X 預設寬度（{w}px）',
+      en: 'Reset to X default width ({w}px)',
+      ja: 'X の標準幅に戻す（{w}px）',
+      ko: 'X 기본 너비로 되돌리기 ({w}px)',
+      es: 'Volver al ancho original de X ({w}px)',
+    },
+    masonry_width_input_aria: {
+      'zh-CN': '单列宽度（像素）',
+      'zh-TW': '單欄寬度（像素）',
+      en: 'Column width in pixels',
+      ja: '列の幅（ピクセル）',
+      ko: '열 너비(픽셀)',
+      es: 'Ancho de columna en píxeles',
     },
     masonry_cols_auto: {
       'zh-CN': '自动',
@@ -2375,100 +2461,108 @@
       es: '{n} columnas',
     },
     masonry_canvas_std: {
-      'zh-CN': '标准宽屏',
-      'zh-TW': '標準寬螢幕',
+      'zh-CN': '标准',
+      'zh-TW': '標準',
       en: 'Standard',
       ja: '標準',
       ko: '표준',
       es: 'Estándar',
     },
+    masonry_canvas_std_d: {
+      'zh-CN': '保留左右侧边栏',
+      'zh-TW': '保留左右側邊欄',
+      en: 'Keeps both sidebars',
+      ja: '左右のサイドバーを維持',
+      ko: '양쪽 사이드바 유지',
+      es: 'Mantiene ambas barras laterales',
+    },
     masonry_canvas_max: {
-      'zh-CN': '画布最大化',
-      'zh-TW': '畫布最大化',
-      en: 'Maximize',
-      ja: '最大化',
-      ko: '최대화',
-      es: 'Maximizar',
+      'zh-CN': '全宽',
+      'zh-TW': '全寬',
+      en: 'Full width',
+      ja: '全幅',
+      ko: '전체 너비',
+      es: 'Ancho completo',
+    },
+    masonry_canvas_max_d: {
+      'zh-CN': '隐藏右侧栏，左侧折叠为图标条，悬停展开',
+      'zh-TW': '隱藏右側欄，左側收合為圖示列，懸停展開',
+      en: 'Hides the right sidebar and collapses the left into icons that expand on hover',
+      ja: '右サイドバーを隠し、左側はホバーで展開するアイコンにまとめます',
+      ko: '오른쪽 사이드바를 숨기고 왼쪽은 마우스를 올리면 펼쳐지는 아이콘으로 접습니다',
+      es: 'Oculta la barra derecha y contrae la izquierda en iconos que se expanden al pasar el cursor',
     },
     masonry_pages_summary: {
-      'zh-CN': '已启用 {n} / {total} 个页面',
-      'zh-TW': '已啟用 {n} / {total} 個頁面',
-      en: '{n} / {total} pages enabled',
-      ja: '{n} / {total} ページ有効',
-      ko: '{n} / {total}개 페이지 사용 중',
-      es: '{n} / {total} páginas activas',
+      'zh-CN': '已选 {n} / {total} 个页面',
+      'zh-TW': '已選 {n} / {total} 個頁面',
+      en: '{n} of {total} pages selected',
+      ja: '{n} / {total} ページを選択中',
+      ko: '{total}개 중 {n}개 선택됨',
+      es: '{n} de {total} páginas seleccionadas',
     },
     masonry_pages_enable_all: {
       'zh-CN': '全部启用',
       'zh-TW': '全部啟用',
-      en: 'Enable all',
-      ja: 'すべて有効化',
+      en: 'Turn on all',
+      ja: 'すべてオン',
       ko: '모두 켜기',
       es: 'Activar todo',
     },
-    masonry_page_enabled: {
-      'zh-CN': '已启用',
-      'zh-TW': '已啟用',
-      en: 'On',
-      ja: '有効',
-      ko: '켜짐',
-      es: 'Activo',
-    },
-    masonry_page_disabled: {
-      'zh-CN': '已关闭',
-      'zh-TW': '已關閉',
-      en: 'Off',
-      ja: 'オフ',
-      ko: '꺼짐',
-      es: 'Inactivo',
+    masonry_pages_disable_all: {
+      'zh-CN': '全部关闭',
+      'zh-TW': '全部關閉',
+      en: 'Turn off all',
+      ja: 'すべてオフ',
+      ko: '모두 끄기',
+      es: 'Desactivar todo',
     },
     masonry_page_home_t: {
-      'zh-CN': '主页时间线',
-      'zh-TW': '首頁時間線',
-      en: 'Home Timeline',
-      ja: 'ホームタイムライン',
-      ko: '홈 타임라인',
-      es: 'Cronología de Inicio',
+      'zh-CN': '主页',
+      'zh-TW': '首頁',
+      en: 'Home',
+      ja: 'ホーム',
+      ko: '홈',
+      es: 'Inicio',
     },
     masonry_page_home_d: {
-      'zh-CN': '为你推荐与正在关注信息流',
-      'zh-TW': '為你推薦與跟隨中動態',
-      en: 'For You & Following feeds',
-      ja: 'おすすめ・フォロー中のタイムライン',
-      ko: '추천 및 팔로잉 피드',
-      es: 'Feeds Para ti y Siguiendo',
+      'zh-CN': '为你推荐、正在关注和置顶内容',
+      'zh-TW': '為你推薦、跟隨中和置頂內容',
+      en: 'For You, Following & pinned feeds',
+      ja: 'おすすめ・フォロー中・ピン留めした内容',
+      ko: '추천·팔로잉·고정한 콘텐츠',
+      es: 'Para ti, Siguiendo y fijados',
     },
-    masonry_page_profile_media_t: {
-      'zh-CN': '主页媒体',
-      'zh-TW': '個人檔案媒體',
-      en: 'Profile Media',
-      ja: 'プロフィールメディア',
-      ko: '프로필 미디어',
-      es: 'Medios del perfil',
+    masonry_page_profile_t: {
+      'zh-CN': '个人主页',
+      'zh-TW': '個人檔案',
+      en: 'Profile',
+      ja: 'プロフィール',
+      ko: '프로필',
+      es: 'Perfil',
     },
-    masonry_page_profile_media_d: {
-      'zh-CN': '照片与视频标签页',
-      'zh-TW': '相片與影片分頁',
-      en: 'Photos & Videos tabs',
-      ja: '写真・動画タブ',
-      ko: '사진 및 동영상 탭',
-      es: 'Pestañas de fotos y videos',
+    masonry_page_profile_d: {
+      'zh-CN': '帖子、回复、媒体、喜欢等',
+      'zh-TW': '貼文、回覆、媒體、喜歡等',
+      en: 'Posts, Replies, Media, Likes & more',
+      ja: 'ポスト・返信・メディア・いいね等',
+      ko: '게시물·답글·미디어·마음에 들어요 등',
+      es: 'Posts, respuestas, medios, me gusta y más',
     },
-    masonry_page_profile_likes_t: {
-      'zh-CN': '个人喜欢',
-      'zh-TW': '個人喜歡',
-      en: 'Profile Likes',
-      ja: '自分のいいね',
-      ko: '마음에 들어요',
-      es: 'Me gusta del perfil',
+    masonry_page_communities_t: {
+      'zh-CN': '社群',
+      'zh-TW': '社群',
+      en: 'Communities',
+      ja: 'コミュニティ',
+      ko: '커뮤니티',
+      es: 'Comunidades',
     },
-    masonry_page_profile_likes_d: {
-      'zh-CN': '个人主页与历史喜欢页',
-      'zh-TW': '個人檔案與歷史喜歡頁',
-      en: 'Profile & History Likes',
-      ja: 'プロフィール・履歴のいいね',
-      ko: '프로필 및 기록 마음에 들어요',
-      es: 'Me gusta de perfil e historial',
+    masonry_page_communities_d: {
+      'zh-CN': '社群主页、探索与社群帖子',
+      'zh-TW': '社群首頁、探索與社群貼文',
+      en: 'Communities home, explore & community feeds',
+      ja: 'コミュニティホーム・探索・各コミュニティ投稿',
+      ko: '커뮤니티 홈·탐색 및 커뮤니티 피드',
+      es: 'Inicio, explorar y feeds de comunidades',
     },
     masonry_page_bookmarks_t: {
       'zh-CN': '书签',
@@ -2479,28 +2573,28 @@
       es: 'Guardados',
     },
     masonry_page_bookmarks_d: {
-      'zh-CN': '已收藏的帖子时间线',
-      'zh-TW': '已收藏的貼文時間線',
-      en: 'Saved bookmarks timeline',
-      ja: '保存済みブックマーク一覧',
-      ko: '저장한 북마크 타임라인',
-      es: 'Cronología de guardados',
+      'zh-CN': '书签与书签文件夹',
+      'zh-TW': '書籤與書籤資料夾',
+      en: 'Bookmarks & folders',
+      ja: 'ブックマーク・フォルダ',
+      ko: '북마크 및 폴더',
+      es: 'Guardados y carpetas',
     },
     masonry_page_search_t: {
-      'zh-CN': '搜索结果',
-      'zh-TW': '搜尋結果',
-      en: 'Search Results',
-      ja: '検索結果',
-      ko: '검색 결과',
-      es: 'Resultados de búsqueda',
+      'zh-CN': '搜索',
+      'zh-TW': '搜尋',
+      en: 'Search',
+      ja: '検索',
+      ko: '검색',
+      es: 'Buscar',
     },
     masonry_page_search_d: {
-      'zh-CN': '热门、最新与媒体标签页',
-      'zh-TW': '熱門、最新與媒體分頁',
-      en: 'Top, Latest & Media tabs',
-      ja: '話題・最新・メディアタブ',
-      ko: '인기·최신·미디어 탭',
-      es: 'Pestañas Destacados, Recientes y Fotos/Videos',
+      'zh-CN': '热门、最新与媒体',
+      'zh-TW': '熱門、最新與媒體',
+      en: 'Top, Latest & Media',
+      ja: '話題・最新・メディア',
+      ko: '인기·최신·미디어',
+      es: 'Destacados, Recientes y Medios',
     },
     masonry_page_lists_t: {
       'zh-CN': '列表',
@@ -2511,12 +2605,44 @@
       es: 'Listas',
     },
     masonry_page_lists_d: {
-      'zh-CN': '订阅或浏览的列表时间线',
-      'zh-TW': '訂閱或瀏覽的清單時間線',
-      en: 'List timelines',
-      ja: 'リストのタイムライン',
-      ko: '리스트 타임라인',
-      es: 'Cronologías de listas',
+      'zh-CN': '关注或浏览的列表',
+      'zh-TW': '跟隨或瀏覽的清單',
+      en: 'Lists you follow or view',
+      ja: 'フォロー中・閲覧中のリスト',
+      ko: '팔로우하거나 보는 리스트',
+      es: 'Listas que sigues o visitas',
+    },
+    masonry_page_quotes_t: {
+      'zh-CN': '帖子引用',
+      'zh-TW': '貼文引用',
+      en: 'Quotes',
+      ja: '引用ポスト',
+      ko: '인용 게시물',
+      es: 'Citas',
+    },
+    masonry_page_quotes_d: {
+      'zh-CN': '帖子的全部引用',
+      'zh-TW': '貼文的全部引用',
+      en: 'All quotes of a post',
+      ja: 'ポストのすべての引用',
+      ko: '게시물의 모든 인용',
+      es: 'Todas las citas de una publicación',
+    },
+    masonry_page_notifications_t: {
+      'zh-CN': '通知',
+      'zh-TW': '通知',
+      en: 'Notifications',
+      ja: '通知',
+      ko: '알림',
+      es: 'Notificaciones',
+    },
+    masonry_page_notifications_d: {
+      'zh-CN': '通知中的提及',
+      'zh-TW': '通知中的提及',
+      en: 'Mentions in Notifications',
+      ja: '通知のメンション',
+      ko: '알림의 멘션',
+      es: 'Menciones en Notificaciones',
     },
     masonry_tall_badge: {
       'zh-CN': '长图',
@@ -2527,12 +2653,12 @@
       es: 'Larga',
     },
     masonry_hls_notice: {
-      'zh-CN': '流媒体视频，点击前往原帖播放',
-      'zh-TW': '串流影片，點擊前往原貼文播放',
-      en: 'Streaming video, open post to play',
-      ja: 'ストリーミング動画（元ポストで再生）',
-      ko: '스트리밍 동영상, 원문에서 재생',
-      es: 'Video en streaming, abre la publicación',
+      'zh-CN': '点击前往原帖播放视频',
+      'zh-TW': '點擊前往原貼文播放影片',
+      en: 'Open the post to play this video',
+      ja: '元のポストで動画を再生',
+      ko: '원문에서 동영상 재생',
+      es: 'Abre la publicación para ver el video',
     },
     masonry_expand_text: {
       'zh-CN': '展开全文',
@@ -2553,18 +2679,130 @@
     masonry_lb_view_orig: {
       'zh-CN': '查看原图',
       'zh-TW': '檢視原圖',
-      en: 'Original',
-      ja: '原寸',
-      ko: '원본 보기',
-      es: 'Original',
+      en: 'View original image',
+      ja: '元の画像を表示',
+      ko: '원본 이미지 보기',
+      es: 'Ver imagen original',
     },
-    masonry_lb_native_detail: {
-      'zh-CN': '查看原生详情 / 评论',
-      'zh-TW': '檢視原生詳情 / 留言',
-      en: 'View native post & replies',
-      ja: '元のポスト・返信を見る',
-      ko: '원본 게시물 및 답글 보기',
-      es: 'Ver publicación original y respuestas',
+    masonry_lb_hide_post: {
+      'zh-CN': '收起详情',
+      'zh-TW': '收合詳情',
+      en: 'Hide details',
+      ja: '詳細を隠す',
+      ko: '세부 정보 숨기기',
+      es: 'Ocultar detalles',
+    },
+    masonry_lb_show_post: {
+      'zh-CN': '展开详情',
+      'zh-TW': '展開詳情',
+      en: 'Show details',
+      ja: '詳細を表示',
+      ko: '세부 정보 보기',
+      es: 'Mostrar detalles',
+    },
+    masonry_lb_views_unit: {
+      'zh-CN': '查看',
+      'zh-TW': '次查看',
+      en: 'Views',
+      ja: '件の表示',
+      ko: '조회수',
+      es: 'visualizaciones',
+    },
+    masonry_lb_reply_placeholder: {
+      'zh-CN': '发布你的回复',
+      'zh-TW': '發佈你的回覆',
+      en: 'Post your reply',
+      ja: '返信をポスト',
+      ko: '답글 게시하기',
+      es: 'Postea tu respuesta',
+    },
+    masonry_lb_sort_relevant: {
+      'zh-CN': '相关',
+      'zh-TW': '相關',
+      en: 'Relevant',
+      ja: '関連度',
+      ko: '관련성',
+      es: 'Relevantes',
+    },
+    masonry_lb_sort_recent: {
+      'zh-CN': '最近',
+      'zh-TW': '最新',
+      en: 'Recent',
+      ja: '最新',
+      ko: '최신',
+      es: 'Recientes',
+    },
+    masonry_lb_sort_likes: {
+      'zh-CN': '喜欢',
+      'zh-TW': '喜歡',
+      en: 'Likes',
+      ja: 'いいね',
+      ko: '마음에 들어요',
+      es: 'Me gusta',
+    },
+    masonry_lb_view_quotes: {
+      'zh-CN': '查看引用',
+      'zh-TW': '檢視引用',
+      en: 'View quotes',
+      ja: '引用を表示',
+      ko: '인용 보기',
+      es: 'Ver citas',
+    },
+    masonry_lb_show_replies: {
+      'zh-CN': '显示回复',
+      'zh-TW': '顯示回覆',
+      en: 'Show replies',
+      ja: '返信を表示',
+      ko: '답글 보기',
+      es: 'Mostrar respuestas',
+    },
+    masonry_lb_show_more_replies: {
+      'zh-CN': '显示更多回复',
+      'zh-TW': '顯示更多回覆',
+      en: 'Show more replies',
+      ja: 'さらに返信を表示',
+      ko: '답글 더 보기',
+      es: 'Mostrar más respuestas',
+    },
+    masonry_lb_replying_to: {
+      'zh-CN': '回复 @{handle}',
+      'zh-TW': '回覆 @{handle}',
+      en: 'Replying to @{handle}',
+      ja: '@{handle} さんに返信',
+      ko: '@{handle}님에게 답글',
+      es: 'En respuesta a @{handle}',
+    },
+    masonry_lb_reply_sent: {
+      'zh-CN': '回复已发送',
+      'zh-TW': '回覆已發送',
+      en: 'Your reply was sent',
+      ja: '返信をポストしました',
+      ko: '답글이 게시되었습니다',
+      es: 'Se envió tu respuesta',
+    },
+    masonry_lb_reply_fail: {
+      'zh-CN': '发送回复失败，请稍后重试',
+      'zh-TW': '發送回覆失敗，請稍後重試',
+      en: 'Failed to send reply, please try again',
+      ja: '返信の送信に失敗しました',
+      ko: '답글 전송에 실패했습니다',
+      es: 'Error al enviar la respuesta',
+    },
+    masonry_lb_replies_fail: {
+      'zh-CN': '回复加载失败',
+      'zh-TW': '回覆載入失敗',
+      en: 'Failed to load replies',
+      ja: '返信を読み込めませんでした',
+      ko: '답글을 불러오지 못했습니다',
+      es: 'No se pudieron cargar las respuestas',
+    },
+    masonry_lb_back_to_post: {
+      'zh-CN': '返回原帖',
+      'zh-TW': '返回原貼文',
+      en: 'Back to post',
+      ja: '元のポストに戻る',
+      ko: '원본 게시물로 돌아가기',
+      es: 'Volver a la publicación',
     },
     masonry_reposted_by: {
       'zh-CN': '{name} 已转帖',
@@ -2622,17 +2860,89 @@
       ko: '{handle} 차단 해제',
       es: 'Desbloquear a {handle}',
     },
+    masonry_follow_user: {
+      'zh-CN': '关注 {handle}',
+      'zh-TW': '跟隨 {handle}',
+      en: 'Follow {handle}',
+      ja: '{handle} をフォロー',
+      ko: '{handle} 팔로우하기',
+      es: 'Seguir a {handle}',
+    },
+    masonry_unfollow_user: {
+      'zh-CN': '取消关注 {handle}',
+      'zh-TW': '取消跟隨 {handle}',
+      en: 'Unfollow {handle}',
+      ja: '{handle} のフォローを解除',
+      ko: '{handle} 언팔로우하기',
+      es: 'Dejar de seguir a {handle}',
+    },
+    masonry_mute_user: {
+      'zh-CN': '隐藏 {handle}',
+      'zh-TW': '靜音 {handle}',
+      en: 'Mute {handle}',
+      ja: '{handle} をミュート',
+      ko: '{handle} 뮤트하기',
+      es: 'Silenciar a {handle}',
+    },
+    masonry_unmute_user: {
+      'zh-CN': '取消隐藏 {handle}',
+      'zh-TW': '取消靜音 {handle}',
+      en: 'Unmute {handle}',
+      ja: '{handle} のミュートを解除',
+      ko: '{handle} 뮤트 해제',
+      es: 'Dejar de silenciar a {handle}',
+    },
+    masonry_followed_toast: {
+      'zh-CN': '已关注 {handle}',
+      'zh-TW': '已跟隨 {handle}',
+      en: 'Followed {handle}',
+      ja: '{handle} をフォローしました',
+      ko: '{handle}님을 팔로우했습니다',
+      es: 'Ahora sigues a {handle}',
+    },
+    masonry_unfollowed_toast: {
+      'zh-CN': '已取消关注 {handle}',
+      'zh-TW': '已取消跟隨 {handle}',
+      en: 'Unfollowed {handle}',
+      ja: '{handle} のフォローを解除しました',
+      ko: '{handle}님을 언팔로우했습니다',
+      es: 'Dejaste de seguir a {handle}',
+    },
+    masonry_muted_toast: {
+      'zh-CN': '已隐藏 {handle}',
+      'zh-TW': '已靜音 {handle}',
+      en: 'Muted {handle}',
+      ja: '{handle} をミュートしました',
+      ko: '{handle}님을 뮤트했습니다',
+      es: 'Silenciaste a {handle}',
+    },
+    masonry_unmuted_toast: {
+      'zh-CN': '已取消隐藏 {handle}',
+      'zh-TW': '已取消靜音 {handle}',
+      en: 'Unmuted {handle}',
+      ja: '{handle} のミュートを解除しました',
+      ko: '{handle}님 뮤트를 해제했습니다',
+      es: 'Dejaste de silenciar a {handle}',
+    },
+    masonry_action_fail: {
+      'zh-CN': '操作失败，请重试',
+      'zh-TW': '操作失敗，請重試',
+      en: 'Action failed, please retry',
+      ja: '操作に失敗しました。再試行してください',
+      ko: '작업을 완료하지 못했습니다. 다시 시도해 주세요',
+      es: 'La acción falló, inténtalo de nuevo',
+    },
     masonry_sensitive_mask: {
-      'zh-CN': '包含受限或敏感内容',
-      'zh-TW': '包含受限或敏感內容',
-      en: 'Limited or sensitive content',
-      ja: '制限またはセンシティブな内容',
-      ko: '제한되거나 민감한 콘텐츠',
-      es: 'Contenido limitado o sensible',
+      'zh-CN': '可能包含敏感内容',
+      'zh-TW': '可能包含敏感內容',
+      en: 'May contain sensitive content',
+      ja: 'センシティブな内容が含まれている可能性があります',
+      ko: '민감한 콘텐츠가 포함되어 있을 수 있습니다',
+      es: 'Puede incluir contenido sensible',
     },
     masonry_sensitive_show: {
-      'zh-CN': '显示内容',
-      'zh-TW': '顯示內容',
+      'zh-CN': '显示',
+      'zh-TW': '顯示',
       en: 'Show',
       ja: '表示する',
       ko: '표시',
@@ -2647,20 +2957,36 @@
       es: '{n} posts',
     },
     masonry_new_posts_n: {
-      'zh-CN': '显示 {n} 条新帖子',
-      'zh-TW': '顯示 {n} 則新貼文',
-      en: 'Show {n} new posts',
-      ja: '{n} 件の新しいポストを表示',
-      ko: '새 게시물 {n}개 보기',
-      es: 'Mostrar {n} publicaciones nuevas',
+      'zh-CN': '显示 {n} 条帖子',
+      'zh-TW': '顯示 {n} 則貼文',
+      en: 'Show {n} posts',
+      ja: '{n} 件のポストを表示',
+      ko: '게시물 {n}개 보기',
+      es: 'Mostrar {n} publicaciones',
     },
     masonry_new_posts_generic: {
-      'zh-CN': '有新帖子，点击查看',
-      'zh-TW': '有新貼文，點擊檢視',
-      en: 'New posts available',
-      ja: '新しいポストがあります',
-      ko: '새 게시물이 있습니다',
-      es: 'Hay publicaciones nuevas',
+      'zh-CN': '显示新帖子',
+      'zh-TW': '顯示新貼文',
+      en: 'Show new posts',
+      ja: '新しいポストを表示',
+      ko: '새 게시물 보기',
+      es: 'Mostrar publicaciones nuevas',
+    },
+    masonry_home_end: {
+      'zh-CN': '本轮信息流已浏览完',
+      'zh-TW': '本輪動態已瀏覽完',
+      en: 'Reached end of this feed batch',
+      ja: 'このタイムラインの最後まで表示しました',
+      ko: '현재 타임라인의 끝까지 봤습니다',
+      es: 'Llegaste al final de este lote',
+    },
+    masonry_refresh_feed: {
+      'zh-CN': '刷新获取新帖子',
+      'zh-TW': '重新整理取得新貼文',
+      en: 'Refresh for new posts',
+      ja: '更新して新しいポストを取得',
+      ko: '새로고침하여 새 게시물 보기',
+      es: 'Actualizar para ver nuevas publicaciones',
     },
     masonry_pinned_post: {
       'zh-CN': '已置顶',
@@ -2671,7 +2997,7 @@
       es: 'Fijado',
     },
     masonry_thread_show_full: {
-      'zh-CN': '查看完整串推（{n} 条）',
+      'zh-CN': '查看完整帖子串（{n} 条）',
       'zh-TW': '檢視完整串文（{n} 則）',
       en: 'Show full thread ({n} posts)',
       ja: 'スレッド全体を見る（{n} 件）',
@@ -2679,11 +3005,11 @@
       es: 'Ver hilo completo ({n} publicaciones)',
     },
     masonry_thread_more_count: {
-      'zh-CN': '另有 {n} 条串推回复',
-      'zh-TW': '另有 {n} 則串文回覆',
+      'zh-CN': '另有 {n} 条回复',
+      'zh-TW': '另有 {n} 則回覆',
       en: '{n} more in this thread',
       ja: '他 {n} 件の返信',
-      ko: '스레드 답글 {n}개 더 있음',
+      ko: '답글 {n}개 더 있음',
       es: '{n} más en este hilo',
     },
     set_enableFullListFix_t: {
@@ -3457,7 +3783,7 @@
   const NATIVE_BLOCK_WRITE_RE = /\/(?:i\/api\/)?1\.1\/blocks\/(create|destroy)\.json\b/i;
   const VIDEO_M3U8_RE = /^https?:\/\/[^/]*video\.twimg\.com\/.*\.m3u8(?:\?|$)/i;
   const PROFILE_OBSERVE_GQL_RE =
-    /\/(?:i\/api\/)?graphql\/([^/?]+)\/(UserByScreenName|UserByRestId|UserVideoTimeline|UserPhotoTimeline|UserLiveTimeline|UserOriginalsTimeline|UserTweets|UserRepliesTimeline|UserRepostsTimeline|UserMedia|Likes|likesQuery|FavoriteTweet|UnfavoriteTweet|CreateBookmark|DeleteBookmark|favoriteTweet|unfavoriteTweet|createBookmark|deleteBookmark)\b/;
+    /\/(?:i\/api\/)?graphql\/([^/?]+)\/(UserByScreenName|UserByRestId|UserVideoTimeline|UserPhotoTimeline|UserLiveTimeline|UserOriginalsTimeline|UserTweets|UserRepliesTimeline|UserRepostsTimeline|UserMedia|Likes|likesQuery|FavoriteTweet|UnfavoriteTweet|CreateRetweet|DeleteRetweet|CreateBookmark|DeleteBookmark|favoriteTweet|unfavoriteTweet|createRetweet|deleteRetweet|createBookmark|deleteBookmark|likeButtonControlUnfavoriteMutation|retweetButtonUnretweetMutation|BookmarkAdd|BookmarkDelete|repostQuotedPostMutation|TweetDetail|CreateTweet)\b/;
   const EXPLORE_PAGE_GQL_RE = /\/(?:i\/api\/)?graphql\/[^/]+\/ExplorePage(?:\?|$)/i;
   const MEDIA_OP_TO_KIND = Object.freeze({
     UserVideoTimeline: 'videos',
@@ -3466,11 +3792,16 @@
   });
   const DEFAULT_RELAY_PV_VARS = Object.freeze({
     __relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider: true,
+    __relay_internal__pv__xclientsfeaturestweetcomponentssupplementaryframeenabledrelayprovider: false,
     __relay_internal__pv__replydownvoteenabledrelayprovider: false,
     __relay_internal__pv__xclientsfeaturestweetcomponentspostctapostctafetchenabledrelayprovider: false,
     __relay_internal__pv__xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider: true,
     __relay_internal__pv__xclientsfeaturestranslationgroktranslatedpostenabledrelayprovider: true,
     __relay_internal__pv__xclientsfeaturestranslationnoteautotranslationenabledrelayprovider: true,
+    __relay_internal__pv__brandpartnerlabelenabledrelayprovider: false,
+    __relay_internal__pv__brandpartnerreviewenabledrelayprovider: false,
+    __relay_internal__pv__xclientsfeaturestweetcomponentsmediavideochaptersfetchenabledrelayprovider: false,
+    __relay_internal__pv__brandpartnertaggingenabledrelayprovider: false,
     __relay_internal__pv__composerv2enabledrelayprovider: false,
     __relay_internal__pv__xclientsfeaturestweetliveeventpostcontextliveeventpostcontextenabledrelayprovider: true,
     __relay_internal__pv__xclientsfeaturestweetsportspostcontextenabledrelayprovider: true,
@@ -3954,12 +4285,28 @@
       favoriteTweet: 'FavoriteTweet',
       UnfavoriteTweet: 'UnfavoriteTweet',
       unfavoriteTweet: 'UnfavoriteTweet',
+      likeButtonControlUnfavoriteMutation: 'UnfavoriteTweet',
+      CreateRetweet: 'CreateRetweet',
+      createRetweet: 'CreateRetweet',
+      DeleteRetweet: 'DeleteRetweet',
+      deleteRetweet: 'DeleteRetweet',
+      retweetButtonUnretweetMutation: 'DeleteRetweet',
       CreateBookmark: 'CreateBookmark',
       createBookmark: 'CreateBookmark',
+      BookmarkAdd: 'CreateBookmark',
       DeleteBookmark: 'DeleteBookmark',
       deleteBookmark: 'DeleteBookmark',
+      BookmarkDelete: 'DeleteBookmark',
+      TweetDetail: 'TweetDetail',
+      CreateTweet: 'CreateTweet',
     };
     const canonicalLikesKey = likesKeyMap[opName] || '';
+    const isNamedXwebOp =
+      opName === 'likesQuery' ||
+      opName === 'likeButtonControlUnfavoriteMutation' ||
+      opName === 'retweetButtonUnretweetMutation' ||
+      opName === 'BookmarkAdd' ||
+      opName === 'BookmarkDelete';
     if (stateInitialized && queryId && canonicalLikesKey) {
       state.likesActionQueryIds[canonicalLikesKey] = queryId;
       if (!state.likesQueryMeta) state.likesQueryMeta = {};
@@ -3968,7 +4315,7 @@
         opName,
         queryId,
         base,
-        isXweb: isXwebBase || opName === 'likesQuery',
+        isXweb: isXwebBase || isNamedXwebOp,
         ts: Date.now(),
       };
     }
@@ -9623,9 +9970,16 @@
     home: 'M20 9.84c0-.5-.25-.97-.67-1.25l-6.5-4.33a1.5 1.5 0 0 0-1.66 0l-6.5 4.33A1.5 1.5 0 0 0 4 9.84v8.66c0 .83.67 1.5 1.5 1.5h3v-3.5a3.5 3.5 0 1 1 7 0V20h3c.83 0 1.5-.67 1.5-1.5zm2 8.66a3.5 3.5 0 0 1-3.5 3.5h-5v-5.5a1.5 1.5 0 0 0-3 0V22h-5A3.5 3.5 0 0 1 2 18.5V9.84a3.5 3.5 0 0 1 1.56-2.91l6.5-4.34a3.5 3.5 0 0 1 3.88 0l6.5 4.34A3.5 3.5 0 0 1 22 9.83z',
     pin: 'M7 4.5C7 3.12 8.12 2 9.5 2h5C15.88 2 17 3.12 17 4.5v5.26L20.12 16H13v5l-1 2-1-2v-5H3.88L7 9.76V4.5z',
     arrowUp: 'M12 3.59l7.71 7.7-1.42 1.42L13 7.41V21h-2V7.41l-5.29 5.3-1.42-1.42L12 3.59z',
+    chevronUp: 'M19.41 14 18 15.41l-6-6-6 6L4.59 14 12 6.59z',
     lists: 'M3 4.5C3 3.12 4.12 2 5.5 2h13C19.88 2 21 3.12 21 4.5v15c0 1.38-1.12 2.5-2.5 2.5h-13C4.12 22 3 20.88 3 19.5v-15zM5.5 4c-.28 0-.5.22-.5.5v15c0 .28.22.5.5.5h13c.28 0 .5-.22.5-.5v-15c0-.28-.22-.5-.5-.5h-13zM16 10H8V8h8v2zm-8 2h8v2H8v-2zm0 4h5v2H8v-2z',
+    communities: 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
+    quotes: 'M6 17h3l2-4V7H5v6h3l-2 4zm8 0h3l2-4V7h-6v6h3l-2 4z',
+    notifications: 'M12 2a8.06 8.06 0 0 1 8 7.04L21.13 18H16.9a5 5 0 0 1-9.8 0H2.87L4 9.05A8.06 8.06 0 0 1 12 2M9.17 18a3 3 0 0 0 5.66 0zM12 4a6.06 6.06 0 0 0-6.02 5.3L5.13 16h13.73l-.85-6.7A6.06 6.06 0 0 0 12 4',
     mediaPhoto: 'M3 5.5C3 4.119 4.119 3 5.5 3h13C19.881 3 21 4.119 21 5.5v13c0 1.381-1.119 2.5-2.5 2.5h-13C4.119 21 3 19.881 3 18.5v-13zM5.5 5c-.276 0-.5.224-.5.5v9.086l3-3 3 3 5-5 3 3V5.5c0-.276-.224-.5-.5-.5h-13zM19 15.414l-3-3-5 5-3-3-3 3V18.5c0 .276.224.5.5.5h13c.276 0 .5-.224.5-.5v-3.086zM9.75 7C8.784 7 8 7.784 8 8.75s.784 1.75 1.75 1.75 1.75-.784 1.75-1.75S10.716 7 9.75 7z',
-    moreDots: 'M3 12c0-1.1.9-2 2-2s2 .9 2 2-.9 2-2 2-2-.9-2-2zm9 2c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm7 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2z',
+    moreDots: 'M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0m7 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0M7 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
+    userFollow: 'M10 4c-1.105 0-2 .9-2 2s.895 2 2 2 2-.9 2-2-.895-2-2-2zM6 6c0-2.21 1.791-4 4-4s4 1.79 4 4-1.791 4-4 4-4-1.79-4-4zm13 4v3h2v-3h3V8h-3V5h-2v3h-3v2h3zM3.651 19h12.698c-.337-1.8-1.023-3.21-1.945-4.19C13.318 13.65 11.838 13 10 13s-3.317.65-4.404 1.81c-.922.98-1.608 2.39-1.945 4.19zm.486-5.56C5.627 11.85 7.648 11 10 11s4.373.85 5.863 2.44c1.477 1.58 2.366 3.8 2.632 6.46l.11 1.1H1.395l.11-1.1c.266-2.66 1.155-4.88 2.632-6.46z',
+    userUnfollow: 'M10 4c-1.105 0-2 .9-2 2s.895 2 2 2 2-.9 2-2-.895-2-2-2zM6 6c0-2.21 1.791-4 4-4s4 1.79 4 4-1.791 4-4 4-4-1.79-4-4zm12.586 3l-2.043-2.04 1.414-1.42L20 7.59l2.043-2.05 1.414 1.42L21.414 9l2.043 2.04-1.414 1.42L20 10.41l-2.043 2.05-1.414-1.42L18.586 9zM3.651 19h12.698c-.337-1.8-1.023-3.21-1.945-4.19C13.318 13.65 11.838 13 10 13s-3.317.65-4.404 1.81c-.922.98-1.608 2.39-1.945 4.19zm.486-5.56C5.627 11.85 7.648 11 10 11s4.373.85 5.863 2.44c1.477 1.58 2.366 3.8 2.632 6.46l.11 1.1H1.395l.11-1.1c.266-2.66 1.155-4.88 2.632-6.46z',
+    muteUser: 'M18 6.59V1.2L8.71 7H5.5C4.12 7 3 8.12 3 9.5v5C3 15.88 4.12 17 5.5 17h2.09l-2.3 2.29 1.42 1.42 15.5-15.5-1.42-1.42L18 6.59zm-8 8V8.55l6-3.75v3.79l-6 6zM5 9.5c0-.28.22-.5.5-.5H8v6H5.5c-.28 0-.5-.22-.5-.5v-5zm6.5 9.24l1.45-1.45L16 19.2V14l2 .02v8.78l-6.5-4.06z',
     maximize: 'M4 4h6v2H6v4H4V4zm10 0h6v6h-2V6h-4V4zM4 14h2v4h4v2H4v-6zm14 4v-4h2v6h-6v-2h4z',
     minimize: 'M10 4v6H4V8h4V4h2zm4 0h2v4h4v2h-6V4zM4 14h6v6H8v-4H4v-2zm10 0h6v2h-4v4h-2v-6z',
     miniFolder: {
@@ -9647,6 +10001,18 @@
         'M14 2v6h6',
       ],
     },
+    lbClose: 'M18.7 6.7 13.42 12l5.3 5.3-1.42 1.4-5.3-5.29-5.28 5.3-1.42-1.42L10.6 12 5.3 6.7l1.42-1.4L12 10.58l5.3-5.3z',
+    lbArrowLeft: 'm12.41 6-5 5H20v2H7.41l5 5L11 19.41 3.59 12 11 4.59z',
+    lbArrowRight: 'M20.41 12 13 19.41 11.59 18l5-5H4v-2h12.59l-5-5L13 4.59z',
+    lbHidePost: [
+      'M13.41 12 7 18.41 5.59 17l5-5-5-5L7 5.59z',
+      'M20.41 12 14 18.41 12.59 17l5-5-5-5L14 5.59z',
+    ],
+    lbShowPost: [
+      'm11.41 7-5 5 5 5L10 18.41 3.59 12 10 5.59z',
+      'm18.41 7-5 5 5 5L17 18.41 10.59 12 17 5.59z',
+    ],
+    chevronDown: 'M12 15.41 6.29 9.71 7.71 8.29 12 12.59l4.29-4.3 1.42 1.42z',
   };
 
   // Official New X (Base UI) tweet action fallback paths (used when live DOM/sprite is unavailable)
@@ -13471,24 +13837,342 @@
         opacity: 0.52;
         transition: opacity 0.15s ease;
       }
-      .xenh-panel-range-ctl {
+      .xenh-setting-row.is-stack {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+      }
+      .xenh-masonry-layout-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .xenh-masonry-layout-card {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+        padding: 10px 11px;
+        border-radius: 10px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        appearance: none;
+        -webkit-appearance: none;
+        background: var(--xenh-bg, #000000);
+        color: var(--xenh-text, rgb(231, 233, 234));
+        font-family: inherit;
+        text-align: left;
+        cursor: pointer;
+        outline: none;
+        box-sizing: border-box;
+        transition: background-color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease), border-color var(--xenh-dur-fast, 150ms) var(--xenh-ease-out, ease);
+      }
+      .xenh-masonry-layout-card:hover {
+        background: var(--xenh-hover, rgba(231, 233, 234, 0.08));
+      }
+      .xenh-masonry-layout-card.is-selected {
+        border-color: rgba(29, 155, 240, 0.6);
+        background: rgba(29, 155, 240, 0.08);
+      }
+      .xenh-masonry-layout-card:focus-visible {
+        box-shadow: 0 0 0 2px rgba(29, 155, 240, 0.45);
+      }
+      .xenh-masonry-wf-slot {
+        display: block;
+      }
+      .xenh-masonry-wf {
+        display: flex;
+        height: 50px;
+        border-radius: 7px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: var(--xenh-surface, #16181c);
+        overflow: hidden;
+        box-sizing: border-box;
+      }
+      .xenh-masonry-wf-nav {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        width: 34px;
+        flex-shrink: 0;
+        padding: 7px 6px;
+        border-right: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        box-sizing: border-box;
+      }
+      .xenh-masonry-wf-nav.is-rail {
+        width: 16px;
+        align-items: center;
+        padding: 7px 0;
+      }
+      .xenh-masonry-wf-bar {
+        display: block;
+        height: 4px;
+        border-radius: 9999px;
+        background: var(--xenh-muted, rgb(113, 118, 123));
+        opacity: 0.45;
+      }
+      .xenh-masonry-wf-dot {
+        display: block;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--xenh-muted, rgb(113, 118, 123));
+        opacity: 0.5;
+      }
+      .xenh-masonry-wf-feed {
+        display: grid;
+        flex: 1;
+        min-width: 0;
+      }
+      .xenh-masonry-wf-col {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+        padding: 5px 3px;
+        border-right: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        box-sizing: border-box;
+      }
+      .xenh-masonry-wf-col:last-child {
+        border-right: 0;
+      }
+      .xenh-masonry-wf-post {
+        display: block;
+        border-radius: 2px;
+        background: var(--xenh-muted, rgb(113, 118, 123));
+        opacity: 0.22;
+      }
+      .xenh-masonry-layout-card.is-selected .xenh-masonry-wf-post {
+        background: rgb(29, 155, 240);
+        opacity: 0.34;
+      }
+      .xenh-masonry-wf-side {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        width: 36px;
+        flex-shrink: 0;
+        padding: 6px 5px;
+        border-left: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        box-sizing: border-box;
+      }
+      .xenh-masonry-wf-side > span {
+        display: block;
+        flex: 1;
+        border-radius: 4px;
+        background: var(--xenh-muted, rgb(113, 118, 123));
+        opacity: 0.2;
+      }
+      .xenh-masonry-layout-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .xenh-masonry-layout-name {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-masonry-layout-radio {
         display: inline-flex;
         align-items: center;
-        gap: 10px;
+        justify-content: center;
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+        border-radius: 50%;
+        border: 1.5px solid var(--xenh-border, rgb(47, 51, 54));
+        color: #ffffff;
+        box-sizing: border-box;
+        transition: background-color var(--xenh-dur-fast, 150ms) ease, border-color var(--xenh-dur-fast, 150ms) ease;
+      }
+      .xenh-masonry-layout-card.is-selected .xenh-masonry-layout-radio {
+        border-color: rgb(29, 155, 240);
+        background: rgb(29, 155, 240);
+      }
+      .xenh-masonry-layout-radio svg {
+        width: 10px;
+        height: 10px;
+        display: block;
+      }
+      .xenh-masonry-layout-sub {
+        font-size: 11px;
+        line-height: 1.4;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-masonry-col-ctl {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
         flex-shrink: 0;
       }
-      .xenh-panel-range-ctl input[type="range"] {
-        width: 112px;
-        accent-color: rgb(29, 155, 240);
+      .xenh-masonry-live-badge {
+        font-size: 11px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        padding: 2px 8px;
+        border-radius: 9999px;
+        background: rgba(29, 155, 240, 0.14);
+        color: rgb(29, 155, 240);
+        white-space: nowrap;
+      }
+      .xenh-masonry-live-badge.is-warn {
+        background: rgba(255, 173, 31, 0.16);
+        color: rgb(255, 173, 31);
+      }
+      .xenh-masonry-live-badge[hidden] {
+        display: none;
+      }
+      .xenh-masonry-width-row {
+        flex-wrap: wrap;
+      }
+      .xenh-masonry-width-ctl {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      .xenh-masonry-width-end {
+        font-size: 11px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        user-select: none;
+        white-space: nowrap;
+      }
+      .xenh-masonry-track {
+        position: relative;
+        width: 150px;
+        height: 34px;
+        flex-shrink: 0;
+      }
+      .xenh-masonry-range {
+        -webkit-appearance: none;
+        appearance: none;
+        position: absolute;
+        left: 0;
+        top: 10px;
+        z-index: 1;
+        width: 100%;
+        height: 4px;
+        margin: 0;
+        border-radius: 9999px;
+        background: var(--xenh-border, rgb(47, 51, 54));
+        outline: none;
         cursor: pointer;
       }
-      .xenh-panel-range-val {
+      .xenh-masonry-range::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: rgb(29, 155, 240);
+        border: 2px solid var(--xenh-bg, #000000);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+        box-sizing: border-box;
+        cursor: pointer;
+        transition: transform var(--xenh-dur-instant, 90ms) var(--xenh-ease-out, ease);
+      }
+      .xenh-masonry-range::-moz-range-thumb {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: rgb(29, 155, 240);
+        border: 2px solid var(--xenh-bg, #000000);
+        cursor: pointer;
+      }
+      .xenh-masonry-range::-moz-range-track {
+        height: 4px;
+        background: transparent;
+      }
+      .xenh-masonry-range:hover::-webkit-slider-thumb {
+        transform: scale(1.1);
+      }
+      .xenh-masonry-range:focus-visible::-webkit-slider-thumb {
+        box-shadow: 0 0 0 3px rgba(29, 155, 240, 0.35);
+      }
+      .xenh-masonry-default-dot {
+        position: absolute;
+        top: 9px;
+        z-index: 2;
+        width: 6px;
+        height: 6px;
+        margin-left: -3px;
+        border-radius: 50%;
+        background: var(--xenh-text, rgb(231, 233, 234));
+        opacity: 0.7;
+        pointer-events: none;
+        transition: opacity var(--xenh-dur-fast, 150ms) ease, background-color var(--xenh-dur-fast, 150ms) ease;
+      }
+      .xenh-masonry-default-dot.is-at {
+        background: #ffffff;
+        opacity: 1;
+      }
+      .xenh-masonry-default-label {
+        position: absolute;
+        top: 19px;
+        transform: translateX(-50%);
+        padding: 0 3px;
+        border: 0;
+        border-radius: 4px;
+        appearance: none;
+        -webkit-appearance: none;
+        background: none;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        font-family: inherit;
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 14px;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: color var(--xenh-dur-fast, 150ms) ease;
+      }
+      .xenh-masonry-default-label:hover,
+      .xenh-masonry-default-label.is-at {
+        color: rgb(29, 155, 240);
+      }
+      .xenh-masonry-default-label:focus-visible {
+        outline: 2px solid rgba(29, 155, 240, 0.5);
+      }
+      .xenh-masonry-num-field {
+        display: inline-flex;
+        align-items: center;
+        gap: 1px;
+        padding: 3px 9px 3px 8px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        border-radius: 9999px;
+        background: var(--xenh-bg, #000000);
+        cursor: text;
+        transition: border-color var(--xenh-dur-fast, 150ms) ease, box-shadow var(--xenh-dur-fast, 150ms) ease;
+      }
+      .xenh-masonry-num-field:hover {
+        border-color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-masonry-num-field:focus-within {
+        border-color: rgb(29, 155, 240);
+        box-shadow: 0 0 0 3px rgba(29, 155, 240, 0.15);
+      }
+      .xenh-masonry-num-field.is-invalid {
+        border-color: rgb(244, 33, 46);
+      }
+      .xenh-masonry-num-input {
+        width: 30px;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        font-family: inherit;
         font-size: 12px;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
-        color: var(--xenh-text, rgb(231, 233, 234));
-        min-width: 40px;
         text-align: right;
+      }
+      .xenh-masonry-num-unit {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+        user-select: none;
       }
       .xenh-masonry-page-tile {
         display: flex;
@@ -13516,14 +14200,35 @@
       .xenh-masonry-page-tile:not(.is-enabled) .xenh-sidebar-tile-title {
         color: var(--xenh-muted, rgb(113, 118, 123));
       }
-      .xenh-masonry-page-status {
-        font-size: 11px;
-        font-weight: 600;
-        color: var(--xenh-muted, rgb(113, 118, 123));
-        flex-shrink: 0;
+      .xenh-masonry-page-tile {
+        font-family: inherit;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        appearance: none;
+        -webkit-appearance: none;
+        outline: none;
       }
-      .xenh-masonry-page-tile.is-enabled .xenh-masonry-page-status {
-        color: rgb(29, 155, 240);
+      .xenh-masonry-page-tile:focus-visible {
+        box-shadow: 0 0 0 2px rgba(29, 155, 240, 0.45);
+      }
+      .xenh-masonry-page-main {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+        flex: 1;
+      }
+      .xenh-masonry-page-main .xenh-sidebar-tile-info,
+      .xenh-masonry-page-main .xenh-sidebar-tile-title,
+      .xenh-masonry-page-main .xenh-sidebar-tile-sub {
+        display: block;
+      }
+      .xenh-masonry-page-tile .xenh-switch {
+        pointer-events: none;
+      }
+      @media (max-width: 620px) {
+        .xenh-masonry-layout-grid {
+          grid-template-columns: 1fr;
+        }
       }
       @media (max-width: 620px) {
         #xenh-panel-modal,
@@ -15106,7 +15811,8 @@
        * Masonry Feed View (Phase 1A/1B — Classic X Ultrawide Virtualized Grid)
        * ========================================================================= */
       /* Non-destructive native section collapse (never display:none or content-visibility:hidden) */
-      [data-xenh-masonry-hidden-section="1"] {
+      [data-xenh-masonry-hidden-section="1"],
+      html.xenh-masonry-transitioning :is([data-testid="primaryColumn"], main:not([role])) section:not(#xenh-masonry-host):not(#xenh-profile-likes-feed) {
         height: 0 !important;
         min-height: 0 !important;
         max-height: 0 !important;
@@ -15124,12 +15830,16 @@
         height: 100vh !important;
         overscroll-behavior: none !important;
       }
+      html.xenh-masonry-scroll-lock {
+        scrollbar-gutter: auto !important;
+      }
       html.xenh-masonry-scroll-lock [data-xenh-masonry-scroller="1"] {
         height: 100vh !important;
         max-height: 100vh !important;
         overflow-y: auto !important;
         overflow-x: hidden !important;
         overflow-anchor: none !important;
+        scrollbar-gutter: stable both-edges;
         align-items: flex-start !important;
       }
       html.xenh-masonry-scroll-lock [data-xenh-masonry-scroller="1"] main[role="main"] {
@@ -15138,59 +15848,135 @@
         max-height: none !important;
         overflow: visible !important;
       }
-      html.xenh-masonry-scroll-lock [data-xenh-masonry-scroller="1"] header[role="banner"] {
+      html.xenh-masonry-scroll-lock:not(.xenh-masonry-stacked) [data-xenh-masonry-scroller="1"] header[role="banner"] {
         position: sticky !important;
         top: 0 !important;
         height: 100vh !important;
         z-index: 40 !important;
       }
-      html.xenh-masonry-scroll-lock [data-xenh-masonry-scroller="1"] header[role="banner"] > div {
+      html.xenh-masonry-scroll-lock:not(.xenh-masonry-stacked) [data-xenh-masonry-scroller="1"] header[role="banner"] > div {
         height: 100% !important;
       }
-      html.xenh-masonry-scroll-lock [data-xenh-masonry-scroller="1"] header[role="banner"] > div > div {
+      html.xenh-masonry-scroll-lock:not(.xenh-masonry-stacked) [data-xenh-masonry-scroller="1"] header[role="banner"] > div > div {
         position: relative !important;
         top: 0 !important;
         height: 100% !important;
       }
       html.xenh-masonry-scroll-lock main[data-xenh-masonry-scroller="1"] {
         align-items: stretch !important;
-        scrollbar-gutter: stable;
         height: 100vh !important;
         max-height: 100vh !important;
         overflow-y: auto !important;
         overflow-x: hidden !important;
         overflow-anchor: none !important;
       }
+      /* New X (x-web) full-viewport scroller: outer wrapper spans 100vw so mouse wheel
+         scrolling works everywhere (left margin, nav rail, feed, right sidebar & right margin). */
+      html.xenh-masonry-scroll-lock div[data-xenh-masonry-scroller="1"]:has(> div > div > main:not([role])) {
+        width: 100% !important;
+        max-width: none !important;
+        margin-inline: 0 !important;
+        align-items: stretch !important;
+      }
+      html.xenh-masonry-scroll-lock div[data-xenh-masonry-scroller="1"] > div:has(> div > main:not([role])) {
+        flex: 1 0 auto !important;
+      }
+      html.xenh-masonry-scroll-lock div[data-xenh-masonry-scroller="1"] main:not([role]) {
+        min-height: 100vh !important;
+        height: auto !important;
+        max-height: none !important;
+        overflow: visible !important;
+      }
       /* x-web nests main and aside in a 600px + 424px grid. Resize the
          tracks as well as main, or ancestor clipping hides whole columns. */
-      html.xenh-masonry-wide-std div:has(> div > div > main:not([role])[data-xenh-masonry-scroller="1"]) {
-        max-width: calc(var(--xenh-masonry-nav-w) + var(--xenh-masonry-shell-w)) !important;
+      html.xenh-masonry-wide-std div:not([data-xenh-masonry-scroller="1"]):has(> div > div > main:not([role])) {
+        max-width: calc(var(--xenh-masonry-primary-w) + 2 * var(--xenh-masonry-side-w)) !important;
         margin-inline: auto !important;
       }
-      html.xenh-masonry-wide-std div:has(> div > main:not([role])[data-xenh-masonry-scroller="1"]) {
+      html.xenh-masonry-wide-std div:has(> div > main:not([role])) {
         grid-template-columns: var(--xenh-masonry-nav-w) minmax(0, 1fr) !important;
+        box-sizing: border-box !important;
         width: 100% !important;
+        max-width: calc(var(--xenh-masonry-primary-w) + 2 * var(--xenh-masonry-side-w)) !important;
+        margin-inline: auto !important;
+        padding-inline-start: calc(var(--xenh-masonry-side-w) - var(--xenh-masonry-nav-w)) !important;
+        padding-inline-end: calc(var(--xenh-masonry-side-w) - var(--xenh-masonry-sidebar-w)) !important;
       }
-      html.xenh-masonry-wide-std div:has(> main:not([role])[data-xenh-masonry-scroller="1"]) {
+      html.xenh-masonry-wide-std div:has(> main:not([role])) {
         grid-template-columns: minmax(0, 1fr) !important;
         min-width: 0 !important;
       }
-      html.xenh-masonry-wide-std main:not([role])[data-xenh-masonry-scroller="1"] ~ aside {
+      html.xenh-masonry-wide-std.xenh-masonry-show-sidebar div:has(> main:not([role])) {
+        grid-template-columns: var(--xenh-masonry-primary-w) var(--xenh-masonry-sidebar-w, 398px) !important;
+      }
+      html.xenh-masonry-wide-std:not(.xenh-masonry-show-sidebar) main:not([role]) ~ aside {
         display: none !important;
       }
-      html.xenh-masonry-wide-std main:not([role])[data-xenh-masonry-scroller="1"] div:has(#xenh-masonry-host, #xenh-profile-likes-feed) {
+      html.xenh-masonry-wide-std.xenh-masonry-show-sidebar main:not([role]) ~ aside {
+        display: flex !important;
+        min-width: 0 !important;
+        width: 100% !important;
+      }
+      /* Native-parity bidirectional sticky right sidebar inside the masonry scroll root
+         (both Classic X [data-testid="sidebarColumn"] and New X x-web aside).
+         CSS variables + !important override stale window.scrollY=0 inline styles from native X
+         without mutating or fighting native inline attributes. */
+      html.xenh-masonry-scroll-lock.xenh-masonry-show-sidebar [data-xenh-masonry-scroller="1"] [data-xenh-masonry-sb-wrap="1"] {
+        height: 100% !important;
+        min-height: var(--xenh-masonry-sb-min-h, 0px) !important;
+      }
+      html.xenh-masonry-scroll-lock.xenh-masonry-show-sidebar [data-xenh-masonry-scroller="1"] [data-xenh-masonry-sb-spacer="1"] {
+        margin-top: var(--xenh-masonry-sb-mt, 0px) !important;
+      }
+      html.xenh-masonry-scroll-lock.xenh-masonry-show-sidebar [data-xenh-masonry-scroller="1"] [data-xenh-masonry-sb-content="1"] {
+        position: sticky !important;
+        top: var(--xenh-masonry-sb-top, 0px) !important;
+        bottom: var(--xenh-masonry-sb-bottom, auto) !important;
+      }
+      html.xenh-masonry-scroll-lock.xenh-masonry-show-sidebar main:not([role])[data-xenh-masonry-scroller="1"] ~ aside {
+        height: 100vh !important;
+        max-height: 100vh !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        overscroll-behavior: contain !important;
+        scrollbar-width: none;
+      }
+      html.xenh-masonry-scroll-lock.xenh-masonry-show-sidebar main:not([role])[data-xenh-masonry-scroller="1"] ~ aside::-webkit-scrollbar {
+        display: none;
+      }
+      html.xenh-masonry-scroll-lock.xenh-masonry-show-sidebar main:not([role])[data-xenh-masonry-scroller="1"] ~ aside > div {
+        height: auto !important;
+        min-height: 0 !important;
+      }
+      html.xenh-masonry-scroll-lock.xenh-masonry-show-sidebar main:not([role])[data-xenh-masonry-scroller="1"] ~ aside > div > div {
+        position: static !important;
+        top: auto !important;
+        bottom: auto !important;
+      }
+      html.xenh-masonry-scroll-lock.xenh-masonry-show-sidebar main:not([role])[data-xenh-masonry-scroller="1"] ~ aside > div > div:empty {
+        margin-top: 0 !important;
+      }
+      html.xenh-masonry-wide-std main:not([role]) div:has(#xenh-masonry-host, #xenh-profile-likes-feed) {
         width: 100% !important;
         max-width: none !important;
         min-width: 0 !important;
       }
-      html.xenh-masonry-wide-std header[role="banner"] {
-        flex: 1 0 var(--xenh-masonry-nav-w, 275px) !important;
+      html.xenh-masonry-wide-std:not(.xenh-masonry-stacked) header[role="banner"] {
+        flex: 1 0 var(--xenh-masonry-side-w, 275px) !important;
         align-items: flex-end !important;
       }
       html.xenh-masonry-wide-std main[role="main"] {
-        flex: 1 1 var(--xenh-masonry-shell-w, 100%) !important;
+        flex: 1 1 calc(var(--xenh-masonry-primary-w, 100%) + var(--xenh-masonry-side-w, 0px)) !important;
         align-items: flex-start !important;
         min-width: 0 !important;
+      }
+      /* Classic X stacks its mobile header above the timeline. */
+      html.xenh-masonry-wide-std.xenh-masonry-stacked :is(header[role="banner"], main[role="main"]) {
+        align-self: stretch !important;
+      }
+      html.xenh-masonry-wide-std.xenh-masonry-stacked main[role="main"] {
+        flex: 1 1 auto !important;
+        align-items: center !important;
       }
       html.xenh-masonry-wide-std main[role="main"] > div:has([data-testid="primaryColumn"]),
       html.xenh-masonry-wide-std main[role="main"] > div > div:has([data-testid="primaryColumn"]),
@@ -15199,7 +15985,7 @@
         max-width: var(--xenh-masonry-shell-w, none) !important;
         min-width: 0 !important;
       }
-      html.xenh-masonry-wide-std main[data-xenh-masonry-scroller="1"]:not([role]),
+      html.xenh-masonry-wide-std main:not([role]),
       html.xenh-masonry-wide-std [data-testid="primaryColumn"] {
         width: var(--xenh-masonry-primary-w, 100%) !important;
         max-width: var(--xenh-masonry-primary-w, none) !important;
@@ -15208,7 +15994,7 @@
         flex-shrink: 0 !important;
       }
       html.xenh-masonry-wide-std.xenh-masonry-full-bleed [data-testid="primaryColumn"] {
-        border-right: none !important;
+        border-inline-end-color: transparent !important;
       }
       html.xenh-masonry-wide-std [data-testid="primaryColumn"] > div,
       html.xenh-masonry-wide-std [data-testid="primaryColumn"] > div > div,
@@ -15227,11 +16013,12 @@
       }
       /* x-web shares the photo's parent with the tabs and timeline. Only
          constrain the photo and its static profile siblings before the feed. */
-      html.xenh-masonry-wide-std main:not([role])[data-xenh-masonry-scroller="1"] :is(
+      html.xenh-masonry-wide-std main:not([role]) :is(
         form:has(textarea, [contenteditable="true"]),
         a[href$="/header_photo"],
         a[href$="/header_photo"] ~ div:not(:has(section, [role="tablist"], #xenh-masonry-host, #xenh-profile-likes-feed))
       ):not(article *, section *, #xenh-masonry-host *, #xenh-profile-likes-feed *),
+      html.xenh-masonry-wide-std main:not([role]) [data-xenh-masonry-profile-hdr="1"],
       html.xenh-masonry-wide-std [data-testid="primaryColumn"] [data-xenh-masonry-profile-hdr="1"],
       html.xenh-masonry-wide-std [data-testid="primaryColumn"] [data-xenh-masonry-home-composer="1"] {
         max-width: 760px !important;
@@ -15239,37 +16026,104 @@
         margin-left: auto !important;
         margin-right: auto !important;
       }
+      /* Keep page-level tab bars centered at native X width (~600px) while preserving full-width
+         sticky backdrop and bottom hairline border */
+      html.xenh-masonry-wide-std [data-xenh-masonry-tabrow="1"] {
+        justify-content: center !important;
+      }
+      html.xenh-masonry-wide-std [data-xenh-masonry-tabrow-border="1"] {
+        border-bottom: var(--xenh-masonry-tabrow-border) !important;
+      }
+      html.xenh-masonry-wide-std [data-xenh-masonry-tabrow-border="1"] > * {
+        border-bottom-color: transparent !important;
+      }
+      html.xenh-masonry-wide-std [data-testid="primaryColumn"] [data-xenh-masonry-tabslot="1"],
+      html.xenh-masonry-wide-std main:not([role]) [data-xenh-masonry-tabslot="1"] {
+        flex: 1 1 0% !important;
+        width: auto !important;
+        max-width: var(--xenh-masonry-tabslot-max, 550px) !important;
+        min-width: 0 !important;
+      }
+      html.xenh-masonry-wide-std [data-testid="primaryColumn"] [data-xenh-masonry-tabinner="1"],
+      html.xenh-masonry-wide-std main:not([role]) [data-xenh-masonry-tabinner="1"] {
+        max-width: min(100%, var(--xenh-masonry-tabinner-max, 598px)) !important;
+        width: 100% !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+      }
 
       /* Maximize canvas: collapse left nav to 62px icon rail hugging feed left edge, hover expands fixed overlay */
-      html.xenh-masonry-wide-max header[role="banner"] {
-        flex: 1 0 62px !important;
+      html.xenh-masonry-wide-max:not(.xenh-masonry-stacked) header[role="banner"] {
         min-width: 62px !important;
         align-items: flex-end !important;
       }
-      html.xenh-masonry-wide-max header[role="banner"] > div {
+      html.xenh-masonry-wide-max:not(.xenh-masonry-stacked) header[role="banner"] > div {
         width: 62px !important;
         min-width: 62px !important;
         max-width: 62px !important;
         overflow: visible !important;
       }
-      html.xenh-masonry-wide-max header[role="banner"] > div > div {
+      html.xenh-masonry-wide-max:not(.xenh-masonry-stacked) header[role="banner"] > div > div {
         width: 62px !important;
         overflow: hidden !important;
         z-index: 40 !important;
+        transition: none !important;
+      }
+      html.xenh-masonry-wide-max.xenh-masonry-nav-anim:not(.xenh-masonry-stacked) header[role="banner"] > div > div {
         transition: width 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease !important;
       }
-      html.xenh-masonry-wide-max header[role="banner"] > div > div:not(:hover) a[data-testid="SideNav_NewTweet_Button"] {
+      html.xenh-masonry-wide-max:not(.xenh-masonry-stacked) header[role="banner"] > div > div:not(:hover) a[data-testid="SideNav_NewTweet_Button"] {
         width: 46px !important;
         min-width: 46px !important;
         max-width: 46px !important;
         padding: 0 !important;
         overflow: hidden !important;
       }
-      html.xenh-masonry-wide-max header[role="banner"] > div > div:hover {
-        width: 275px !important;
+      html.xenh-masonry-wide-max:not(.xenh-masonry-stacked) header[role="banner"] > div > div:hover {
+        width: var(--xenh-masonry-nav-expanded-w, 275px) !important;
         overflow: visible !important;
         background-color: var(--xenh-masonry-nav-bg, rgba(0, 0, 0, 0.94)) !important;
         box-shadow: 8px 0 28px rgba(0, 0, 0, 0.35) !important;
+      }
+      html.xenh-masonry-wide-max:not(.xenh-masonry-stacked) header[role="banner"] > div > div:hover > div {
+        width: 100% !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+      /* New X (x-web): collapse native rail via --x-sidebar-expanded, expand as overlay on hover */
+      html.xenh-masonry-wide-max div:has(> div > main:not([role])) > div:has(nav):not(:has(main)) {
+        width: var(--xenh-masonry-nav-w, 72px) !important;
+        min-width: var(--xenh-masonry-nav-w, 72px) !important;
+        max-width: var(--xenh-masonry-nav-w, 72px) !important;
+        overflow: visible !important;
+        position: relative !important;
+        z-index: 40 !important;
+      }
+      html.xenh-masonry-wide-max div:has(> div > main:not([role])) > div:has(nav):not(:has(main)) > div {
+        --x-sidebar-open: 0 !important;
+        --x-sidebar-expanded: 0 !important;
+        width: calc(var(--xenh-masonry-nav-w, 72px) + (var(--xenh-masonry-nav-expanded-w, 256px) - var(--xenh-masonry-nav-w, 72px)) * var(--x-sidebar-expanded, 0)) !important;
+        z-index: 40 !important;
+        transition: none !important;
+      }
+      html.xenh-masonry-wide-max.xenh-masonry-nav-anim div:has(> div > main:not([role])) > div:has(nav):not(:has(main)) > div {
+        transition: --x-sidebar-expanded 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease !important;
+      }
+      html.xenh-masonry-wide-max div:has(> div > main:not([role])) > div:has(nav):not(:has(main)) > div:is(:hover, :has([aria-expanded="true"])) {
+        --x-sidebar-open: 1 !important;
+        --x-sidebar-expanded: 1 !important;
+        background-color: var(--xenh-masonry-nav-bg, rgba(0, 0, 0, 0.94)) !important;
+        box-shadow: 8px 0 28px rgba(0, 0, 0, 0.35) !important;
+      }
+      html.xenh-masonry-wide-max div:has(> div > main:not([role])) > div:has(nav):not(:has(main)) > div:is(:hover, :has([aria-expanded="true"])) #xenh-nav-entry.xenh-baseui-nav {
+        width: calc(48px + (100% - 48px) * var(--x-sidebar-expanded, 1)) !important;
+      }
+      html.xenh-masonry-wide-max div:has(> div > main:not([role])) > div:has(nav):not(:has(main)) > div:is(:hover, :has([aria-expanded="true"])) #xenh-nav-entry.xenh-baseui-nav .xenh-nav-label {
+        display: inline-flex !important;
+        max-width: calc(200px * var(--x-sidebar-expanded, 1)) !important;
+        opacity: var(--x-sidebar-expanded, 1) !important;
+        padding-inline-start: calc(20px * var(--x-sidebar-expanded, 1)) !important;
+        padding-inline-end: calc(12px * var(--x-sidebar-expanded, 1)) !important;
       }
 
       /* Masonry Root & Footer Button */
@@ -15323,34 +16177,92 @@
         align-items: flex-start;
         pointer-events: none;
       }
+      @keyframes xenhMasonryPillIn {
+        from { opacity: 0; transform: translateY(-4px) scale(0.92); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
       .xenh-masonry-newposts-slot:empty {
         display: none;
       }
       .xenh-masonry-newposts-pill {
         pointer-events: auto;
+        position: relative;
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        padding: 8px 16px;
+        gap: 8px;
+        height: 36px;
+        max-width: calc(100% - 24px);
+        padding: 0 18px 0 8px;
         border-radius: 9999px;
-        border: 0;
-        background: rgb(29, 155, 240);
-        color: #fff;
+        border: 1px solid transparent;
+        background: var(--xenh-m-np-bg, rgba(0, 0, 0, 0.72));
+        color: var(--xenh-m-np-fg, rgb(209, 209, 209));
         font-family: inherit;
-        font-size: 13.5px;
-        font-weight: 700;
-        line-height: 1.2;
+        font-size: 15px;
+        font-weight: 500;
+        line-height: 20px;
+        white-space: nowrap;
         cursor: pointer;
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.12);
-        transition: background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+        box-shadow: var(--xenh-m-np-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(255, 255, 255, 0.24), 0 2px 24px -4px rgba(255, 255, 255, 0.28));
+        backdrop-filter: blur(14px) saturate(1.8);
+        -webkit-backdrop-filter: blur(14px) saturate(1.8);
+        transition: background-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease, transform 0.14s ease;
+        animation: xenhMasonryPillIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
       .xenh-masonry-newposts-pill:hover {
-        background: rgb(26, 140, 216);
-        transform: translateY(-1px);
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.16);
+        background: var(--xenh-m-np-bg-hover, rgba(20, 20, 20, 0.82));
+        color: var(--xenh-m-np-fg-hover, #ffffff);
+        box-shadow: var(--xenh-m-np-shadow-hover, inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 0 0.5px rgba(255, 255, 255, 0.3), 0 2px 28px -4px rgba(255, 255, 255, 0.34));
       }
       .xenh-masonry-newposts-pill:active {
-        transform: translateY(0);
+        transform: scale(0.96);
+      }
+      .xenh-masonry-newposts-chev {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-inline-end: -3px;
+        flex-shrink: 0;
+        color: var(--xenh-m-np-chev, #999999);
+        transition: color 0.2s ease;
+      }
+      .xenh-masonry-newposts-pill:hover .xenh-masonry-newposts-chev {
+        color: var(--xenh-m-np-fg-hover, #ffffff);
+      }
+      .xenh-masonry-newposts-faces {
+        display: inline-flex;
+        align-items: center;
+        flex-shrink: 0;
+        padding: 0 2px;
+      }
+      .xenh-masonry-newposts-faces:empty {
+        display: none;
+      }
+      .xenh-masonry-newposts-face {
+        width: 20px;
+        height: 20px;
+        border-radius: 9999px;
+        overflow: hidden;
+        flex-shrink: 0;
+        background: rgba(128, 128, 128, 0.2);
+      }
+      .xenh-masonry-newposts-face:not(:first-child) {
+        margin-inline-start: -5px;
+      }
+      .xenh-masonry-newposts-face:not(:last-child) {
+        -webkit-mask-image: radial-gradient(circle at 25px 50%, transparent 12px, #000 12.5px);
+        mask-image: radial-gradient(circle at 25px 50%, transparent 12px, #000 12.5px);
+      }
+      .xenh-masonry-newposts-face img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .xenh-masonry-newposts-label {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       /* Stage & Native Hairline Columns */
@@ -15518,11 +16430,6 @@
         border-radius: 9999px;
         overflow: hidden;
         background: rgba(128, 128, 128, 0.2);
-      }
-      .xenh-mlb-side-hdr .xenh-mc-avatar-link {
-        flex: 0 0 34px;
-        width: 34px;
-        height: 34px;
       }
       .xenh-mc-avatar {
         width: 100%;
@@ -16119,6 +17026,9 @@
 
       /* Masonry Footer */
       .xenh-masonry-footer:has(.xenh-mc-skeleton) { padding-inline: 0; }
+      .xenh-masonry-footer:has(.xenh-mc-skeleton.is-transition) {
+        padding-top: 0;
+      }
       .xenh-mc-skeleton {
         width: 100%;
         display: grid;
@@ -16145,6 +17055,24 @@
       .xenh-mc-skeleton > div::after { grid-column: 1 / -1; margin-bottom: 24px; }
       .xenh-mc-skeleton.is-wide > div::before { grid-row: span 2; }
       .xenh-mc-skeleton.is-wide > div::after { grid-column: 2; margin-bottom: 0; }
+      .xenh-mc-skeleton.is-transition {
+        opacity: .6;
+      }
+      .xenh-mc-skeleton.is-transition > div {
+        align-items: start;
+        align-content: start;
+        border-inline-start: 1px solid var(--xenh-border);
+      }
+      .xenh-mc-skeleton.is-transition > div[data-col="0"] {
+        border-inline-start: 0;
+      }
+      .xenh-mc-skeleton.is-transition > div::after {
+        grid-column: 1 / -1;
+        height: var(--mc-skel-media-h, 180px);
+        border-radius: 12px;
+        margin-top: 6px;
+        margin-bottom: 8px;
+      }
       .xenh-masonry-footer {
         display: flex;
         flex-direction: column;
@@ -16156,143 +17084,343 @@
         font-size: 13.5px;
       }
 
-      /* Pinterest Split Lightbox */
-      #xenh-masonry-lightbox {
+      /* Native X Photo / Media Viewer Lightbox (1:1 replica of x.com/.../photo/1) */
+      #xenh-masonry-lightbox,
+      .xenh-backdrop-lightbox.xenh-masonry-lightbox {
         position: fixed;
         inset: 0;
         z-index: 2147483640;
-        background: rgba(0, 0, 0, 0.86);
-        backdrop-filter: blur(8px);
+        background: rgba(0, 0, 0, 0.9);
         display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 20px;
+        flex-direction: row;
+        align-items: stretch;
+        justify-content: flex-start;
+        padding: 0;
+        margin: 0;
+        width: 100%;
+        height: 100%;
         box-sizing: border-box;
-        font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      }
-      .xenh-mlb-shell {
-        display: flex;
-        width: min(1420px, 96vw);
-        height: min(92vh, 960px);
-        border-radius: 18px;
         overflow: hidden;
-        background: var(--xenh-mlb-bg, #0f1419);
-        color: var(--xenh-text, #e7e9ea);
-        border: 1px solid var(--xenh-border, rgba(255, 255, 255, 0.14));
-        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+        color: #ffffff;
+        font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        font-size: 15px;
+        line-height: 20px;
       }
       .xenh-mlb-stage {
         position: relative;
-        flex: 1 1 auto;
+        flex: 1 1 0%;
         min-width: 0;
-        background: #000;
+        height: 100%;
+        background: transparent;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .xenh-mlb-carousel {
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 0;
+        width: 100%;
+        overflow: hidden;
+        touch-action: none;
+      }
+      .xenh-mlb-track {
+        display: flex;
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        will-change: transform;
+      }
+      .xenh-mlb-track.is-animated {
+        transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      .xenh-mlb-slide {
+        flex: 0 0 100%;
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        position: relative;
         display: flex;
         align-items: center;
         justify-content: center;
         overflow: hidden;
+        container-type: size;
+        outline: none;
+      }
+      .xenh-mlb-aspect {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        max-width: 100%;
+        max-height: 100%;
+      }
+      .xenh-mlb-aspect.has-ratio {
+        aspect-ratio: var(--mlb-ar);
+        width: min(100cqw, calc(100cqh * var(--mlb-ar)));
+        height: auto;
+      }
+      .xenh-mlb-photo-box {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transform-origin: 0 0;
+        transition: transform 300ms ease-out;
+      }
+      .xenh-mlb-aspect.has-ratio .xenh-mlb-photo-box {
+        position: absolute;
+        inset: 0;
+      }
+      .xenh-mlb-photo-box[data-interacting="1"] {
+        transition: none;
       }
       .xenh-mlb-img {
         max-width: 100%;
         max-height: 100%;
+        width: auto;
+        height: auto;
         object-fit: contain;
         display: block;
         user-select: none;
+        -webkit-user-drag: none;
+        cursor: zoom-in;
+        touch-action: none;
       }
-      .xenh-mlb-vplayer {
+      .xenh-mlb-aspect.has-ratio .xenh-mlb-img {
         position: absolute;
         inset: 0;
         width: 100%;
         height: 100%;
       }
+      .xenh-mlb-photo-box[data-zoom="zoomed"] .xenh-mlb-img {
+        cursor: zoom-out;
+      }
+      .xenh-mlb-photo-box[data-zoom="panning"] .xenh-mlb-img {
+        cursor: grabbing;
+      }
+      .xenh-mlb-vplayer {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        max-width: 100%;
+        max-height: 100%;
+      }
+      .xenh-mlb-ctrl-wrap {
+        position: absolute;
+        top: 0;
+        padding: 12px;
+        z-index: 15;
+        pointer-events: none;
+      }
+      .xenh-mlb-ctrl-wrap.is-left { left: 0; }
+      .xenh-mlb-ctrl-wrap.is-right { right: 0; }
+      .xenh-mlb-circle-btn {
+        pointer-events: auto;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        margin: 0;
+        border-radius: 9999px;
+        border: 1px solid transparent;
+        appearance: none;
+        -webkit-appearance: none;
+        background: rgba(0, 0, 0, 0.75);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        outline: none;
+        transition: background-color 200ms ease, box-shadow 200ms ease;
+      }
+      .xenh-mlb-circle-btn:hover {
+        background: rgba(26, 26, 26, 0.75);
+      }
+      .xenh-mlb-circle-btn:active {
+        background: rgba(51, 51, 51, 0.75);
+      }
+      .xenh-mlb-circle-btn:focus-visible {
+        box-shadow: 0 0 0 2px rgb(128, 128, 128);
+      }
       .xenh-mlb-nav {
         position: absolute;
         top: 50%;
         transform: translateY(-50%);
-        z-index: 12;
-        width: 42px;
-        height: 42px;
-        border-radius: 9999px;
-        border: 1px solid rgba(255, 255, 255, 0.22);
-        background: rgba(15, 20, 25, 0.72);
-        color: #fff;
-        font-size: 24px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
+        z-index: 15;
       }
-      .xenh-mlb-nav:hover { background: rgba(29, 155, 240, 0.85); }
-      .xenh-mlb-nav.is-prev { left: 14px; }
-      .xenh-mlb-nav.is-next { right: 14px; }
-      .xenh-mlb-topbar {
-        position: absolute;
-        top: 12px;
-        left: 14px;
-        right: 14px;
-        z-index: 12;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
+      .xenh-mlb-nav.is-prev { left: 12px; }
+      .xenh-mlb-nav.is-next { right: 12px; }
+      .xenh-mlb-nav.is-hidden {
+        visibility: hidden;
         pointer-events: none;
       }
-      .xenh-mlb-pill {
-        pointer-events: auto;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 5px 11px;
-        border-radius: 9999px;
-        background: rgba(15, 20, 25, 0.76);
-        border: 1px solid rgba(255, 255, 255, 0.18);
-        color: #fff;
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-      }
-      .xenh-mlb-pill:hover { background: rgba(29, 155, 240, 0.85); }
-      .xenh-mlb-pill.is-static { cursor: default; }
-      .xenh-mlb-pill.is-static:hover { background: rgba(15, 20, 25, 0.76); }
 
+      /* Left Stage Bottom Engagement Bar (48px, centered max-w 600px, seamless over 90% black backdrop) */
+      .xenh-mlb-bottom {
+        flex: 0 0 48px;
+        height: 48px;
+        width: 100%;
+        background: transparent;
+        z-index: 12;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .xenh-mlb-bottom-inner {
+        width: 100%;
+        max-width: 600px;
+        height: 48px;
+        padding: 0 28px;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+      }
+      .xenh-mlb-bottom .xenh-mc-actions {
+        margin-top: 0;
+        height: 48px;
+        column-gap: 4px;
+        align-items: center;
+        --xenh-muted: rgb(153, 153, 153);
+      }
+      .xenh-mlb-bottom .xenh-mc-act-slot {
+        flex: 1 1 0;
+        min-width: 0;
+      }
+      .xenh-mlb-bottom .xenh-mc-act {
+        font-size: 13px;
+      }
+      .xenh-mlb-bottom .xenh-mc-act svg {
+        width: 20px !important;
+        height: 20px !important;
+      }
+      .xenh-mlb-bottom .xenh-mc-act-cnt {
+        font-size: 13px;
+        line-height: 16px;
+        padding-left: 4px;
+      }
+      .xenh-mlb-bottom .xenh-mc-act.is-icon-only,
+      .xenh-mlb-bottom .xenh-mc-act.has-count .xenh-mc-act-ico {
+        padding: 8px;
+        margin: -8px;
+      }
+      .xenh-mlb-bottom .xenh-mc-act-right {
+        gap: 16px;
+        padding-left: 0;
+      }
+
+      /* Right Sidebar (350px, native theme surface + 1px left border) */
       .xenh-mlb-side {
-        flex: 0 0 360px;
-        width: 360px;
+        flex: 0 0 350px;
+        width: 350px;
+        height: 100%;
         display: flex;
         flex-direction: column;
-        border-left: 1px solid var(--xenh-border, rgba(255, 255, 255, 0.14));
-        background: var(--xenh-mlb-bg, #0f1419);
+        border-left: 1px solid var(--xenh-mlb-border, rgba(255, 255, 255, 0.15));
+        background: var(--xenh-mlb-bg, #000000);
+        color: var(--xenh-text, #ffffff);
+        overflow-y: auto;
+        overflow-x: hidden;
+        box-sizing: border-box;
       }
-      .xenh-mlb-side-hdr {
+      #xenh-masonry-lightbox.is-side-hidden .xenh-mlb-side,
+      .xenh-masonry-lightbox.is-side-hidden .xenh-mlb-side {
+        display: none;
+      }
+      .xenh-mlb-post {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--xenh-mlb-divider, rgba(255, 255, 255, 0.15));
+        display: flex;
+        flex-direction: column;
+      }
+      .xenh-mlb-author-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        min-width: 0;
+      }
+      .xenh-mlb-avatar-link {
+        flex: 0 0 40px;
+        width: 40px;
+        height: 40px;
+        border-radius: 9999px;
+        overflow: hidden;
+        background: rgba(128, 128, 128, 0.2);
+        display: block;
+      }
+      .xenh-mlb-avatar-link img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .xenh-mlb-author-stack {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .xenh-mlb-name-line {
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        padding: 12px 14px;
-        border-bottom: 1px solid var(--xenh-border, rgba(255, 255, 255, 0.14));
-        gap: 8px;
+        gap: 4px;
+        min-width: 0;
+        line-height: 20px;
       }
-      .xenh-mlb-close {
-        width: 34px;
-        height: 34px;
+      .xenh-mlb-name {
+        color: var(--xenh-text, #ffffff);
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 20px;
+        text-decoration: none;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .xenh-mlb-name:hover { text-decoration: underline; }
+      .xenh-mlb-handle {
+        color: var(--xenh-muted, rgb(153, 153, 153));
+        font-size: 15px;
+        font-weight: 400;
+        line-height: 20px;
+        text-decoration: none;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        width: fit-content;
+        max-width: 100%;
+      }
+      .xenh-mlb-more-btn {
+        flex: 0 0 32px;
+        width: 32px;
+        height: 32px;
+        margin: 0 -8px 0 0;
+        align-self: flex-start;
+        padding: 0;
+        border: 0;
         border-radius: 9999px;
-        border: none;
         background: transparent;
-        color: var(--xenh-text, #e7e9ea);
+        color: var(--xenh-muted, rgb(113, 118, 123));
         display: inline-flex;
         align-items: center;
         justify-content: center;
         cursor: pointer;
+        transition: background-color 160ms ease, color 160ms ease;
       }
-      .xenh-mlb-close:hover { background: var(--xenh-hover, rgba(231, 233, 234, 0.12)); }
-      .xenh-mlb-side-body {
-        flex: 1 1 auto;
-        overflow-y: auto;
-        padding: 14px;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
+      .xenh-mlb-more-btn:hover {
+        background: rgba(29, 155, 240, 0.1);
+        color: rgb(29, 155, 240);
       }
       .xenh-mlb-fulltext {
-        font-size: 14.5px;
-        line-height: 1.55;
+        margin-top: 12px;
+        font-size: 17px;
+        font-weight: 400;
+        line-height: 24px;
+        color: var(--xenh-text, #ffffff);
         white-space: pre-wrap;
         word-break: break-word;
       }
@@ -16302,52 +17430,497 @@
       }
       .xenh-mlb-fulltext a:hover { text-decoration: underline; }
       .xenh-mlb-meta {
-        font-size: 12.5px;
-        color: var(--xenh-muted, rgb(113, 118, 123));
-      }
-      .xenh-mlb-side-foot .xenh-mc-act-slot { flex: 1 1 0; }
-      .xenh-mlb-side-foot .xenh-mc-act { max-width: 100%; }
-      .xenh-mlb-side-foot .xenh-mc-act-cnt { overflow: hidden; text-overflow: ellipsis; }
-      .xenh-mlb-side-foot {
-        padding: 12px 14px;
-        border-top: 1px solid var(--xenh-border, rgba(255, 255, 255, 0.14));
+        margin-top: 12px;
         display: flex;
-        flex-direction: column;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 4px;
+        font-size: 15px;
+        line-height: 20px;
+        color: var(--xenh-muted, rgb(153, 153, 153));
+      }
+      .xenh-mlb-meta-link {
+        color: inherit;
+        text-decoration: none;
+      }
+      .xenh-mlb-meta-link:hover { text-decoration: underline; }
+      .xenh-mlb-views-link {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 3px;
+        color: inherit;
+        text-decoration: none;
+      }
+      .xenh-mlb-views-num {
+        color: var(--xenh-text, #ffffff);
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+      .xenh-mlb-side-actions {
+        margin-top: 12px;
+        padding: 4px 0 2px;
+      }
+      .xenh-mlb-side-actions .xenh-mc-actions {
+        margin-top: 0;
+        min-height: 24px;
+        column-gap: 4px;
+      }
+      .xenh-mlb-side-actions .xenh-mc-act-slot {
+        flex: 1 1 0;
+        min-width: 0;
+      }
+      .xenh-mlb-side-actions .xenh-mc-act {
+        max-width: 100%;
+      }
+      .xenh-mlb-side-actions .xenh-mc-act svg {
+        width: 20px !important;
+        height: 20px !important;
+      }
+      .xenh-mlb-side-actions .xenh-mc-act-cnt {
+        font-size: 13px;
+        line-height: 16px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .xenh-mlb-side-actions .xenh-mc-act-right {
         gap: 10px;
       }
-      .xenh-mlb-native-btn {
-        width: 100%;
-        padding: 9px 14px;
-        border-radius: 9999px;
-        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+      .xenh-mlb-sort-row {
+        margin-top: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-height: 20px;
+      }
+      .xenh-mlb-sort-btn,
+      .xenh-mlb-quotes-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 0;
+        margin: 0;
+        border: 0;
         background: transparent;
-        color: var(--xenh-text, #e7e9ea);
-        font-size: 13.5px;
-        font-weight: 700;
+        color: var(--xenh-muted, rgb(153, 153, 153));
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 16px;
+        text-decoration: none;
         cursor: pointer;
+      }
+      .xenh-mlb-sort-btn:hover,
+      .xenh-mlb-quotes-link:hover {
+        text-decoration: underline;
+      }
+      .xenh-mlb-quotes-link {
+        margin-left: auto;
+      }
+      .xenh-mlb-composer {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--xenh-mlb-divider, rgba(255, 255, 255, 0.2));
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .xenh-mlb-reply-target {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding-left: 48px;
+        font-size: 13px;
+        line-height: 16px;
+        color: var(--xenh-muted, rgb(153, 153, 153));
+      }
+      .xenh-mlb-reply-target-cancel {
+        border: 0;
+        background: transparent;
+        color: var(--xenh-muted, rgb(153, 153, 153));
+        cursor: pointer;
+        padding: 2px 4px;
+        border-radius: 9999px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 6px;
       }
-      .xenh-mlb-native-btn:hover {
-        background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
-        border-color: rgb(29, 155, 240);
+      .xenh-mlb-reply-target-cancel:hover {
+        color: var(--xenh-text, #ffffff);
+        background: var(--xenh-hover, rgba(255, 255, 255, 0.08));
+      }
+      .xenh-mlb-composer-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+      }
+      .xenh-mlb-reply-av {
+        flex: 0 0 40px;
+        width: 40px;
+        height: 40px;
+        border-radius: 9999px;
+        overflow: hidden;
+        background: rgba(128, 128, 128, 0.2);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--xenh-muted, rgb(153, 153, 153));
+      }
+      .xenh-mlb-reply-av img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .xenh-mlb-composer-input {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 36px;
+        max-height: 160px;
+        padding: 8px 0;
+        margin: 0;
+        border: 0;
+        outline: none;
+        resize: none;
+        background: transparent;
+        color: var(--xenh-text, #ffffff);
+        font-family: inherit;
+        font-size: 16px;
+        line-height: 20px;
+        box-sizing: border-box;
+      }
+      .xenh-mlb-composer-input::placeholder {
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-mlb-reply-pill {
+        flex: 0 0 auto;
+        height: 34px;
+        padding: 0 16px;
+        margin-top: 3px;
+        border: 0;
+        border-radius: 9999px;
+        background: var(--xenh-text, #ffffff);
+        color: var(--xenh-mlb-bg, #000000);
+        opacity: 0.45;
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: default;
+        transition: opacity 140ms ease;
+      }
+      .xenh-mlb-reply-pill.is-ready {
+        opacity: 1;
+        cursor: pointer;
+      }
+      .xenh-mlb-reply-pill.is-ready:hover {
+        opacity: 0.88;
+      }
+      .xenh-mlb-reply-pill:disabled {
+        cursor: default;
       }
 
-      @media (max-width: 920px) {
-        .xenh-mlb-shell {
-          flex-direction: column;
-          width: 96vw;
-          height: 94vh;
-        }
-        .xenh-mlb-stage { flex: 1 1 58%; }
+      /* Live Replies Section inside Right Sidebar */
+      .xenh-mlb-replies {
+        display: flex;
+        flex-direction: column;
+      }
+      .xenh-mlb-reply-thread {
+        display: flex;
+        flex-direction: column;
+        border-bottom: 1px solid var(--xenh-mlb-divider, rgba(255, 255, 255, 0.2));
+      }
+      .xenh-mlb-reply {
+        display: flex;
+        align-items: stretch;
+        gap: 8px;
+        padding: 12px 16px;
+        cursor: pointer;
+        transition: background-color 140ms ease;
+      }
+      .xenh-mlb-reply.has-next {
+        padding-bottom: 4px;
+      }
+      .xenh-mlb-reply:hover {
+        background: var(--xenh-hover, rgba(255, 255, 255, 0.03));
+      }
+      .xenh-mlb-reply-gutter {
+        flex: 0 0 40px;
+        width: 40px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .xenh-mlb-reply-gutter .xenh-mlb-avatar-link {
+        flex: 0 0 40px;
+        width: 40px;
+        height: 40px;
+      }
+      .xenh-mlb-thread-line {
+        width: 2px;
+        flex: 1 1 auto;
+        min-height: 12px;
+        margin-top: 4px;
+        margin-bottom: -8px;
+        border-radius: 1px;
+        background: var(--xenh-mlb-thread-line, rgb(51, 54, 57));
+      }
+      .xenh-mlb-reply-main {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .xenh-mlb-reply-hdr {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        line-height: 20px;
+        font-size: 15px;
+      }
+      .xenh-mlb-reply-hdr :is(.xenh-mc-name, .xenh-mc-author-inline, .xenh-mc-time, .xenh-mc-handle) {
+        font-size: 15px;
+        line-height: 20px;
+      }
+      .xenh-mlb-reply-hdr .xenh-mc-author-inline {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+      .xenh-mlb-reply-hdr .xenh-mlb-more-btn {
+        flex: 0 0 28px;
+        width: 28px;
+        height: 28px;
+        margin: -4px -6px -4px 2px;
+      }
+      .xenh-mlb-reply-text {
+        margin-top: 2px;
+        font-size: 15px;
+        line-height: 20px;
+        color: var(--xenh-text, #ffffff);
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .xenh-mlb-reply-text a {
+        color: rgb(29, 155, 240);
+        text-decoration: none;
+      }
+      .xenh-mlb-reply-text a:hover {
+        text-decoration: underline;
+      }
+      .xenh-mlb-reply-media {
+        margin-top: 8px;
+        display: grid;
+        gap: 2px;
+        border-radius: 14px;
+        overflow: hidden;
+        border: 1px solid var(--xenh-mlb-border, rgba(255, 255, 255, 0.15));
+      }
+      .xenh-mlb-reply-media.is-multi {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .xenh-mlb-reply-media-btn {
+        position: relative;
+        padding: 0;
+        margin: 0;
+        border: 0;
+        background: rgba(128, 128, 128, 0.12);
+        cursor: pointer;
+        display: block;
+        width: 100%;
+        overflow: hidden;
+      }
+      .xenh-mlb-reply-media-btn img {
+        display: block;
+        width: 100%;
+        max-height: 220px;
+        object-fit: cover;
+      }
+      .xenh-mlb-reply-media.is-multi .xenh-mlb-reply-media-btn img {
+        height: 112px;
+      }
+      .xenh-mlb-reply-actions {
+        margin-top: 8px;
+      }
+      .xenh-mlb-reply-actions .xenh-mc-actions {
+        margin-top: 0;
+        min-height: 20px;
+        column-gap: 4px;
+      }
+      .xenh-mlb-reply-actions .xenh-mc-act-slot {
+        flex: 1 1 0;
+        min-width: 0;
+      }
+      .xenh-mlb-reply-actions .xenh-mc-act svg {
+        width: 18px !important;
+        height: 18px !important;
+      }
+      .xenh-mlb-reply-actions .xenh-mc-act-cnt {
+        font-size: 12.5px;
+      }
+      .xenh-mlb-sub-more {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 8px 16px 10px;
+        border: 0;
+        background: transparent;
+        color: rgb(29, 155, 240);
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 400;
+        text-align: left;
+        cursor: pointer;
+        transition: background-color 140ms ease;
+      }
+      .xenh-mlb-sub-more:hover {
+        background: var(--xenh-hover, rgba(255, 255, 255, 0.03));
+      }
+      .xenh-mlb-sub-more:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .xenh-mlb-sub-dots {
+        flex: 0 0 40px;
+        width: 40px;
+        height: 18px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .xenh-mlb-sub-dots::before,
+      .xenh-mlb-sub-dots::after {
+        content: "";
+        width: 2px;
+        height: 5px;
+        border-radius: 1px;
+        background: var(--xenh-mlb-thread-line, rgb(51, 54, 57));
+      }
+      .xenh-mlb-reply-skel {
+        display: flex;
+        gap: 10px;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--xenh-mlb-divider, rgba(255, 255, 255, 0.15));
+      }
+      .xenh-mlb-reply-skel-av {
+        flex: 0 0 40px;
+        width: 40px;
+        height: 40px;
+        border-radius: 9999px;
+        background: var(--xenh-mlb-divider, rgba(255, 255, 255, 0.12));
+        opacity: 0.6;
+      }
+      .xenh-mlb-reply-skel-lines {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding-top: 2px;
+      }
+      .xenh-mlb-reply-skel-lines span {
+        display: block;
+        height: 12px;
+        border-radius: 999px;
+        background: var(--xenh-mlb-divider, rgba(255, 255, 255, 0.12));
+        opacity: 0.55;
+      }
+      .xenh-mlb-replies-err {
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--xenh-mlb-divider, rgba(255, 255, 255, 0.15));
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 13.5px;
+        color: var(--xenh-muted, rgb(153, 153, 153));
+      }
+      .xenh-mlb-replies-retry {
+        border: 1px solid var(--xenh-mlb-border, rgba(255, 255, 255, 0.2));
+        background: transparent;
+        color: var(--xenh-text, #ffffff);
+        border-radius: 9999px;
+        padding: 4px 12px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .xenh-mlb-replies-retry:hover {
+        background: var(--xenh-hover, rgba(255, 255, 255, 0.08));
+      }
+      .xenh-mlb-load-more {
+        width: 100%;
+        padding: 14px 16px;
+        border: 0;
+        border-bottom: 1px solid var(--xenh-mlb-divider, rgba(255, 255, 255, 0.15));
+        background: transparent;
+        color: rgb(29, 155, 240);
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 500;
+        text-align: center;
+        cursor: pointer;
+        transition: background-color 140ms ease;
+      }
+      .xenh-mlb-load-more:hover {
+        background: var(--xenh-hover, rgba(255, 255, 255, 0.03));
+      }
+      .xenh-mlb-load-more:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .xenh-mlb-reply-preview-overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 16;
+        background: rgba(0, 0, 0, 0.94);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        container-type: size;
+      }
+      .xenh-mlb-back-post-btn {
+        position: absolute;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 18;
+        height: 34px;
+        padding: 0 14px;
+        border-radius: 9999px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(0, 0, 0, 0.78);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        color: #ffffff;
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        transition: background-color 160ms ease;
+      }
+      .xenh-mlb-back-post-btn:hover {
+        background: rgba(32, 32, 32, 0.88);
+      }
+
+      @media (max-width: 1024px) {
         .xenh-mlb-side {
-          flex: 0 0 auto;
-          width: 100%;
-          max-height: 42%;
-          border-left: none;
-          border-top: 1px solid var(--xenh-border, rgba(255, 255, 255, 0.14));
+          position: fixed;
+          top: 0;
+          right: 0;
+          bottom: 0;
+          width: min(350px, 88vw);
+          z-index: 20;
+          box-shadow: -8px 0 32px rgba(0, 0, 0, 0.55);
+        }
+        .xenh-mlb-bottom-inner {
+          padding: 0 16px;
         }
       }
     `;
@@ -26872,7 +28445,40 @@
     } catch (_) {}
   }
 
-  const ALL_XWEB_HEAL_OPS = ['UserVideoTimeline', 'UserPhotoTimeline', 'UserLiveTimeline', 'likesQuery'];
+  const DEFAULT_XWEB_ENGAGEMENT_OPS = Object.freeze({
+    FavoriteTweet: { opName: 'FavoriteTweet', queryId: 'gWHQmsY1Atd_XuOoMR2v5A' },
+    UnfavoriteTweet: { opName: 'likeButtonControlUnfavoriteMutation', queryId: 'jd_5MSDRzKH4MJ3c4BmrqQ' },
+    CreateRetweet: { opName: 'CreateRetweet', queryId: 'lBRHQaQKWQwF0eaGzH209w' },
+    DeleteRetweet: { opName: 'retweetButtonUnretweetMutation', queryId: 'TSIYEnua4u_yleM5nrWzFw' },
+    CreateBookmark: { opName: 'BookmarkAdd', queryId: '9559L3Eb62SZndMSVHIeNw' },
+    DeleteBookmark: { opName: 'BookmarkDelete', queryId: 'jTTS9lZmxUq-eYwmY8pHiA' },
+  });
+  const XWEB_ENGAGEMENT_OP_TO_CANONICAL = Object.freeze({
+    FavoriteTweet: 'FavoriteTweet',
+    likeButtonControlUnfavoriteMutation: 'UnfavoriteTweet',
+    CreateRetweet: 'CreateRetweet',
+    retweetButtonUnretweetMutation: 'DeleteRetweet',
+    BookmarkAdd: 'CreateBookmark',
+    BookmarkDelete: 'DeleteBookmark',
+  });
+  const DEFAULT_CLASSIC_404_FALLBACK_OPS = Object.freeze({
+    CreateRetweet: { opName: 'repostQuotedPostMutation', queryId: 'U24oXI7C52VA2tfibxpb3A' },
+    CreateBookmark: { opName: 'BookmarkAdd', queryId: '9559L3Eb62SZndMSVHIeNw' },
+  });
+  const ALL_XWEB_HEAL_OPS = [
+    'UserVideoTimeline',
+    'UserPhotoTimeline',
+    'UserLiveTimeline',
+    'likesQuery',
+    'TweetDetail',
+    'CreateTweet',
+    'FavoriteTweet',
+    'likeButtonControlUnfavoriteMutation',
+    'CreateRetweet',
+    'retweetButtonUnretweetMutation',
+    'BookmarkAdd',
+    'BookmarkDelete',
+  ];
   const lastXWebBundleScanAtByOp = new Map(); // opName -> ts
   let xwebBundleScanInFlight = null;
   let xwebBundleScanInFlightOps = null;
@@ -26989,7 +28595,12 @@
           if (/main|app|index|entry/.test(l)) return 1;
           return 2;
         };
-        const urls = Array.from(urlSet).sort((a, b) => scoreUrl(a) - scoreUrl(b)).slice(0, 24);
+        const maxUrls = eligibleOps.some(
+          (op) => op === 'TweetDetail' || op === 'CreateTweet' || op in XWEB_ENGAGEMENT_OP_TO_CANONICAL
+        )
+          ? 160
+          : 24;
+        const urls = Array.from(urlSet).sort((a, b) => scoreUrl(a) - scoreUrl(b)).slice(0, maxUrls);
         const remaining = new Set(eligibleOps);
         const opportunistic = new Set(ALL_XWEB_HEAL_OPS);
         const deadline = Date.now() + 4000;
@@ -27077,6 +28688,27 @@
             };
             state.likesGqlCache = next;
             saveLikesGqlCache(next);
+          } else if (op === 'TweetDetail' || op === 'CreateTweet') {
+            if (!state.likesQueryMeta) state.likesQueryMeta = {};
+            state.likesQueryMeta[op] = {
+              ...(state.likesQueryMeta[op] || {}),
+              opName: op,
+              queryId: qid,
+              base: 'https://api.x.com/graphql',
+              isXweb: true,
+              ts: Date.now(),
+            };
+          } else if (op in XWEB_ENGAGEMENT_OP_TO_CANONICAL) {
+            const canonicalOp = XWEB_ENGAGEMENT_OP_TO_CANONICAL[op];
+            if (!state.likesQueryMeta) state.likesQueryMeta = {};
+            state.likesQueryMeta[canonicalOp] = {
+              ...(state.likesQueryMeta[canonicalOp] || {}),
+              opName: op,
+              queryId: qid,
+              base: 'https://api.x.com/graphql',
+              isXweb: true,
+              ts: Date.now(),
+            };
           }
         }
         if (mediaChanged) saveMediaGqlCache(state.mediaQueryMeta);
@@ -28947,9 +30579,13 @@
   const PROFILE_LIKES_QUERY_PARAM = 'xenh_tab';
   const PROFILE_LIKES_QUERY_VALUE = 'likes';
   const DEFAULT_XWEB_LIKES_GQL_ID = 'zlvSW7pprB4SChkzna6-qA';
+  const DEFAULT_XWEB_TWEET_DETAIL_GQL_ID = '4JZY_uKkLE8UD637ceBc-A';
+  const DEFAULT_XWEB_CREATE_TWEET_GQL_ID = 'I71RcOCR-8JJZwrAEM1ylQ';
   const DEFAULT_LIKES_GQL_IDS = Object.freeze({
     Likes: 'ZjyvI1V9gajq5eclHCObzA',
     likesQuery: DEFAULT_XWEB_LIKES_GQL_ID,
+    TweetDetail: '97JF30KziU00483E_8elBA',
+    CreateTweet: 'oB-5XsHNAbjvARJEc8CZFw',
     FavoriteTweet: 'lI07N6Otwv1PhnEgXILM7A',
     UnfavoriteTweet: 'ZYKSe-w7KEslx3JhSIk5LA',
     CreateRetweet: 'mbRO74GrOvSfRcJnlMapnQ',
@@ -30509,6 +32145,8 @@
 
       const targetOps = new Set([
         'Likes',
+        'TweetDetail',
+        'CreateTweet',
         'FavoriteTweet',
         'UnfavoriteTweet',
         'CreateRetweet',
@@ -30517,7 +32155,7 @@
         'DeleteBookmark',
       ]);
       const opRe =
-        /operationName\s*:\s*["'](Likes|FavoriteTweet|UnfavoriteTweet|CreateRetweet|DeleteRetweet|CreateBookmark|DeleteBookmark)["']/g;
+        /operationName\s*:\s*["'](Likes|TweetDetail|CreateTweet|FavoriteTweet|UnfavoriteTweet|CreateRetweet|DeleteRetweet|CreateBookmark|DeleteBookmark)["']/g;
 
       let scannedThrough = startIdx;
       for (let i = startIdx; i < chunks.length; i++) {
@@ -30934,7 +32572,13 @@
         m &&
         typeof m === 'object' &&
         (Boolean(m.possibly_sensitive || m.ext_sensitive_media_warning) ||
-          Boolean(m.sensitive_media_warning && Object.values(m.sensitive_media_warning).some(Boolean)))
+          Boolean(
+            m.sensitive_media_warning &&
+              typeof m.sensitive_media_warning === 'object' &&
+              Object.entries(m.sensitive_media_warning).some(
+                ([k, v]) => k !== '__typename' && k !== '__id' && v === true
+              )
+          ))
     );
     const blurredMediaInterstitial =
       rawVisWrapper?.media_visibility_results?.blurred_image_interstitial ||
@@ -31009,12 +32653,14 @@
       urls: rawUrlEntities,
     };
     const media = extractTweetMediaList(tw);
-    // UserPhotoTimeline omits possibly_sensitive on both the post and its
-    // photos. An explicitly null warning on every photo differs from an
-    // absent field. Never infer clearance for a partial or wrapped record.
+    // UserPhotoTimeline / UserVideoTimeline omit possibly_sensitive on both the
+    // post and its media. An explicitly null warning on every item differs from
+    // an absent field. Never infer clearance for a partial or wrapped record.
     const knownMediaFlags = Array.isArray(tw.media_entities2) && tw.media_entities2.length > 0 &&
       tw.media_entities2.every(item => typeof item?.possibly_sensitive === 'boolean' ||
-        (!rawVisWrapper && item?.type === 'photo' && item.sensitive_media_warning === null));
+        (!rawVisWrapper &&
+          (item?.type === 'photo' || item?.type === 'video' || item?.type === 'animated_gif') &&
+          item.sensitive_media_warning === null));
     if (media.length && !visibility.sensitive &&
         typeof legacy.possibly_sensitive !== 'boolean' && typeof tw.possibly_sensitive !== 'boolean' &&
         !knownMediaFlags) {
@@ -31078,9 +32724,31 @@
         ? Number(details.created_at_ms)
         : '');
 
+    const uRel = (userObj && userObj.relationship_perspectives && typeof userObj.relationship_perspectives === 'object')
+      ? userObj.relationship_perspectives
+      : {};
+    const authorFollowing =
+      typeof uRel.following === 'boolean'
+        ? uRel.following
+        : typeof userObj?.is_following === 'boolean'
+          ? userObj.is_following
+          : typeof uLegacy.following === 'boolean'
+            ? uLegacy.following
+            : uRel.following === null && userObj?.is_following !== true
+              ? false
+              : null;
+    const authorMuting =
+      typeof uRel.muting === 'boolean'
+        ? uRel.muting
+        : typeof uLegacy.muting === 'boolean'
+          ? uLegacy.muting
+          : null;
+
     return {
       tweetId,
       authorUid: String((userObj && userObj.rest_id) || uLegacy.id_str || ''),
+      authorFollowing,
+      authorMuting,
       screenName,
       name,
       avatar,
@@ -31098,6 +32766,13 @@
       replyCount: Number(counts.reply_count ?? legacy.reply_count) || 0,
       retweetCount: Number(counts.retweet_count ?? legacy.retweet_count) || 0,
       favoriteCount: Number(counts.favorite_count ?? legacy.favorite_count) || 0,
+      quoteCount: Number(counts.quote_count ?? legacy.quote_count) || 0,
+      bookmarkCount:
+        counts.bookmark_count !== undefined && counts.bookmark_count !== null
+          ? Number(counts.bookmark_count) || 0
+          : legacy.bookmark_count !== undefined && legacy.bookmark_count !== null
+            ? Number(legacy.bookmark_count) || 0
+            : null,
       viewsCount: Number(tw.views?.count ?? tw.views_count ?? counts.view_count) || 0,
       favorited:
         typeof persp.favorited === 'boolean'
@@ -31105,8 +32780,18 @@
           : typeof legacy.favorited === 'boolean'
             ? legacy.favorited
             : true,
-      retweeted: Boolean(persp.retweeted ?? legacy.retweeted),
-      bookmarked: Boolean(persp.bookmarked ?? legacy.bookmarked),
+      retweeted:
+        typeof persp.retweeted === 'boolean'
+          ? persp.retweeted
+          : typeof legacy.retweeted === 'boolean'
+            ? legacy.retweeted
+            : false,
+      bookmarked:
+        typeof persp.bookmarked === 'boolean'
+          ? persp.bookmarked
+          : typeof legacy.bookmarked === 'boolean'
+            ? legacy.bookmarked
+            : null,
       isNoteTweet: Boolean(noteRes && noteRes.text),
       visibility,
       tweetPath: screenName ? `/${screenName}/status/${tweetId}` : `/i/web/status/${tweetId}`,
@@ -31384,8 +33069,8 @@
       } else {
         il.emptyCursorPages = (il.emptyCursorPages || 0) + 1;
       }
-      // Allow up to 3 consecutive tombstone/duplicate pages if cursor is still advancing
-      const validNext = hasFreshCursor && (added > 0 || il.emptyCursorPages < 3);
+      // Allow up to 5 consecutive tombstone/duplicate pages if cursor is still advancing
+      const validNext = hasFreshCursor && (added > 0 || il.emptyCursorPages < 5);
       il.bottomCursor = validNext ? nextCursor : '';
       il.reachedEnd = !validNext;
       il.loadedAt = Date.now();
@@ -33729,7 +35414,13 @@
     inlineLikesViewMounted = true;
     const nativeSec = findProfileTimelineSection(primary, tablist);
     const likes = state.inlineLikes;
-    const ready = Boolean(likes.items.length || (likes.reachedEnd && !likes.error));
+    const isMasonryLikesLoading = Boolean(
+      typeof masonryFeature !== 'undefined' &&
+        masonryFeature &&
+        masonryFeature.isActiveForLikes() &&
+        likes.loading
+    );
+    const ready = Boolean(likes.items.length || isMasonryLikesLoading || (likes.reachedEnd && !likes.error));
     if (nativeSec && !ready) nativeSec.removeAttribute('data-xenh-likes-hidden-section');
 
     let feedEl = document.getElementById('xenh-profile-likes-feed');
@@ -33746,12 +35437,16 @@
         nativeSec.parentElement.insertBefore(feedEl, nativeSec);
       }
       if (ready && !nativeSec.hasAttribute('data-xenh-likes-hidden-section')) {
-        requestAnimationFrame(() => {
-          if (feedEl.isConnected && isInlineLikesViewRequested() &&
-              feedEl.querySelector('.xenh-masonry-card, .xenh-plikes-card, .xenh-plikes-footer:not(:empty)')) {
-            nativeSec.setAttribute('data-xenh-likes-hidden-section', '1');
-          }
-        });
+        if (isMasonryLikesLoading) {
+          nativeSec.setAttribute('data-xenh-likes-hidden-section', '1');
+        } else {
+          requestAnimationFrame(() => {
+            if (feedEl.isConnected && isInlineLikesViewRequested() &&
+                feedEl.querySelector('.xenh-masonry-card, .xenh-plikes-card, .xenh-plikes-footer:not(:empty)')) {
+              nativeSec.setAttribute('data-xenh-likes-hidden-section', '1');
+            }
+          });
+        }
       }
     } else if (!feedEl.isConnected) {
       const navHost = tablist ? tablist.closest('nav') || tablist : null;
@@ -33781,7 +35476,7 @@
     if (!feedEl) return;
 
     if (typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isActiveForLikes() &&
-        state.inlineLikes.items.length) {
+        (state.inlineLikes.items.length || state.inlineLikes.loading)) {
       masonryFeature.syncLikes({ route, hostEl: feedEl, tablist, anchorLink });
       return;
     }
@@ -33944,7 +35639,8 @@
     }
     wasInlineLikesActive = false;
     if (typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isMountedForLikes()) {
-      masonryFeature.deactivate({ restoreWindowScroll: !keepSectionHidden });
+      const keepShell = Boolean(masonryFeature.wantsRouteMasonry && masonryFeature.wantsRouteMasonry());
+      masonryFeature.deactivate({ restoreWindowScroll: !keepSectionHidden && !keepShell, preserveCanvas: keepShell });
     }
     if (!inlineLikesViewMounted) return;
     disconnectInlineLikesObserver();
@@ -35041,6 +36737,45 @@
     };
   }
 
+  function computeMasonryAutoColumns(availWidth, targetWidth, gap = 0) {
+    const w = Math.max(MASONRY_MIN_FIXED_COL_W, Number(availWidth) || 600);
+    const tw = Math.max(MASONRY_MIN_FIXED_COL_W, clampMasonryCardWidth(targetWidth));
+    const raw = Math.max(1, Math.floor((w + gap) / (tw + gap)));
+    return Math.max(1, Math.min(8, raw));
+  }
+
+  // Pure column plan shared by the live masonry shell and the settings preview.
+  function planMasonryColumns({ viewportW, navW, sidebarTotal, gutter, hasNativeSidebar, cardPref, fixedCols, itemCount }) {
+    const MAX_COMFORT_COL_W = 560;
+    // A user-chosen target wider than the comfort cap (e.g. X's native 600px) must be honoured in Auto mode.
+    const autoCap = Math.max(MAX_COMFORT_COL_W, cardPref);
+    // Reserve equal space for the sidebars so the feed itself stays at the viewport midpoint.
+    const availWithSidebar = viewportW - gutter - 2 * Math.max(navW, sidebarTotal);
+    const showSidebar = Boolean(hasNativeSidebar && availWithSidebar >= MASONRY_MIN_FIXED_COL_W);
+    const availFeedW = showSidebar ? availWithSidebar : Math.max(180, viewportW - gutter - 2 * navW);
+
+    const targetCols =
+      fixedCols > 0
+        ? Math.max(1, Math.min(fixedCols, Math.max(1, Math.floor(availFeedW / MASONRY_MIN_FIXED_COL_W))))
+        : computeMasonryAutoColumns(availFeedW, cardPref);
+    const effectiveCols = itemCount > 0 ? Math.min(targetCols, itemCount) : targetCols;
+
+    let colW = 360;
+    if (itemCount === 1) {
+      colW = Math.min(availFeedW, Math.max(600, cardPref));
+    } else if (itemCount > 1 && itemCount < targetCols) {
+      const desired = Math.min(autoCap, Math.max(420, cardPref));
+      colW = Math.min(Math.floor(availFeedW / effectiveCols), desired);
+    } else if (fixedCols > 0) {
+      colW = Math.min(Math.floor(availFeedW / effectiveCols), MAX_COMFORT_COL_W);
+    } else {
+      const maxAutoColW = Math.min(autoCap, Math.max(480, Math.round(cardPref * 1.35)));
+      colW = Math.min(Math.floor(availFeedW / effectiveCols), maxAutoColW);
+    }
+
+    return { targetCols, effectiveCols, colW: Math.max(180, colW), showSidebar, availFeedW };
+  }
+
   function createMasonryLayoutEngine() {
     const ALL_MODE_GAP = 0;
     const TALL_IMAGE_MAX_RATIO = 1.8;
@@ -35073,14 +36808,8 @@
       heightCache.set(cacheKey, h);
     };
 
-    const computeAutoColumns = (availWidth, targetWidth) => {
-      const w = Math.max(240, Number(availWidth) || 600);
-      const tw = Math.max(240, Math.min(540, Number(targetWidth) || 360));
-      const g = ALL_MODE_GAP;
-      const raw = Math.max(1, Math.floor((w + g) / (tw + g)));
-      const maxAuto = 8;
-      return Math.max(1, Math.min(maxAuto, raw));
-    };
+    const computeAutoColumns = (availWidth, targetWidth) =>
+      computeMasonryAutoColumns(availWidth, targetWidth, ALL_MODE_GAP);
 
     const cardMetrics = (cw, thread = false) => {
       const wide = cw >= 440;
@@ -35465,7 +37194,22 @@
   function resolveMasonryScrollerEl() {
     const main = document.querySelector('main[role="main"], main');
     if (!main) return null;
-    if (!main.hasAttribute('role')) return main;
+    if (!main.hasAttribute('role')) {
+      // New X (x-web): use the full-viewport outer shell wrapping nav + main + aside so mouse wheel
+      // scrolling works on both sides of the viewport, matching Classic X's scroller behavior.
+      const p1 = main.parentElement;
+      const p2 = p1 && p1.parentElement;
+      const p3 = p2 && p2.parentElement;
+      if (
+        p3 &&
+        p3 !== document.body &&
+        p3 !== document.documentElement &&
+        p2.querySelector('nav')
+      ) {
+        return p3;
+      }
+      return main;
+    }
     const parent = main.parentElement;
     if (
       parent &&
@@ -35479,10 +37223,244 @@
     return main;
   }
 
+  function createMasonrySidebarStickyController() {
+    const DISTANCE_FROM_BOTTOM = 10;
+    let scroller = null;
+    let containerEl = null;
+    let spacerEl = null;
+    let contentEl = null;
+    let contentRo = null;
+    let marginTop = 0;
+    let topBound = -Infinity;
+    let botBound = Infinity;
+    let prevScrollTop = 0;
+    let scrollingDown = true;
+
+    const roundDpr = (px) => {
+      const dpr = window.devicePixelRatio || 1;
+      return Math.round(px * dpr) / dpr;
+    };
+
+    const resolveSidebarParts = (sc) => {
+      if (!sc || !sc.isConnected || sc.tagName === 'MAIN') return null;
+      const sidebarRoot =
+        sc.querySelector('[data-testid="sidebarColumn"]') ||
+        sc.querySelector('main:not([role]) ~ aside');
+      if (!sidebarRoot || !sc.contains(sidebarRoot)) return null;
+      const wrap = sidebarRoot.firstElementChild;
+      if (!wrap || wrap.children.length < 2) return null;
+      const spacer = wrap.children[0];
+      const content = wrap.children[1];
+      if (!spacer || !content || spacer.childElementCount > 0) return null;
+      return { wrap, spacer, content };
+    };
+
+    const clearMarkers = () => {
+      if (contentRo) {
+        try {
+          contentRo.disconnect();
+        } catch (_) {}
+        contentRo = null;
+      }
+      if (containerEl) {
+        containerEl.removeAttribute('data-xenh-masonry-sb-wrap');
+        containerEl.style.removeProperty('--xenh-masonry-sb-min-h');
+      }
+      if (spacerEl) {
+        spacerEl.removeAttribute('data-xenh-masonry-sb-spacer');
+        spacerEl.style.removeProperty('--xenh-masonry-sb-mt');
+      }
+      if (contentEl) {
+        contentEl.removeAttribute('data-xenh-masonry-sb-content');
+        contentEl.style.removeProperty('--xenh-masonry-sb-top');
+        contentEl.style.removeProperty('--xenh-masonry-sb-bottom');
+      }
+      containerEl = null;
+      spacerEl = null;
+      contentEl = null;
+    };
+
+    const update = ({ knownContentHeight = null, usePrevScrollTop = false, resetMargin = false } = {}) => {
+      if (!scroller || !scroller.isConnected) return;
+      if (
+        !containerEl ||
+        !containerEl.isConnected ||
+        !spacerEl ||
+        !spacerEl.isConnected ||
+        !contentEl ||
+        !contentEl.isConnected
+      ) {
+        return;
+      }
+      const scRect = scroller.getBoundingClientRect();
+      const cRect = containerEl.getBoundingClientRect();
+      const contentH =
+        knownContentHeight !== null && Number.isFinite(knownContentHeight)
+          ? knownContentHeight
+          : contentEl.getBoundingClientRect().height;
+      if (!Number.isFinite(contentH) || contentH <= 0) return;
+
+      const vh = scroller.clientHeight || window.innerHeight || 0;
+      if (vh <= 0) return;
+
+      const scrollTop = scroller.scrollTop || 0;
+      const cTopInScroller = cRect.top - scRect.top;
+      const padB = Number.parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+
+      const nextBotBound = Math.max(0, scrollTop + cTopInScroller);
+      const fitsInViewport = nextBotBound + contentH <= vh - padB;
+      const nextTopBound = fitsInViewport ? nextBotBound : vh - padB - contentH - DISTANCE_FROM_BOTTOM;
+
+      let nextMarginTop = 0;
+      if (!fitsInViewport && !resetMargin && scrollTop > 0) {
+        const refCTop = usePrevScrollTop ? nextBotBound - prevScrollTop : cTopInScroller;
+        const curTopBound = Number.isFinite(topBound) ? topBound : nextTopBound;
+        const curBotBound = Number.isFinite(botBound) ? botBound : nextBotBound;
+        const curVisualTop = Math.min(Math.max(refCTop + marginTop, curTopBound), curBotBound);
+        const wasPinnedBottom = curVisualTop === curTopBound && curVisualTop < curBotBound;
+        const anchorTop = wasPinnedBottom
+          ? nextTopBound
+          : Math.min(Math.max(curVisualTop, nextTopBound), nextBotBound);
+        const rawMargin = anchorTop - refCTop;
+        const maxMargin = Math.max(0, cRect.height - contentH);
+        nextMarginTop = Math.min(Math.max(rawMargin, 0), maxMargin);
+      }
+
+      botBound = nextBotBound;
+      topBound = nextTopBound;
+      marginTop = nextMarginTop;
+
+      containerEl.style.setProperty('--xenh-masonry-sb-min-h', `${roundDpr(contentH)}px`);
+      spacerEl.style.setProperty('--xenh-masonry-sb-mt', `${roundDpr(marginTop)}px`);
+      contentEl.style.setProperty('--xenh-masonry-sb-top', `${roundDpr(topBound)}px`);
+      contentEl.style.setProperty(
+        '--xenh-masonry-sb-bottom',
+        fitsInViewport ? 'auto' : `${roundDpr(vh - contentH - botBound)}px`
+      );
+    };
+
+    const ensureConnected = (nextScroller) => {
+      if (nextScroller) scroller = nextScroller;
+      if (!scroller || !scroller.isConnected) {
+        clearMarkers();
+        return false;
+      }
+      const parts = resolveSidebarParts(scroller);
+      if (!parts) {
+        clearMarkers();
+        return false;
+      }
+      if (
+        containerEl === parts.wrap &&
+        spacerEl === parts.spacer &&
+        contentEl === parts.content &&
+        containerEl.getAttribute('data-xenh-masonry-sb-wrap') === '1'
+      ) {
+        return true;
+      }
+      clearMarkers();
+      containerEl = parts.wrap;
+      spacerEl = parts.spacer;
+      contentEl = parts.content;
+      containerEl.setAttribute('data-xenh-masonry-sb-wrap', '1');
+      spacerEl.setAttribute('data-xenh-masonry-sb-spacer', '1');
+      contentEl.setAttribute('data-xenh-masonry-sb-content', '1');
+      marginTop = 0;
+      topBound = -Infinity;
+      botBound = Infinity;
+      prevScrollTop = scroller.scrollTop || 0;
+      scrollingDown = true;
+
+      if (typeof ResizeObserver === 'function') {
+        contentRo = new ResizeObserver((entries) => {
+          const h = entries[0]?.borderBoxSize?.[0]?.blockSize;
+          update({ knownContentHeight: Number.isFinite(h) ? h : null });
+        });
+        contentRo.observe(contentEl);
+      }
+      update({ resetMargin: prevScrollTop <= 0 });
+      return true;
+    };
+
+    const onScroll = () => {
+      if (!scroller || !scroller.isConnected) return;
+      if (!ensureConnected(scroller)) return;
+      const st = scroller.scrollTop || 0;
+      const dy = st - prevScrollTop;
+      if (st <= 0.5 && marginTop > 0) {
+        prevScrollTop = st;
+        scrollingDown = true;
+        update({ resetMargin: true });
+        return;
+      }
+      if (Math.abs(dy) < 0.5) return;
+      const nextDown = dy > 0;
+      if (nextDown !== scrollingDown) {
+        scrollingDown = nextDown;
+        update({ usePrevScrollTop: true });
+      }
+      prevScrollTop = st;
+    };
+
+    const onProgrammaticScroll = (delta) => {
+      if (!scroller || !scroller.isConnected) return;
+      const st = scroller.scrollTop || 0;
+      if (st <= 0.5) {
+        prevScrollTop = 0;
+        scrollingDown = true;
+        if (ensureConnected(scroller)) update({ resetMargin: true });
+        return;
+      }
+      prevScrollTop = st;
+      if (!ensureConnected(scroller)) return;
+      if (marginTop > 0 && Number.isFinite(delta) && Math.abs(delta) >= 0.5) {
+        const cRect = containerEl.getBoundingClientRect();
+        const contentH = contentEl.getBoundingClientRect().height;
+        const maxMargin = Math.max(0, cRect.height - contentH);
+        marginTop = Math.min(Math.max(marginTop + delta, 0), maxMargin);
+        spacerEl.style.setProperty('--xenh-masonry-sb-mt', `${roundDpr(marginTop)}px`);
+      }
+    };
+
+    const sync = ({ reset = false } = {}) => {
+      if (!scroller || !scroller.isConnected) return;
+      if (!ensureConnected(scroller)) return;
+      prevScrollTop = scroller.scrollTop || 0;
+      if (reset) scrollingDown = true;
+      update({ resetMargin: reset || prevScrollTop <= 0 });
+    };
+
+    const detach = ({ notifyNativeResize = false } = {}) => {
+      clearMarkers();
+      scroller = null;
+      marginTop = 0;
+      topBound = -Infinity;
+      botBound = Infinity;
+      prevScrollTop = 0;
+      scrollingDown = true;
+      if (notifyNativeResize) {
+        requestAnimationFrame(() => {
+          try {
+            window.dispatchEvent(new Event('resize'));
+          } catch (_) {}
+        });
+      }
+    };
+
+    return {
+      ensureConnected,
+      onScroll,
+      onProgrammaticScroll,
+      sync,
+      detach,
+    };
+  }
+
   function createElementScrollAdapter({ getScroller, getStage, onScroll, onResize }) {
     let attached = false;
     let scroller = null;
     let ro = null;
+    const sidebarSticky = createMasonrySidebarStickyController();
     let stageOffsetTop = 0;
     let viewportHeight = 900;
     let lastScrollTop = 0;
@@ -35541,12 +37519,16 @@
       velocityPxPerMs = dt > 220 ? instVel : velocityPxPerMs * 0.55 + instVel * 0.45;
       lastScrollTop = st;
       lastScrollTs = now;
-      if (attached) onScroll?.();
+      if (attached) {
+        sidebarSticky.onScroll();
+        onScroll?.();
+      }
     };
 
     const onWindowResize = () => {
       if (!attached) return;
       measureStageOffset();
+      sidebarSticky.sync();
       if (typeof onResize === 'function') onResize(getSnapshot());
     };
 
@@ -35558,6 +37540,7 @@
           scroller.setAttribute('data-xenh-masonry-scroller', '1');
         }
         measureStageOffset();
+        sidebarSticky.ensureConnected(scroller);
         return true;
       }
       if (attached) detach({ restoreWindowScroll: false });
@@ -35571,6 +37554,7 @@
       lastScrollTs = performance.now();
       velocityPxPerMs = 0;
       measureStageOffset();
+      sidebarSticky.ensureConnected(scroller);
 
       scroller.addEventListener('scroll', onScrollerScroll, { passive: true });
       window.addEventListener('resize', onWindowResize, { passive: true });
@@ -35578,6 +37562,7 @@
         ro = new ResizeObserver(() => {
           if (!attached) return;
           measureStageOffset();
+          sidebarSticky.sync();
           if (typeof onResize === 'function') onResize(getSnapshot());
         });
         ro.observe(scroller);
@@ -35589,15 +37574,18 @@
       return true;
     };
 
-    const detach = ({ restoreWindowScroll = true } = {}) => {
+    const detach = ({ restoreWindowScroll = true, preserveLock = false } = {}) => {
       if (!attached) return;
       attached = false;
+      sidebarSticky.detach({ notifyNativeResize: !preserveLock });
       if (scroller) {
         scroller.removeEventListener('scroll', onScrollerScroll);
-        try {
-          scroller.scrollTop = 0;
-          scroller.removeAttribute('data-xenh-masonry-scroller');
-        } catch (_) {}
+        if (!preserveLock) {
+          try {
+            scroller.scrollTop = 0;
+            scroller.removeAttribute('data-xenh-masonry-scroller');
+          } catch (_) {}
+        }
       }
       window.removeEventListener('resize', onWindowResize);
       if (ro) {
@@ -35606,11 +37594,13 @@
         } catch (_) {}
         ro = null;
       }
-      document.documentElement.classList.remove('xenh-masonry-scroll-lock');
+      if (!preserveLock) {
+        document.documentElement.classList.remove('xenh-masonry-scroll-lock');
+      }
       const savedY = prevWindowScrollY;
       const sameHref = location.href === entryHref;
       scroller = null;
-      if (restoreWindowScroll && sameHref && savedY > 0) {
+      if (restoreWindowScroll && !preserveLock && sameHref && savedY > 0) {
         requestAnimationFrame(() => {
           try {
             window.scrollTo(0, savedY);
@@ -35622,21 +37612,38 @@
     const setLocalScrollTop = (localTop) => {
       if (!scroller || !scroller.isConnected) return;
       measureStageOffset();
-      scroller.scrollTop = Math.max(0, Math.round(stageOffsetTop + localTop));
+      const prevSt = scroller.scrollTop || 0;
+      const nextSt = Math.max(0, Math.round(stageOffsetTop + localTop));
+      scroller.scrollTop = nextSt;
       lastScrollTop = scroller.scrollTop;
       velocityPxPerMs = 0;
+      sidebarSticky.onProgrammaticScroll(lastScrollTop - prevSt);
     };
 
     const ensureConnected = () => {
       if (!attached) return attach();
       if (!scroller || !scroller.isConnected) return attach();
+      sidebarSticky.ensureConnected(scroller);
       return true;
+    };
+
+    const syncSidebar = (opts) => {
+      if (!attached) return;
+      sidebarSticky.sync(opts);
+    };
+
+    const notifyProgrammaticScroll = (delta) => {
+      if (!attached || !scroller || !scroller.isConnected) return;
+      lastScrollTop = scroller.scrollTop || 0;
+      sidebarSticky.onProgrammaticScroll(delta);
     };
 
     return {
       attach,
       detach,
       ensureConnected,
+      syncSidebar,
+      notifyProgrammaticScroll,
       measureStageOffset,
       getSnapshot,
       setLocalScrollTop,
@@ -35684,6 +37691,8 @@
     const tweet = {
       id: tweetId,
       authorId: String(model.authorUid || ''),
+      authorFollowing: typeof model.authorFollowing === 'boolean' ? model.authorFollowing : null,
+      authorMuting: typeof model.authorMuting === 'boolean' ? model.authorMuting : null,
       authorName: String(model.name || ''),
       authorHandle: String(model.screenName || ''),
       avatar: String(model.avatar || ''),
@@ -35716,6 +37725,8 @@
       tweetPath: String(model.tweetPath || `/i/web/status/${tweetId}`),
       replyCount: Number(model.replyCount) || 0,
       retweetCount: Number(model.retweetCount) || 0,
+      quoteCount: Number(model.quoteCount) || 0,
+      bookmarkCount: typeof model.bookmarkCount === 'number' ? model.bookmarkCount : null,
       viewsCount: Number(model.viewsCount) || 0,
     };
 
@@ -35727,7 +37738,7 @@
       retweeted: typeof model.retweeted === 'boolean' ? model.retweeted : null,
       favoriteCount: typeof model.favoriteCount === 'number' ? model.favoriteCount : null,
       retweetCount: typeof model.retweetCount === 'number' ? model.retweetCount : null,
-      bookmarkCount: null,
+      bookmarkCount: typeof model.bookmarkCount === 'number' ? model.bookmarkCount : null,
     };
 
     return { entry, tweet, viewer };
@@ -35739,24 +37750,205 @@
     bookmarked: ['bookmarkCount', 'CreateBookmark', 'DeleteBookmark', 'likes_bm_add_fail', 'likes_bm_del_fail'],
   };
 
+  function findLiveRelayEnvForAction() {
+    if (isClassicXFrontend()) return null;
+    const cached = getRelayEnvironment();
+    if (cached && typeof cached.getNetwork === 'function') return cached;
+    try {
+      const anchors = [
+        document.querySelector('main section li[data-index] article'),
+        document.querySelector('main section li[data-index]'),
+        document.querySelector('main article'),
+        document.querySelector('main'),
+      ];
+      for (const anchor of anchors) {
+        if (!anchor || typeof walkFiber !== 'function') continue;
+        const found = walkFiber(anchor, 80, (cur) => findRelayEnvOnFiber(cur) || undefined);
+        if (found && typeof found.getNetwork === 'function') {
+          cachedRelayEnv = found;
+          return found;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function executeXwebRelayMutation(env, params, variables, timeoutMs = 15_000) {
+    return new Promise((resolve) => {
+      if (!env || typeof env.getNetwork !== 'function') {
+        resolve({ ok: false, status: 0, data: null });
+        return;
+      }
+      const net = env.getNetwork();
+      if (!net || typeof net.execute !== 'function') {
+        resolve({ ok: false, status: 0, data: null });
+        return;
+      }
+      let settled = false;
+      let sub = null;
+      const done = (res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try {
+          sub && typeof sub.unsubscribe === 'function' && sub.unsubscribe();
+        } catch (_) {}
+        resolve(res);
+      };
+      const timer = setTimeout(() => done({ ok: false, status: 0, data: null, timeout: true }), timeoutMs);
+      try {
+        const obs = net.execute(params, variables, {});
+        if (!obs || typeof obs.subscribe !== 'function') {
+          done({ ok: false, status: 0, data: null });
+          return;
+        }
+        sub = obs.subscribe({
+          next: (payload) => {
+            const data = clonePageDataToSandbox(payload);
+            done({ ok: true, status: 200, data });
+          },
+          error: (err) => {
+            const status =
+              Number(err?.status || err?.response?.status || err?.source?.status || 0) ||
+              (/\b404\b/.test(String(err || '')) ? 404 : /\b422\b/.test(String(err || '')) ? 422 : 0);
+            done({ ok: false, status, data: null, error: String(err || '') });
+          },
+          complete: () => {
+            if (!settled) done({ ok: false, status: 0, data: null });
+          },
+        });
+      } catch (e) {
+        done({ ok: false, status: 0, data: null, error: String(e || '') });
+      }
+    });
+  }
+
+  function isIdempotentViewerError(data, field, wanted) {
+    if (!wanted || !data || !Array.isArray(data.errors) || data.errors.length === 0) return false;
+    return data.errors.every((err) => {
+      if (!err || typeof err !== 'object') return false;
+      const code = Number(err.code || err.extensions?.code || 0);
+      const extCode = String(err.extensions?.code || '');
+      const msg = String(err.message || '');
+      if (field === 'retweeted') return code === 327 || /already retweeted/i.test(msg);
+      if (field === 'favorited') return code === 139 || /already favorited/i.test(msg);
+      if (field === 'bookmarked') return extCode === 'DuplicateFavorite' || /already bookmarked/i.test(msg);
+      return false;
+    });
+  }
+
+  function syncRelayViewerStore(env, id, field, wanted) {
+    if (!env || !id || typeof env.commitUpdate !== 'function') return;
+    const countMap = {
+      favorited: 'favorite_count',
+      retweeted: 'retweet_count',
+      bookmarked: 'bookmark_count',
+    };
+    const countKey = countMap[field];
+    try {
+      const nodeId = btoa(`Tweet:${id}`);
+      env.commitUpdate((storeProxy) => {
+        const tweetRec = storeProxy && typeof storeProxy.get === 'function' ? storeProxy.get(nodeId) : null;
+        if (!tweetRec) return;
+        const persp = typeof tweetRec.getLinkedRecord === 'function' ? tweetRec.getLinkedRecord('perspective') : null;
+        const prevVal = persp && typeof persp.getValue === 'function' ? persp.getValue(field) : undefined;
+        if (persp && typeof persp.setValue === 'function') {
+          persp.setValue(Boolean(wanted), field);
+        }
+        if (countKey && typeof prevVal === 'boolean' && prevVal !== Boolean(wanted)) {
+          const counts = typeof tweetRec.getLinkedRecord === 'function' ? tweetRec.getLinkedRecord('counts') : null;
+          if (counts && typeof counts.getValue === 'function' && typeof counts.setValue === 'function') {
+            const curCnt = Number(counts.getValue(countKey));
+            if (Number.isFinite(curCnt)) {
+              counts.setValue(Math.max(0, curCnt + (wanted ? 1 : -1)), countKey);
+            }
+          }
+        }
+      });
+    } catch (_) {}
+  }
+
   async function sendViewerIntent(uid, id, field, wanted) {
+    if (String(getLoggedInUserId()) !== uid) return false;
     const op = viewerActions[field][wanted ? 1 : 2];
+    const xwebDef = DEFAULT_XWEB_ENGAGEMENT_OPS[op];
+    const isOkPayload = (data) =>
+      Boolean(data && (!hasGraphqlErrors(data) || isIdempotentViewerError(data, field, wanted)));
+
+    // 1. New X (x-web): route through native Relay network so x-client-transaction-id,
+    //    session binding signatures, and api.x.com auth headers are attached automatically.
+    if (isNewXWebFrontend() && xwebDef) {
+      const env = findLiveRelayEnvForAction();
+      if (env) {
+        const runRelay = async (queryId, opName) =>
+          executeXwebRelayMutation(
+            env,
+            { id: queryId, name: opName, operationKind: 'mutation', metadata: {}, text: null },
+            { tweetId: id }
+          );
+        const meta = state.likesQueryMeta?.[op];
+        let queryId = (meta?.isXweb && meta.queryId) || xwebDef.queryId;
+        let opName = (meta?.isXweb && meta.opName) || xwebDef.opName;
+        let res = await runRelay(queryId, opName);
+        if (!res.ok && res.status === 404) {
+          if (state.likesQueryMeta?.[op]?.isXweb) delete state.likesQueryMeta[op];
+          const healed = await scanXWebScriptsForQueryIds([xwebDef.opName], true);
+          const nextQid = healed && healed[xwebDef.opName];
+          if (nextQid && nextQid !== queryId) {
+            queryId = nextQid;
+            opName = xwebDef.opName;
+            res = await runRelay(queryId, opName);
+          }
+        }
+        if (String(getLoggedInUserId()) !== uid) return false;
+        if (res.ok && isOkPayload(res.data)) {
+          syncRelayViewerStore(env, id, field, wanted);
+          return true;
+        }
+        // Never replay an ambiguous write, timeout, rate limit, or explicit server rejection.
+        if (res.status && res.status !== 404) return false;
+      }
+    }
+
+    // 2. Classic X (and fallback when Relay env is unavailable)
     const meta = state.likesQueryMeta?.[op];
-    const captured = meta?.queryId && meta.base;
+    const captured = Boolean(meta?.queryId && meta.base);
+    const useXwebVars = Boolean(captured && meta.isXweb);
     const queryId = captured ? meta.queryId : resolveLikesQueryId(op);
     const base = captured ? meta.base : location.origin + '/i/api/graphql';
-    const variables = field === 'retweeted'
-      ? { [wanted ? 'tweet_id' : 'source_tweet_id']: id, dark_request: false }
-      : { tweet_id: id };
+    const opName = (captured && meta.opName) || op;
+    const variables = useXwebVars
+      ? { tweetId: id }
+      : field === 'retweeted'
+        ? { [wanted ? 'tweet_id' : 'source_tweet_id']: id, dark_request: false }
+        : { tweet_id: id };
     const options = { method: 'POST', expectedAccountUid: uid };
     if (queryId) {
-      const result = await xApi(base + '/' + queryId + '/' + (captured && meta.opName || op), {
+      const result = await xApi(base + '/' + queryId + '/' + opName, {
         ...options, contentType: 'application/json', body: JSON.stringify({ variables, queryId }),
       });
-      if (result.ok) return Boolean(result.data && !hasGraphqlErrors(result.data));
+      if (result.ok) return isOkPayload(result.data);
       // Never replay an ambiguous write, timeout or rate limit.
       if (result.status !== 404) return false;
     }
+
+    // 3. Live-verified GraphQL 404 fallback for Classic CreateRetweet / CreateBookmark
+    //    when direct GraphQL without x-client-transaction-id returns 404.
+    const fbOp = wanted ? DEFAULT_CLASSIC_404_FALLBACK_OPS[op] : null;
+    if (fbOp && String(getLoggedInUserId()) === uid) {
+      const fbRes = await xApi(
+        location.origin + '/i/api/graphql/' + fbOp.queryId + '/' + fbOp.opName,
+        {
+          ...options,
+          contentType: 'application/json',
+          body: JSON.stringify({ variables: { tweetId: id }, queryId: fbOp.queryId }),
+        }
+      );
+      if (fbRes.ok) return isOkPayload(fbRes.data);
+      if (fbRes.status !== 404) return false;
+    }
+
+    // 4. Legacy v1.1 REST fallback (non-bookmark only)
     if (field === 'bookmarked' || String(getLoggedInUserId()) !== uid) return false;
     const path = field === 'retweeted'
       ? 'statuses/' + (wanted ? 'retweet/' : 'unretweet/') + encodeURIComponent(id)
@@ -35828,6 +38020,8 @@
       const ids = new Set();
       for (const link of article.querySelectorAll('a[href*="/status/"]')) {
         if (link.closest('article') !== article || link.origin !== location.origin) continue;
+        const quoteCard = link.parentElement && link.parentElement.closest('[role="link"]');
+        if (quoteCard && quoteCard !== article && article.contains(quoteCard)) continue;
         const match = link.pathname.match(/^\/[^/]+\/status\/(\d+)\/?$/);
         if (match) ids.add(match[1]);
       }
@@ -35942,15 +38136,18 @@
       };
       const onCloseEvt = () => closePopover();
       const scroller = document.querySelector('[data-xenh-masonry-scroller="1"]') || resolveMasonryScrollerEl();
+      const lbSide = anchorBtn.closest('.xenh-mlb-side');
       document.addEventListener('pointerdown', onOutside, true);
       window.addEventListener('keydown', onKey, true);
       window.addEventListener('resize', onCloseEvt);
       scroller?.addEventListener('scroll', onCloseEvt, { passive: true });
+      lbSide?.addEventListener('scroll', onCloseEvt, { passive: true });
       activePopoverCleanup = () => {
         document.removeEventListener('pointerdown', onOutside, true);
         window.removeEventListener('keydown', onKey, true);
         window.removeEventListener('resize', onCloseEvt);
         scroller?.removeEventListener('scroll', onCloseEvt);
+        lbSide?.removeEventListener('scroll', onCloseEvt);
       };
     };
 
@@ -36025,6 +38222,168 @@
       btn.click();
     };
 
+    const userRelationOverrides = new Map(); // `${accountUid}|${authorId}` -> { following?, muting? }
+    const clearUserRelationOverrides = () => userRelationOverrides.clear();
+    const getRelKey = (authorId) => `${getLoggedInUserId() || ''}|${String(authorId || '')}`;
+    const getAuthorRelationState = (targetTweet) => {
+      const aid = String((targetTweet && targetTweet.authorId) || '');
+      const ov = aid ? userRelationOverrides.get(getRelKey(aid)) : null;
+      const following =
+        ov && typeof ov.following === 'boolean'
+          ? ov.following
+          : typeof targetTweet?.authorFollowing === 'boolean'
+            ? targetTweet.authorFollowing
+            : false;
+      const muting =
+        ov && typeof ov.muting === 'boolean'
+          ? ov.muting
+          : typeof targetTweet?.authorMuting === 'boolean'
+            ? targetTweet.authorMuting
+            : false;
+      return { following, muting };
+    };
+    const setAuthorRelationOverride = (authorId, patch) => {
+      const aid = String(authorId || '');
+      if (!aid || !patch) return;
+      const k = getRelKey(aid);
+      const cur = userRelationOverrides.get(k) || {};
+      userRelationOverrides.set(k, { ...cur, ...patch });
+    };
+    const callMuteUserApi = async (action, userId) => {
+      const ownerUid = getLoggedInUserId();
+      const endpoint =
+        action === 'destroy'
+          ? `${location.origin}/i/api/1.1/mutes/users/destroy.json`
+          : `${location.origin}/i/api/1.1/mutes/users/create.json`;
+      const r = await xApi(endpoint, {
+        method: 'POST',
+        contentType: 'application/x-www-form-urlencoded',
+        body: `user_id=${encodeURIComponent(String(userId))}`,
+        expectedAccountUid: ownerUid,
+      });
+      if (r.accountMismatch) return { ok: false, accountMismatch: true, error: r.error };
+      return { ok: Boolean(r.ok), status: r.status, error: r.error || '' };
+    };
+    const buildMoreMenuItems = (targetTweet, { navigate = navigateSpa, extraItems = [] } = {}) => {
+      if (!targetTweet) return [];
+      const items = [];
+      const myUid = getLoggedInUserId();
+      const myHandle = getLoggedInHandle();
+      const isSelf =
+        (myUid && targetTweet.authorId && targetTweet.authorId === myUid) ||
+        (myHandle &&
+          targetTweet.authorHandle &&
+          targetTweet.authorHandle.toLowerCase() === myHandle);
+      if (!isSelf && targetTweet.authorId) {
+        const hLbl = targetTweet.authorHandle
+          ? `@${targetTweet.authorHandle}`
+          : targetTweet.authorName || targetTweet.authorId;
+        const rel = getAuthorRelationState(targetTweet);
+        items.push({
+          icon: rel.following ? ICONS.userUnfollow : ICONS.userFollow,
+          label: rel.following
+            ? t('masonry_unfollow_user', { handle: hLbl })
+            : t('masonry_follow_user', { handle: hLbl }),
+          onSelect: async () => {
+            const cur = getAuthorRelationState(targetTweet);
+            const action = cur.following ? 'destroy' : 'create';
+            const res = await callFollowApi(action, targetTweet.authorId, {
+              screenName: targetTweet.authorHandle || '',
+              name: targetTweet.authorName || '',
+            });
+            if (res && res.ok) {
+              const nextVal = action === 'create';
+              setAuthorRelationOverride(targetTweet.authorId, { following: nextVal });
+              targetTweet.authorFollowing = nextVal;
+              showToast(
+                nextVal
+                  ? t('masonry_followed_toast', { handle: hLbl })
+                  : t('masonry_unfollowed_toast', { handle: hLbl })
+              );
+            } else if (res && res.error) {
+              showToast(res.error);
+            } else {
+              showToast(t('masonry_action_fail'));
+            }
+          },
+        });
+        items.push({
+          icon: ICONS.muteUser,
+          label: rel.muting
+            ? t('masonry_unmute_user', { handle: hLbl })
+            : t('masonry_mute_user', { handle: hLbl }),
+          onSelect: async () => {
+            const cur = getAuthorRelationState(targetTweet);
+            const action = cur.muting ? 'destroy' : 'create';
+            const res = await callMuteUserApi(action, targetTweet.authorId);
+            if (res && res.ok) {
+              const nextVal = action === 'create';
+              setAuthorRelationOverride(targetTweet.authorId, { muting: nextVal });
+              targetTweet.authorMuting = nextVal;
+              showToast(
+                nextVal
+                  ? t('masonry_muted_toast', { handle: hLbl })
+                  : t('masonry_unmuted_toast', { handle: hLbl })
+              );
+            } else if (res && res.error) {
+              showToast(res.error);
+            } else {
+              showToast(t('masonry_action_fail'));
+            }
+          },
+        });
+        const blockInfo = {
+          userId: targetTweet.authorId,
+          screenName: targetTweet.authorHandle,
+          name: targetTweet.authorName,
+        };
+        const alreadyBlocked = isUserBlockedNow(blockInfo);
+        items.push({
+          icon: ICONS.block,
+          label: alreadyBlocked
+            ? t('masonry_unblock_user', { handle: hLbl })
+            : t('masonry_block_user', { handle: hLbl }),
+          danger: !alreadyBlocked,
+          onSelect: async () => {
+            if (isUserBlockedNow(blockInfo)) {
+              await executeUnblockUser(blockInfo);
+            } else {
+              await executeBlockUser(blockInfo, 'manual');
+            }
+          },
+        });
+      }
+      if (Array.isArray(extraItems) && extraItems.length > 0) {
+        for (const ex of extraItems) {
+          if (ex) items.push(ex);
+        }
+      }
+      const cleanUrl = `https://x.com${targetTweet.tweetPath}`;
+      items.push(
+        {
+          icon: ICONS.externalLink,
+          label: t('likes_view_post'),
+          onSelect: () => navigate(targetTweet.tweetPath),
+        },
+        {
+          icon: ICONS.link,
+          label: t('copy_tweet_link'),
+          onSelect: async () => {
+            const ok = await copyText(cleanUrl);
+            showToast(ok ? t('copied_tweet_link') : t('copy_perm_fail'));
+          },
+        },
+        {
+          icon: ICONS.externalLink,
+          label: t('likes_open_new_tab'),
+          onSelect: () => {
+            if (isSafeHttpUrl(cleanUrl)) window.open(cleanUrl, '_blank', 'noopener,noreferrer');
+          },
+        }
+      );
+      return items;
+    };
+
     return {
       reply, cancelReply,
       toggleLike,
@@ -36034,6 +38393,8 @@
       openPopover,
       closePopover,
       buildDownloadBundle,
+      buildMoreMenuItems,
+      clearUserRelationOverrides,
       navigateSpa,
       copyTweetLink: async (tweet) => {
         if (!tweet) return false;
@@ -36528,8 +38889,7 @@
     const syncActionButtons = (cardEl, tweetId) => {
       const v = store.getViewer(tweetId);
       const tw = store.getTweet(tweetId);
-      const rtBtn = cardEl.querySelector('[data-xenh-mc-act="retweet"]');
-      if (rtBtn) {
+      cardEl.querySelectorAll('[data-xenh-mc-act="retweet"]').forEach((rtBtn) => {
         const rted = Boolean(v && v.retweeted);
         rtBtn.classList.toggle('is-retweeted', rted);
         const rtTip = rted ? t('masonry_unrepost') : t('likes_repost_btn');
@@ -36543,29 +38903,45 @@
               : Number(tw && tw.retweetCount) || 0;
           cnt.textContent = formatCompactNumber(n);
         }
-      }
-      const likeBtn = cardEl.querySelector('[data-xenh-mc-act="like"]');
-      if (likeBtn) {
+      });
+      cardEl.querySelectorAll('[data-xenh-mc-act="like"]').forEach((likeBtn) => {
         const liked = Boolean(v && v.favorited);
         likeBtn.classList.toggle('is-liked', liked);
         const likeTip = liked ? t('likes_unlike') : t('likes_like');
         likeBtn.setAttribute('aria-label', likeTip);
         likeBtn.setAttribute('data-xenh-tip', likeTip);
         const ico = likeBtn.querySelector('.xenh-mc-act-ico');
-        if (ico) ico.replaceChildren(createSvgIcon(liked ? ICONS.heartFilled : icons.like, '18.75px'));
+        if (ico) {
+          ico.replaceChildren(
+            createSvgIcon(liked ? ICONS.heartFilled : icons.like, ico.dataset.iconSize || '18.75px')
+          );
+        }
         const cnt = likeBtn.querySelector('.xenh-mc-act-cnt');
         if (cnt) cnt.textContent = v && v.favoriteCount !== null ? formatCompactNumber(v.favoriteCount) : '';
-      }
-      const bmBtn = cardEl.querySelector('[data-xenh-mc-act="bookmark"]');
-      if (bmBtn) {
+      });
+      cardEl.querySelectorAll('[data-xenh-mc-act="bookmark"]').forEach((bmBtn) => {
         const bm = Boolean(v && v.bookmarked);
         bmBtn.classList.toggle('is-bookmarked', bm);
         const bmTip = bm ? t('likes_bm_del') : t('likes_bm_add');
         bmBtn.setAttribute('aria-label', bmTip);
         bmBtn.setAttribute('data-xenh-tip', bmTip);
         const ico = bmBtn.querySelector('.xenh-mc-act-ico');
-        if (ico) ico.replaceChildren(createSvgIcon(bm ? ICONS.bookmarkFilled : icons.bookmark, '18.75px'));
-      }
+        if (ico) {
+          ico.replaceChildren(
+            createSvgIcon(bm ? ICONS.bookmarkFilled : icons.bookmark, ico.dataset.iconSize || '18.75px')
+          );
+        }
+        const cnt = bmBtn.querySelector('.xenh-mc-act-cnt');
+        if (cnt) {
+          const n =
+            v && typeof v.bookmarkCount === 'number'
+              ? v.bookmarkCount
+              : typeof (tw && tw.bookmarkCount) === 'number'
+                ? tw.bookmarkCount
+                : 0;
+          cnt.textContent = formatCompactNumber(n);
+        }
+      });
     };
 
     const prepareImage = (img, src, fallback, near) => {
@@ -37031,59 +39407,7 @@
         moreBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           hideHoverTooltip();
-          const cleanUrl = `https://x.com${targetTweet.tweetPath}`;
-          const items = [
-            {
-              icon: ICONS.externalLink,
-              label: t('likes_view_post'),
-              onSelect: () => actions.navigateSpa(targetTweet.tweetPath),
-            },
-            {
-              icon: ICONS.link,
-              label: t('copy_tweet_link'),
-              onSelect: () => actions.copyTweetLink(targetTweet),
-            },
-            {
-              icon: ICONS.externalLink,
-              label: t('likes_open_new_tab'),
-              onSelect: () => {
-                if (isSafeHttpUrl(cleanUrl)) window.open(cleanUrl, '_blank', 'noopener,noreferrer');
-              },
-            },
-          ];
-          const myUid = getLoggedInUserId();
-          const myHandle = getLoggedInHandle();
-          const isSelf =
-            (myUid && targetTweet.authorId && targetTweet.authorId === myUid) ||
-            (myHandle &&
-              targetTweet.authorHandle &&
-              targetTweet.authorHandle.toLowerCase() === myHandle);
-          if (!isSelf && targetTweet.authorId) {
-            const blockInfo = {
-              userId: targetTweet.authorId,
-              screenName: targetTweet.authorHandle,
-              name: targetTweet.authorName,
-            };
-            const alreadyBlocked = isUserBlockedNow(blockInfo);
-            const hLbl = targetTweet.authorHandle
-              ? `@${targetTweet.authorHandle}`
-              : targetTweet.authorName || targetTweet.authorId;
-            items.push({
-              icon: ICONS.block,
-              label: alreadyBlocked
-                ? t('masonry_unblock_user', { handle: hLbl })
-                : t('masonry_block_user', { handle: hLbl }),
-              danger: !alreadyBlocked,
-              onSelect: async () => {
-                if (isUserBlockedNow(blockInfo)) {
-                  await executeUnblockUser(blockInfo);
-                } else {
-                  await executeBlockUser(blockInfo, 'manual');
-                }
-              },
-            });
-          }
-          actions.openPopover(moreBtn, items);
+          actions.openPopover(moreBtn, actions.buildMoreMenuItems(targetTweet, { navigate: actions.navigateSpa }));
         });
         return moreBtn;
       };
@@ -37515,61 +39839,704 @@
     return { renderCard, buildAuthorInlineLine, buildQuote, buildActionBar, syncActionButtons };
   }
 
-  // Only traverse visible child posts, in conversation order, including collapsed rows.
-  function masonryMediaSequence(store) {
-    const sequence = [];
-    for (const entry of store.getEntries('media')) {
-      const ids = entry.threadTweetIds?.length ? entry.threadTweetIds : [entry.tweetId];
-      for (const id of ids) {
-        const tweet = store.getTweet(id);
-        if (canShowTweet(tweet) && tweet.media?.length) sequence.push({ key: entry.key, tweet });
+  function formatLightboxViewsCount(n) {
+    const num = Number(n) || 0;
+    if (num <= 0) return '';
+    const loc = getActiveLocale();
+    if ((loc === 'zh-CN' || loc === 'zh-TW' || loc === 'ja' || loc === 'ko') && num < 10_000) {
+      try {
+        return num.toLocaleString('en-US');
+      } catch (_) {
+        return String(num);
       }
     }
-    return sequence;
+    if (num < 1_000) return String(num);
+    return formatCompactNumber(num);
   }
 
-  function bindPreviewZoom(stage, image) {
-    let scale = 1, x = 0, y = 0, drag = null;
+  const tweetDetailCache = new Map(); // cacheKey -> { ts, data }
+  const TWEET_DETAIL_CACHE_TTL_MS = 120_000;
+  const TWEET_DETAIL_CACHE_MAX = 30;
+
+  function convertRawDetailTweet(rawTweet, { trimReplyPrefix = false } = {}) {
+    const model = parseSingleTweetModel(rawTweet, 0);
+    if (!model) return null;
+    const unwrapped = unwrapTweetResultObj(rawTweet) || rawTweet;
+    const persp = (unwrapped && unwrapped.perspective) || {};
+    const legacy = (unwrapped && unwrapped.legacy) || {};
+    const details = (unwrapped && unwrapped.details) || {};
+    model.favorited =
+      typeof persp.favorited === 'boolean'
+        ? persp.favorited
+        : typeof legacy.favorited === 'boolean'
+          ? legacy.favorited
+          : false;
+    if (trimReplyPrefix && !model.isNoteTweet && model.rawText) {
+      const dtr = details.display_text_range || legacy.display_text_range;
+      if (Array.isArray(dtr) && dtr.length >= 2 && Number(dtr[0]) > 0) {
+        try {
+          const chars = Array.from(String(model.rawText));
+          const start = Math.max(0, Math.min(chars.length, Number(dtr[0]) || 0));
+          const end = Math.max(start, Math.min(chars.length, Number(dtr[1]) || chars.length));
+          const sliced = chars.slice(start, end).join('').trim();
+          if (sliced) model.rawText = sliced;
+        } catch (_) {}
+      }
+    }
+    const converted = normalizeLegacyTweetToMasonry(model, 'detail');
+    if (!converted || !converted.tweet) return null;
+    return {
+      tweet: converted.tweet,
+      viewer: converted.viewer,
+    };
+  }
+
+  function parseTweetDetailPayload(data, focalTweetId) {
+    const focalIdStr = String(focalTweetId || '');
+    const out = {
+      focal: null,
+      threads: [], // [{ id, items: [{ tweet, viewer }], moreCursor: { value, label } | null }]
+      moduleAdds: [], // [{ moduleEntryId, items: [{ tweet, viewer }], moreCursor }]
+      bottomCursor: '',
+      bottomCursorType: '',
+      bottomCursorLabel: '',
+      bottomCursorIsShowMore: false,
+      terminatedBottom: false,
+      sawRelatedModule: false,
+    };
+    if (!data || typeof data !== 'object') return out;
+
+    const mergeFocal = (candidate) => {
+      if (!candidate || !candidate.tweet) return;
+      if (!out.focal) {
+        out.focal = candidate;
+        return;
+      }
+      const curT = out.focal.tweet;
+      const newT = candidate.tweet;
+      if (newT.replyCount > curT.replyCount) curT.replyCount = newT.replyCount;
+      if (newT.retweetCount > curT.retweetCount) curT.retweetCount = newT.retweetCount;
+      if (newT.viewsCount > curT.viewsCount) curT.viewsCount = newT.viewsCount;
+      if (newT.quoteCount > curT.quoteCount) curT.quoteCount = newT.quoteCount;
+      if (typeof newT.authorFollowing === 'boolean') curT.authorFollowing = newT.authorFollowing;
+      if (typeof newT.authorMuting === 'boolean') curT.authorMuting = newT.authorMuting;
+      if (typeof newT.bookmarkCount === 'number' && (curT.bookmarkCount === null || newT.bookmarkCount > curT.bookmarkCount)) {
+        curT.bookmarkCount = newT.bookmarkCount;
+      }
+      if (candidate.viewer && out.focal.viewer) {
+        if (typeof candidate.viewer.bookmarkCount === 'number' && out.focal.viewer.bookmarkCount === null) {
+          out.focal.viewer.bookmarkCount = candidate.viewer.bookmarkCount;
+        }
+        if (typeof candidate.viewer.favoriteCount === 'number' && out.focal.viewer.favoriteCount === null) {
+          out.focal.viewer.favoriteCount = candidate.viewer.favoriteCount;
+        }
+      }
+    };
+
+    const directFocal = data?.data?.tweet_result_by_rest_id?.result;
+    if (directFocal) {
+      mergeFocal(convertRawDetailTweet(directFocal, { trimReplyPrefix: false }));
+    }
+
+    const tl =
+      data?.data?.threaded_conversation_with_injections_v2 ||
+      data?.data?.tweet_detail?.timeline ||
+      null;
+    const instructions = (tl && (tl.instructions || tl.timeline?.instructions)) || [];
+    if (!Array.isArray(instructions)) return out;
+
+    const isFilteredRelatedId = (eid) =>
+      /(?:tweetdetailrelatedtweets|discover|related|who-to-follow|promoted|label-)/i.test(String(eid || ''));
+    const isRelatedDiscoverId = (eid) =>
+      /(?:tweetdetailrelatedtweets|discover|related)/i.test(String(eid || ''));
+    const isShowMoreCursorType = (cType) =>
+      /^(ShowMore|ShowMoreThreads|ShowMoreThreadsPrompt)$/i.test(String(cType || ''));
+    const recordBottomCursor = (val, cursorType, label) => {
+      if (!val) return;
+      const isShowMore = isShowMoreCursorType(cursorType);
+      if (out.bottomCursorIsShowMore && !isShowMore) return;
+      out.bottomCursor = val;
+      out.bottomCursorType = String(cursorType || '');
+      out.bottomCursorLabel = String(label || '');
+      out.bottomCursorIsShowMore = isShowMore;
+    };
+
+    const parseItemContent = (ic) => {
+      if (!ic || typeof ic !== 'object') return null;
+      const icType = ic.itemType || ic.__typename || '';
+      if (icType === 'TimelineTimelineCursor') {
+        const val = String(ic.value || '');
+        if (!val) return null;
+        const cType = String(ic.cursorType || ic.cursor_type || '');
+        const label = String(
+          ic.displayTreatment?.actionText ||
+            ic.display_treatment?.action_text ||
+            ic.display_treatment?.actionText ||
+            ''
+        );
+        return { kind: 'cursor', cursorType: cType, value: val, label };
+      }
+      if (ic.promotedMetadata || ic.promoted_metadata) return null;
+      const rawTw = ic.tweet_results?.result || ic.tweetResult?.result || null;
+      if (!rawTw || rawTw.__typename === 'TweetTombstone') return null;
+      const rawId = String((unwrapTweetResultObj(rawTw) || rawTw)?.rest_id || '');
+      const parsed = convertRawDetailTweet(rawTw, { trimReplyPrefix: rawId !== focalIdStr });
+      if (!parsed) return null;
+      return { kind: 'tweet', ...parsed };
+    };
+
+    for (const instr of instructions) {
+      if (!instr || typeof instr !== 'object') continue;
+      const iType = instr.type || instr.__typename || '';
+
+      if (iType === 'TimelineTerminateTimeline') {
+        const dir = String(instr.direction || '').toLowerCase();
+        if (dir === 'bottom' || dir === 'topandbottom') out.terminatedBottom = true;
+        continue;
+      }
+
+      if (iType === 'TimelineAddToModule') {
+        const modId = String(instr.moduleEntryId || instr.module_entry_id || '');
+        const modItems = Array.isArray(instr.moduleItems || instr.module_items)
+          ? instr.moduleItems || instr.module_items
+          : [];
+        const items = [];
+        let moreCursor = null;
+        for (const mi of modItems) {
+          const ic = mi?.item?.itemContent || mi?.item?.content || null;
+          const res = parseItemContent(ic);
+          if (!res) continue;
+          if (res.kind === 'tweet') {
+            if (res.tweet.id !== focalIdStr) items.push({ tweet: res.tweet, viewer: res.viewer });
+          } else if (res.kind === 'cursor') {
+            moreCursor = { value: res.value, label: res.label };
+          }
+        }
+        if (items.length > 0 || moreCursor) {
+          out.moduleAdds.push({ moduleEntryId: modId, items, moreCursor });
+        }
+        continue;
+      }
+
+      const entries = Array.isArray(instr.entries) ? instr.entries : [];
+      for (const entry of entries) {
+        if (!entry || typeof entry !== 'object') continue;
+        const eid = String(entry.entryId || entry.entry_id || '');
+        if (isFilteredRelatedId(eid)) {
+          if (isRelatedDiscoverId(eid)) out.sawRelatedModule = true;
+          continue;
+        }
+        const content = entry.content;
+        if (!content || typeof content !== 'object') continue;
+        const cType = content.entryType || content.__typename || '';
+
+        if (cType === 'TimelineTimelineCursor') {
+          const cursorType = String(content.cursorType || content.cursor_type || '');
+          const val = String(content.value || '');
+          const label = String(
+            content.displayTreatment?.actionText ||
+              content.display_treatment?.action_text ||
+              content.display_treatment?.actionText ||
+              ''
+          );
+          if (val && /^(Bottom|ShowMore|ShowMoreThreads|ShowMoreThreadsPrompt)$/i.test(cursorType)) {
+            recordBottomCursor(val, cursorType, label);
+          }
+          continue;
+        }
+
+        if (cType === 'TimelineTimelineModule') {
+          const modItems = Array.isArray(content.items) ? content.items : [];
+          const items = [];
+          let moreCursor = null;
+          for (const mi of modItems) {
+            const miId = String(mi?.entryId || mi?.entry_id || '');
+            if (isFilteredRelatedId(miId)) {
+              if (isRelatedDiscoverId(miId)) out.sawRelatedModule = true;
+              continue;
+            }
+            const ic = mi?.item?.itemContent || mi?.item?.content || null;
+            const res = parseItemContent(ic);
+            if (!res) continue;
+            if (res.kind === 'tweet') {
+              if (res.tweet.id === focalIdStr) {
+                mergeFocal({ tweet: res.tweet, viewer: res.viewer });
+              } else {
+                items.push({ tweet: res.tweet, viewer: res.viewer });
+              }
+            } else if (res.kind === 'cursor') {
+              moreCursor = { value: res.value, label: res.label };
+            }
+          }
+          if (items.length > 0) {
+            out.threads.push({ id: eid || `thread-${items[0].tweet.id}`, items, moreCursor });
+          }
+          continue;
+        }
+
+        if (cType === 'TimelineTimelineItem') {
+          const ic = content.itemContent || content.content || null;
+          const res = parseItemContent(ic);
+          if (!res) continue;
+          if (res.kind === 'cursor') {
+            if (/^(Bottom|ShowMore|ShowMoreThreads|ShowMoreThreadsPrompt)$/i.test(res.cursorType) && res.value) {
+              recordBottomCursor(res.value, res.cursorType, res.label);
+            }
+          } else if (res.kind === 'tweet') {
+            if (res.tweet.id === focalIdStr) {
+              mergeFocal({ tweet: res.tweet, viewer: res.viewer });
+            } else {
+              out.threads.push({
+                id: eid || `reply-${res.tweet.id}`,
+                items: [{ tweet: res.tweet, viewer: res.viewer }],
+                moreCursor: null,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    if (!out.bottomCursorIsShowMore && (out.terminatedBottom || out.sawRelatedModule)) {
+      out.bottomCursor = '';
+      out.bottomCursorLabel = '';
+      out.bottomCursorType = '';
+    }
+
+    return out;
+  }
+
+  async function fetchTweetDetailReplies({
+    tweetId,
+    cursor = '',
+    rankingMode = 'Relevance',
+    withFocalTweet = true,
+    expectedAccountUid = '',
+    bypassCache = false,
+  }) {
+    const tid = String(tweetId || '').trim();
+    if (!tid) return { ok: false, error: 'Missing tweetId' };
+    const uid = expectedAccountUid || getLoggedInUserId() || '';
+    const isInitial = !cursor;
+    const cacheKey = `${uid}|${tid}|${rankingMode}`;
+    if (isInitial && !bypassCache) {
+      const hit = tweetDetailCache.get(cacheKey);
+      if (hit && Date.now() - hit.ts < TWEET_DETAIL_CACHE_TTL_MS) {
+        return { ok: true, parsed: hit.data, fromCache: true };
+      }
+    }
+
+    const requestXweb = async () => {
+      const meta = state.likesQueryMeta && state.likesQueryMeta.TweetDetail;
+      const queryId =
+        (meta && meta.isXweb && meta.queryId) || DEFAULT_XWEB_TWEET_DETAIL_GQL_ID;
+      const base =
+        (meta && meta.isXweb && meta.base) ||
+        (state.capturedGqlBase && /:\/\/api\.(?:x|twitter)\.com\/graphql/i.test(state.capturedGqlBase)
+          ? state.capturedGqlBase
+          : 'https://api.x.com/graphql');
+      const variables = {
+        ...getRelayPvVars(),
+        cursor: cursor || null,
+        focalTweetId: tid,
+        rankingMode: rankingMode || null,
+        withFocalTweet: Boolean(withFocalTweet),
+      };
+      let res = null;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const params = new URLSearchParams();
+        params.set('variables', JSON.stringify(variables));
+        const url = `${base}/${queryId}/TweetDetail?${params.toString()}`;
+        res = await xApi(url, {
+          contentType: 'application/json',
+          timeoutMs: 15_000,
+          expectedAccountUid: uid,
+        });
+        if (res.ok || res.status !== 422) break;
+        const missing = extractMissingRelayVarsFrom422(res, variables, { allowGenericVars: true });
+        if (!missing) break;
+        Object.assign(variables, missing);
+        captureRelayPvVarsFromObject(missing);
+      }
+      return res;
+    };
+
+    const requestClassic = async (forceRescan) => {
+      if (forceRescan) scanWebpackForLikesQueryIds(true);
+      const meta = state.likesQueryMeta && state.likesQueryMeta.TweetDetail;
+      const classicId =
+        (meta && !meta.isXweb && meta.queryId) ||
+        (state.likesActionQueryIds.TweetDetail && !(meta && meta.isXweb)
+          ? state.likesActionQueryIds.TweetDetail
+          : '') ||
+        DEFAULT_LIKES_GQL_IDS.TweetDetail;
+      const base = `${location.origin}/i/api/graphql`;
+      const variables = {
+        focalTweetId: tid,
+        with_rux_injections: false,
+        rankingMode: rankingMode || 'Relevance',
+        includePromotedContent: false,
+        withCommunity: true,
+        withQuickPromoteEligibilityTweetFields: true,
+        withBirdwatchNotes: true,
+        withVoice: true,
+        ...(cursor ? { cursor } : {}),
+      };
+      const params = new URLSearchParams();
+      params.set('variables', JSON.stringify(variables));
+      params.set('features', buildLikesTimelineFeaturesJson());
+      params.set('fieldToggles', buildLikesTimelineFieldTogglesJson());
+      const url = `${base}/${classicId}/TweetDetail?${params.toString()}`;
+      return xApi(url, {
+        contentType: 'application/json',
+        timeoutMs: 15_000,
+        expectedAccountUid: uid,
+      });
+    };
+
+    const preferXweb =
+      isNewXWebFrontend() || Boolean(state.likesQueryMeta?.TweetDetail?.isXweb);
+    let r = preferXweb ? await requestXweb() : await requestClassic(false);
+
+    if (!r.ok && (r.status === 404 || r.status === 400 || r.status === 422)) {
+      if (preferXweb) {
+        if (r.status === 404 || r.status === 400) {
+          if (state.likesQueryMeta?.TweetDetail?.isXweb) delete state.likesQueryMeta.TweetDetail;
+        }
+        const healed = await scanXWebScriptsForQueryIds(['TweetDetail'], true);
+        if (healed && healed.TweetDetail) r = await requestXweb();
+        if (!r.ok) r = await requestClassic(true);
+      } else {
+        r = await requestClassic(true);
+        if (!r.ok) {
+          const healed = await scanXWebScriptsForQueryIds(['TweetDetail'], false);
+          if (healed && healed.TweetDetail) r = await requestXweb();
+        }
+      }
+    }
+
+    if (!r || !r.ok || !r.data) {
+      return { ok: false, status: (r && r.status) || 0, error: t('masonry_lb_replies_fail') };
+    }
+    const parsed = parseTweetDetailPayload(r.data, tid);
+    if (isInitial) {
+      if (tweetDetailCache.size >= TWEET_DETAIL_CACHE_MAX) {
+        const oldestKey = tweetDetailCache.keys().next().value;
+        if (oldestKey) tweetDetailCache.delete(oldestKey);
+      }
+      tweetDetailCache.set(cacheKey, { ts: Date.now(), data: parsed });
+    }
+    return { ok: true, parsed };
+  }
+
+  async function postInlineReplyTweet({ replyToTweetId, text, expectedAccountUid = '' }) {
+    const bodyText = String(text || '').trim();
+    const targetId = String(replyToTweetId || '').trim();
+    if (!bodyText || !targetId) return { ok: false };
+    const uid = expectedAccountUid || getLoggedInUserId() || '';
+    if (!uid) return { ok: false };
+
+    const sendXweb = async () => {
+      const meta = state.likesQueryMeta && state.likesQueryMeta.CreateTweet;
+      const queryId =
+        (meta && meta.isXweb && meta.queryId) || DEFAULT_XWEB_CREATE_TWEET_GQL_ID;
+      const base =
+        (meta && meta.isXweb && meta.base) ||
+        (state.capturedGqlBase && /:\/\/api\.(?:x|twitter)\.com\/graphql/i.test(state.capturedGqlBase)
+          ? state.capturedGqlBase
+          : 'https://api.x.com/graphql');
+      const variables = {
+        ...getRelayPvVars(),
+        tweet_text: bodyText,
+        reply: { in_reply_to_tweet_id: targetId, exclude_reply_user_ids: [] },
+        media: { media_entities: [], possibly_sensitive: false },
+        semantic_annotation_ids: [],
+        isEdit: false,
+      };
+      // Prefer x-web's native Relay network so x-client-transaction-id and session binding are attached
+      // (direct xApi without them is rejected by X with fake code 344 daily-limit error).
+      const env = findLiveRelayEnvForAction();
+      if (env) {
+        const relayRes = await executeXwebRelayMutation(
+          env,
+          { id: queryId, name: 'CreateTweet', operationKind: 'mutation', metadata: {}, text: null },
+          variables
+        );
+        if (relayRes.ok || (relayRes.status && relayRes.status !== 404)) return relayRes;
+      }
+      let res = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        res = await xApi(`${base}/${queryId}/CreateTweet`, {
+          method: 'POST',
+          contentType: 'application/json',
+          body: JSON.stringify({ variables, queryId }),
+          timeoutMs: 15_000,
+          expectedAccountUid: uid,
+        });
+        if (res.ok || res.status !== 422) break;
+        const missing = extractMissingRelayVarsFrom422(res, variables, { allowGenericVars: true });
+        if (!missing) break;
+        Object.assign(variables, missing);
+        captureRelayPvVarsFromObject(missing);
+      }
+      return res;
+    };
+
+    const sendClassic = async (forceRescan) => {
+      if (forceRescan) scanWebpackForLikesQueryIds(true);
+      const meta = state.likesQueryMeta && state.likesQueryMeta.CreateTweet;
+      const queryId =
+        (meta && !meta.isXweb && meta.queryId) ||
+        (state.likesActionQueryIds.CreateTweet && !(meta && meta.isXweb)
+          ? state.likesActionQueryIds.CreateTweet
+          : '') ||
+        DEFAULT_LIKES_GQL_IDS.CreateTweet;
+      const base = `${location.origin}/i/api/graphql`;
+      const variables = {
+        tweet_text: bodyText,
+        reply: { in_reply_to_tweet_id: targetId, exclude_reply_user_ids: [] },
+        dark_request: false,
+        media: { media_entities: [], possibly_sensitive: false },
+        semantic_annotation_ids: [],
+      };
+      let featuresObj = {};
+      try {
+        featuresObj = JSON.parse(buildLikesTimelineFeaturesJson());
+      } catch (_) {}
+      return xApi(`${base}/${queryId}/CreateTweet`, {
+        method: 'POST',
+        contentType: 'application/json',
+        body: JSON.stringify({ variables, features: featuresObj, queryId }),
+        timeoutMs: 15_000,
+        expectedAccountUid: uid,
+      });
+    };
+
+    const preferXweb =
+      isNewXWebFrontend() || Boolean(state.likesQueryMeta?.CreateTweet?.isXweb);
+    let r = preferXweb ? await sendXweb() : await sendClassic(false);
+    if (!r.ok && r.status === 404) {
+      if (preferXweb) {
+        if (state.likesQueryMeta?.CreateTweet?.isXweb) delete state.likesQueryMeta.CreateTweet;
+        const healed = await scanXWebScriptsForQueryIds(['CreateTweet'], true);
+        if (healed && healed.CreateTweet) r = await sendXweb();
+      } else {
+        r = await sendClassic(true);
+      }
+    }
+    if (!r || !r.ok || !r.data || hasGraphqlErrors(r.data)) {
+      return { ok: false, status: (r && r.status) || 0 };
+    }
+    const rawCreated = r.data?.data?.create_tweet?.tweet_results?.result || null;
+    const created = rawCreated ? convertRawDetailTweet(rawCreated, { trimReplyPrefix: true }) : null;
+    return { ok: true, created };
+  }
+
+  function formatNativePostTimestamp(createdAtVal) {
+    if (!createdAtVal && createdAtVal !== 0) return '';
+    let d;
+    if (typeof createdAtVal === 'number') {
+      d = new Date(createdAtVal);
+    } else if (/^\d{10,16}$/.test(String(createdAtVal).trim())) {
+      const n = Number(String(createdAtVal).trim());
+      d = new Date(n < 1e12 ? n * 1000 : n);
+    } else {
+      d = new Date(createdAtVal);
+    }
+    if (Number.isNaN(d.getTime())) return '';
+    const pad2 = (x) => String(x).padStart(2, '0');
+    const loc = getActiveLocale();
+    if (loc === 'zh-CN' || loc === 'zh-TW' || loc === 'ja') {
+      return `${pad2(d.getHours())}:${pad2(d.getMinutes())} · ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+    }
+    if (loc === 'ko') {
+      const h = d.getHours();
+      const ampm = h < 12 ? '오전' : '오후';
+      const h12 = h % 12 || 12;
+      return `${ampm} ${h12}:${pad2(d.getMinutes())} · ${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`;
+    }
+    try {
+      const tStr = d.toLocaleTimeString(loc, { hour: 'numeric', minute: '2-digit' });
+      const dStr = d.toLocaleDateString(loc, { month: 'short', day: 'numeric', year: 'numeric' });
+      return `${tStr} · ${dStr}`;
+    } catch (_) {
+      return `${pad2(d.getHours())}:${pad2(d.getMinutes())} · ${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    }
+  }
+
+  function sampleLoggedInUserAvatar() {
+    try {
+      const acctBtn =
+        document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]') ||
+        document.querySelector(
+          'button[aria-label="账号菜单"], button[aria-label="帳號選單"], button[aria-label="Account menu" i], button[aria-label="アカウントメニュー"], button[aria-label="계정 메뉴"], button[aria-label="Menú de cuenta" i]'
+        );
+      const img = acctBtn && acctBtn.querySelector('img[src*="profile_images"]');
+      if (img && img.src) return img.src;
+      const myHandle = typeof getLoggedInHandle === 'function' ? getLoggedInHandle() : '';
+      if (myHandle) {
+        const navImg = document.querySelector(`header a[href="/${myHandle}"] img[src*="profile_images"]`);
+        if (navImg && navImg.src) return navImg.src;
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  function bindNativePhotoZoom(slideEl, photoBox, image, { onZoomIn } = {}) {
+    let scale = 1;
+    let tx = 0;
+    let ty = 0;
+    let drag = null;
+    let suppressNextClick = false;
+    const DRAG_THRESHOLD = 5;
+
+    const getBounds = (s) => {
+      const sw = slideEl.clientWidth || 1;
+      const sh = slideEl.clientHeight || 1;
+      const bw = photoBox.offsetWidth || image.offsetWidth || sw;
+      const bh = photoBox.offsetHeight || image.offsetHeight || sh;
+      return {
+        sw,
+        sh,
+        bw,
+        bh,
+        maxX: Math.max(0, (bw * s - sw) / 2),
+        maxY: Math.max(0, (bh * s - sh) / 2),
+      };
+    };
+
     const clamp = (n, bound) => Math.max(-bound, Math.min(bound, n));
-    const paint = () => {
-      x = clamp(x, Math.max(0, (image.offsetWidth * scale - stage.clientWidth) / 2));
-      y = clamp(y, Math.max(0, (image.offsetHeight * scale - stage.clientHeight) / 2));
-      image.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')';
-      image.style.cursor = scale > 1 ? 'grab' : 'zoom-in';
+
+    const paint = ({ animate = false, panning = false } = {}) => {
+      const b = getBounds(scale);
+      if (scale <= 1.001) {
+        scale = 1;
+        tx = 0;
+        ty = 0;
+      } else {
+        tx = clamp(tx, b.maxX);
+        ty = clamp(ty, b.maxY);
+      }
+      if (animate && !prefersReducedMotion()) {
+        photoBox.removeAttribute('data-interacting');
+      } else {
+        photoBox.setAttribute('data-interacting', '1');
+      }
+      photoBox.style.transformOrigin = '50% 50%';
+      photoBox.style.transform =
+        scale === 1 ? 'translate3d(0px, 0px, 0px) scale(1)' : `translate3d(${tx}px, ${ty}px, 0px) scale(${scale})`;
+      if (scale > 1) {
+        photoBox.dataset.zoom = panning ? 'panning' : 'zoomed';
+      } else {
+        delete photoBox.dataset.zoom;
+      }
     };
-    const zoom = (value, event) => {
-      const rect = stage.getBoundingClientRect();
-      const next = Math.max(1, Math.min(8, value));
-      const factor = next / scale;
-      x = x * factor + (event ? event.clientX - rect.left - rect.width / 2 : 0) * (1 - factor);
-      y = y * factor + (event ? event.clientY - rect.top - rect.height / 2 : 0) * (1 - factor);
-      scale = next;
-      paint();
+
+    const setZoom = (nextScale, event, { animate = false } = {}) => {
+      const clamped = Math.max(1, Math.min(6, nextScale));
+      const wasZoomed = scale > 1;
+      if (clamped <= 1.01) {
+        scale = 1;
+        tx = 0;
+        ty = 0;
+        paint({ animate });
+        return;
+      }
+      const rect = slideEl.getBoundingClientRect();
+      const factor = clamped / scale;
+      const cx = event ? event.clientX - rect.left - rect.width / 2 : 0;
+      const cy = event ? event.clientY - rect.top - rect.height / 2 : 0;
+      tx = tx * factor + cx * (1 - factor);
+      ty = ty * factor + cy * (1 - factor);
+      scale = clamped;
+      paint({ animate });
+      if (!wasZoomed && typeof onZoomIn === 'function') onZoomIn();
     };
+
+    const computeClickScale = () => {
+      const r = image.getBoundingClientRect();
+      if (image.naturalWidth > 0 && r.width > 0) {
+        const natRatio = Math.max(image.naturalWidth / r.width, image.naturalHeight / r.height);
+        return Math.max(2, Math.min(3.5, natRatio > 1.35 ? natRatio : 2.2));
+      }
+      return 2.2;
+    };
+
     image.draggable = false;
-    image.style.touchAction = 'none';
-    image.style.cursor = 'zoom-in';
-    image.addEventListener('dblclick', e => zoom(scale > 1 ? 1 : 2.5, e));
-    image.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || scale <= 1) return;
-      image.setPointerCapture(e.pointerId);
-      drag = { id: e.pointerId, x: e.clientX - x, y: e.clientY - y };
+    image.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.pointerType === 'touch') return;
+      if (scale <= 1) {
+        drag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, baseX: tx, baseY: ty, moved: false, canPan: false };
+        return;
+      }
+      e.preventDefault();
+      try {
+        image.setPointerCapture(e.pointerId);
+      } catch (_) {}
+      drag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, baseX: tx, baseY: ty, moved: false, canPan: true };
     });
-    image.addEventListener('pointermove', e => {
-      if (drag?.id !== e.pointerId) return;
-      x = e.clientX - drag.x;
-      y = e.clientY - drag.y;
-      paint();
+
+    image.addEventListener('pointermove', (e) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      if (!drag.moved && Math.hypot(dx, dy) > DRAG_THRESHOLD) {
+        drag.moved = true;
+      }
+      if (!drag.canPan || !drag.moved) return;
+      tx = drag.baseX + dx;
+      ty = drag.baseY + dy;
+      paint({ animate: false, panning: true });
     });
-    image.addEventListener('lostpointercapture', () => { drag = null; });
-    return (ratio, event) => zoom(scale * ratio, event);
+
+    const endDrag = (e) => {
+      if (!drag || (e && e.pointerId !== undefined && drag.id !== e.pointerId)) return;
+      const wasMoved = drag.moved;
+      const wasPanning = drag.canPan && drag.moved;
+      drag = null;
+      if (wasPanning) paint({ animate: false, panning: false });
+      if (wasMoved) suppressNextClick = true;
+    };
+
+    image.addEventListener('pointerup', endDrag);
+    image.addEventListener('pointercancel', endDrag);
+    image.addEventListener('lostpointercapture', () => {
+      if (drag) {
+        if (drag.canPan && drag.moved) paint({ animate: false, panning: false });
+        drag = null;
+      }
+    });
+
+    image.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (scale > 1) {
+        setZoom(1, e, { animate: true });
+      } else {
+        setZoom(computeClickScale(), e, { animate: true });
+      }
+    });
+
+    return {
+      zoomBy: (ratio, event) => {
+        if (ratio === 0) setZoom(1, event, { animate: true });
+        else setZoom(scale * ratio, event, { animate: false });
+      },
+      reset: (animate = false) => setZoom(1, null, { animate }),
+      reclamp: () => {
+        if (scale > 1) paint({ animate: false });
+      },
+      isZoomed: () => scale > 1,
+    };
   }
 
   function createSplitLightbox({ store, media, actions, cardRenderer }) {
     let overlay = null;
     let opener = null;
-    let zoom = null;
-    let sequence = null;
     let currentEntryKey = '';
     let currentTweetIdOverride = '';
     let currentMediaIdx = 0;
@@ -37577,9 +40544,11 @@
     let activeVideo = null;
     let unsubStore = null;
     let keyHandler = null;
-    let origLoaded = false;
-
-    const getMediaEntries = () => sequence ||= masonryMediaSequence(store);
+    let resizeHandler = null;
+    let sideHidden = false;
+    let slideZoomers = [];
+    let slideOrigUpgraders = [];
+    let renderedTweetKey = '';
 
     const resolveMediaTweetForEntry = (entry, overrideTid = '') => {
       if (!entry) return null;
@@ -37607,142 +40576,302 @@
       const entry = store.getEntry(currentEntryKey);
       const tweet = resolveMediaTweetForEntry(entry, currentTweetIdOverride);
       const list = tweet && Array.isArray(tweet.media) ? tweet.media : [];
-      const m = list[currentMediaIdx] || list[0] || null;
-      return { entry, tweet, list, m };
+      const idx = Math.max(0, Math.min(currentMediaIdx, Math.max(0, list.length - 1)));
+      const m = list[idx] || null;
+      return { entry, tweet, list, m, idx };
     };
 
-    const neighbor = (dir) => {
-      const { tweet, list } = getCurrentContext();
-      if (!tweet) return null;
-      const idx = currentMediaIdx + dir;
-      if (list[idx]) return { key: currentEntryKey, tweet, idx };
-      const entries = getMediaEntries();
-      const pos = entries.findIndex(row => row.key === currentEntryKey && row.tweet.id === tweet.id);
-      const next = pos < 0 ? null : entries[pos + dir];
-      return next && { ...next, idx: dir > 0 ? 0 : next.tweet.media.length - 1 };
-    };
+    const getActiveZoomer = () => slideZoomers[currentMediaIdx] || null;
 
-    const step = (dir) => {
-      const next = neighbor(dir);
-      if (!next) return;
-      currentEntryKey = next.key;
-      currentTweetIdOverride = next.tweet.id;
-      currentMediaIdx = next.idx;
-      origLoaded = false;
-      renderSession();
-    };
-
-    const preloadNeighbor = (dir) => {
-      const next = neighbor(dir);
-      const targetMedia = next?.tweet.media[next.idx];
-      if (targetMedia && targetMedia.type === 'photo' && (targetMedia.displayUrl || targetMedia.poster)) {
-        const pre = new Image();
-        pre.decoding = 'async';
-        pre.src = targetMedia.displayUrl || targetMedia.poster;
+    const syncAllActionBars = () => {
+      if (overlay && currentTweetIdOverride) {
+        cardRenderer.syncActionButtons(overlay, currentTweetIdOverride);
       }
     };
 
-    const syncSidebarViewer = () => {
-      if (overlay) cardRenderer.syncActionButtons(overlay, currentTweetIdOverride);
-    };
+    const buildLightboxActionBar = (tweet, { variant = 'bottom', mediaIndex = 0 } = {}) => {
+      const hiddenBtns = (state.config && state.config.hiddenTweetButtons) || {};
+      const icons = isNewXWebFrontend() ? NEW_X_TWEET_ICONS : CLASSIC_X_TWEET_ICONS;
+      const actBar = document.createElement('div');
+      actBar.className = 'xenh-mc-actions';
+      actBar.setAttribute('role', 'group');
 
-    const close = ({ immediate = false, navigateBack = true } = {}) => {
-      if (!overlay) return;
-      ++loadSeq;
-      sequence = zoom = null;
-      actions.closePopover();
-      if (activeVideo) {
-        media.releaseLightbox(activeVideo);
-        activeVideo = null;
-      } else {
-        media.releaseLightbox(null);
-      }
-      if (keyHandler) {
-        window.removeEventListener('keydown', keyHandler, true);
-        keyHandler = null;
-      }
-      if (unsubStore) {
-        unsubStore();
-        unsubStore = null;
-      }
-      const targetOverlay = overlay;
-      overlay = null;
-      targetOverlay.inert = true;
-      if (!immediate) targetOverlay.style.pointerEvents = 'none';
-      dismissOverlayWithMotion(targetOverlay, { immediate, durationMs: 130 });
-      if (navigateBack && opener?.isConnected) opener.focus({ preventScroll: true });
-      opener = null;
-    };
-
-    const renderSession = () => {
-      if (!overlay) return;
-      const { tweet, list, m } = getCurrentContext();
-      if (!tweet || !m) {
+      const navigateAndClose = (path) => {
         close({ immediate: true, navigateBack: false });
-        return;
+        actions.navigateSpa(path);
+      };
+
+      const appendSlot = (tbtnKey, btn) => {
+        const slot = document.createElement('div');
+        slot.className = 'xenh-mc-act-slot';
+        slot.setAttribute('data-xenh-tbtn', tbtnKey);
+        slot.appendChild(btn);
+        actBar.appendChild(slot);
+      };
+
+      if (!hiddenBtns.reply) {
+        const replyBtn = document.createElement('button');
+        replyBtn.type = 'button';
+        replyBtn.className = 'xenh-mc-act has-count';
+        replyBtn.setAttribute('data-xenh-mc-act', 'reply');
+        replyBtn.setAttribute('aria-label', t('masonry_reply'));
+        replyBtn.setAttribute('data-xenh-tip', t('masonry_reply'));
+        const rIco = document.createElement('span');
+        rIco.className = 'xenh-mc-act-ico';
+        rIco.dataset.iconSize = '20px';
+        rIco.appendChild(createSvgIcon(icons.reply, '20px'));
+        const rCnt = document.createElement('span');
+        rCnt.className = 'xenh-mc-act-cnt';
+        rCnt.textContent = formatCompactNumber(tweet.replyCount);
+        replyBtn.append(rIco, rCnt);
+        replyBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const compInputEl = overlay && overlay.querySelector('.xenh-mlb-composer-input');
+          if (compInputEl && getLoggedInUserId()) {
+            if (sideHidden) {
+              sideHidden = false;
+              syncSideToggleBtn();
+            }
+            compInputEl.focus();
+            compInputEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            return;
+          }
+          close({ immediate: true, navigateBack: false });
+          actions.reply(tweet);
+        });
+        appendSlot('reply', replyBtn);
       }
-      const seq = ++loadSeq;
+
+      if (!hiddenBtns.retweet) {
+        const rtBtn = document.createElement('button');
+        rtBtn.type = 'button';
+        rtBtn.className = 'xenh-mc-act has-count is-retweet';
+        rtBtn.setAttribute('data-xenh-mc-act', 'retweet');
+        rtBtn.setAttribute('aria-haspopup', 'menu');
+        rtBtn.setAttribute('aria-expanded', 'false');
+        const rtIco = document.createElement('span');
+        rtIco.className = 'xenh-mc-act-ico';
+        rtIco.dataset.iconSize = '20px';
+        rtIco.appendChild(createSvgIcon(icons.retweet, '20px'));
+        const rtCnt = document.createElement('span');
+        rtCnt.className = 'xenh-mc-act-cnt';
+        rtBtn.append(rtIco, rtCnt);
+        rtBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          hideHoverTooltip();
+          const curV = store.getViewer(tweet.id);
+          const isRted = Boolean(curV && curV.retweeted);
+          actions.openPopover(rtBtn, [
+            {
+              icon: ICONS.retweet,
+              label: isRted ? t('masonry_unrepost') : t('likes_repost_btn'),
+              active: isRted,
+              onSelect: () => actions.toggleRetweet(tweet.id),
+            },
+            {
+              icon: ICONS.externalLink,
+              label: t('likes_view_post'),
+              onSelect: () => navigateAndClose(tweet.tweetPath),
+            },
+          ]);
+        });
+        appendSlot('retweet', rtBtn);
+      }
+
+      if (!hiddenBtns.like) {
+        const likeBtn = document.createElement('button');
+        likeBtn.type = 'button';
+        likeBtn.className = 'xenh-mc-act has-count is-like';
+        likeBtn.setAttribute('data-xenh-mc-act', 'like');
+        const likeIco = document.createElement('span');
+        likeIco.className = 'xenh-mc-act-ico';
+        likeIco.dataset.iconSize = '20px';
+        const likeCnt = document.createElement('span');
+        likeCnt.className = 'xenh-mc-act-cnt';
+        likeBtn.append(likeIco, likeCnt);
+        likeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          actions.toggleLike(tweet.id);
+        });
+        appendSlot('like', likeBtn);
+      }
+
+      if (variant === 'bottom') {
+        if (!hiddenBtns.views && tweet.viewsCount > 0) {
+          const viewsBtn = document.createElement('button');
+          viewsBtn.type = 'button';
+          viewsBtn.className = 'xenh-mc-act has-count';
+          viewsBtn.setAttribute('data-xenh-mc-act', 'views');
+          viewsBtn.setAttribute('aria-label', t('likes_views_btn'));
+          viewsBtn.setAttribute('data-xenh-tip', t('likes_views_btn'));
+          const vIco = document.createElement('span');
+          vIco.className = 'xenh-mc-act-ico';
+          vIco.dataset.iconSize = '20px';
+          vIco.appendChild(createSvgIcon(icons.views, '20px'));
+          const vCnt = document.createElement('span');
+          vCnt.className = 'xenh-mc-act-cnt';
+          vCnt.textContent = formatCompactNumber(tweet.viewsCount);
+          viewsBtn.append(vIco, vCnt);
+          viewsBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            navigateAndClose(tweet.tweetPath);
+          });
+          appendSlot('views', viewsBtn);
+        }
+      } else if (!hiddenBtns.bookmark) {
+        const bmBtn = document.createElement('button');
+        bmBtn.type = 'button';
+        bmBtn.className = 'xenh-mc-act has-count';
+        bmBtn.setAttribute('data-xenh-mc-act', 'bookmark');
+        const bmIco = document.createElement('span');
+        bmIco.className = 'xenh-mc-act-ico';
+        bmIco.dataset.iconSize = '20px';
+        const bmCnt = document.createElement('span');
+        bmCnt.className = 'xenh-mc-act-cnt';
+        bmBtn.append(bmIco, bmCnt);
+        bmBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          actions.toggleBookmark(tweet.id);
+        });
+        appendSlot('bookmark', bmBtn);
+      }
+
+      const actRight = document.createElement('div');
+      actRight.className = 'xenh-mc-act-right';
+
+      if (!hiddenBtns.share) {
+        const shareBtn = document.createElement('button');
+        shareBtn.type = 'button';
+        shareBtn.className = 'xenh-mc-act is-icon-only';
+        shareBtn.setAttribute('data-xenh-tbtn', 'share');
+        shareBtn.setAttribute('aria-haspopup', 'menu');
+        shareBtn.setAttribute('aria-expanded', 'false');
+        shareBtn.setAttribute('aria-label', t('tbtn_share'));
+        shareBtn.setAttribute('data-xenh-tip', t('tbtn_share'));
+        shareBtn.appendChild(createSvgIcon(icons.share, '20px'));
+        shareBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          hideHoverTooltip();
+          const cleanUrl = `https://x.com${tweet.tweetPath}`;
+          const popItems = [
+            {
+              icon: ICONS.link,
+              label: t('copy_link'),
+              onSelect: () => actions.copyTweetLink(tweet),
+            },
+          ];
+          if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+            popItems.push({
+              icon: ICONS.share,
+              label: t('likes_share_via'),
+              onSelect: () => {
+                try {
+                  const p = navigator.share({ url: cleanUrl });
+                  if (p && typeof p.catch === 'function') p.catch(() => {});
+                } catch (_) {}
+              },
+            });
+          }
+          popItems.push({
+            icon: ICONS.externalLink,
+            label: t('likes_open_new_tab'),
+            onSelect: () => {
+              if (isSafeHttpUrl(cleanUrl)) window.open(cleanUrl, '_blank', 'noopener,noreferrer');
+            },
+          });
+          actions.openPopover(shareBtn, popItems);
+        });
+        actRight.appendChild(shareBtn);
+      }
+
+      if (variant === 'bottom') {
+        if (state.config.enableCopyBtn) {
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'xenh-mc-act is-icon-only';
+          copyBtn.setAttribute('aria-label', t('copy_tweet_link'));
+          copyBtn.setAttribute('data-xenh-tip', t('copy_tweet_link'));
+          copyBtn.appendChild(createSvgIcon(ICONS.link, '20px'));
+          copyBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const ok = await actions.copyTweetLink(tweet);
+            if (ok) {
+              copyBtn.classList.add('is-done');
+              copyBtn.replaceChildren(createSvgIcon(ICONS.check, '20px'));
+              setTimeout(() => {
+                if (!copyBtn.isConnected) return;
+                copyBtn.classList.remove('is-done');
+                copyBtn.replaceChildren(createSvgIcon(ICONS.link, '20px'));
+              }, 1400);
+            }
+          });
+          actRight.appendChild(copyBtn);
+        }
+
+        if (state.config.enableMediaDownloadBtn && canShowTweet(tweet) && tweet.media.length > 0) {
+          const getCurBundle = () => actions.buildDownloadBundle(tweet, currentMediaIdx);
+          const initialBundle = actions.buildDownloadBundle(tweet, mediaIndex);
+          if (initialBundle) {
+            const dlBtn = document.createElement('button');
+            dlBtn.type = 'button';
+            dlBtn.className = 'xenh-mc-act is-icon-only xenh-mlb-dl-btn';
+            dlBtn.setAttribute('data-xenh-lightbox-btn', '1');
+            applyDownloadButtonIdleState(dlBtn, initialBundle, '20px');
+            dlBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              if (dlBtn._xenhSuppressNextClick) {
+                dlBtn._xenhSuppressNextClick = false;
+                return;
+              }
+              dlBtn._xenhCapsuleSuppressedUntilLeave = true;
+              hideHoverTooltip();
+              hideDownloadCapsule(true);
+              if (dlBtn.classList.contains('xenh-busy')) return;
+              const bundle = getCurBundle();
+              if (bundle) runMediaDownload(dlBtn, bundle, '20px');
+            });
+            attachDownloadButtonStitchTriggers(dlBtn, { getBundle: getCurBundle, svgWidth: '20px' });
+            actRight.appendChild(dlBtn);
+          }
+        }
+      }
+
+      if (actRight.childNodes.length > 0) actBar.appendChild(actRight);
+      return actBar;
+    };
+
+    const syncSideToggleBtn = () => {
+      if (!overlay) return;
+      overlay.classList.toggle('is-side-hidden', sideHidden);
+      const toggleBtn = overlay.querySelector('.xenh-mlb-toggle-side');
+      if (!toggleBtn) return;
+      const tip = sideHidden ? t('masonry_lb_show_post') : t('masonry_lb_hide_post');
+      toggleBtn.setAttribute('aria-label', tip);
+      toggleBtn.setAttribute('data-xenh-tip', tip);
+      toggleBtn.setAttribute('aria-expanded', String(!sideHidden));
+      toggleBtn.replaceChildren(createSvgIcon(sideHidden ? ICONS.lbShowPost : ICONS.lbHidePost, '20px'));
+      requestAnimationFrame(() => {
+        const z = getActiveZoomer();
+        if (z) z.reclamp();
+      });
+    };
+
+    const mountActiveSlideVideo = (tweet, list, idx) => {
       if (activeVideo) {
         media.releaseLightbox(activeVideo, true);
         activeVideo = null;
       }
+      const m = list[idx];
+      if (!overlay || !m) return;
+      const slides = overlay.querySelectorAll('.xenh-mlb-slide');
+      const activeSlide = slides[idx];
+      if (!activeSlide) return;
 
-      const stage = overlay.querySelector('.xenh-mlb-stage');
-      const sideHdr = overlay.querySelector('.xenh-mlb-side-hdr-author');
-      const sideBody = overlay.querySelector('.xenh-mlb-side-body');
-      const sideFoot = overlay.querySelector('.xenh-mlb-side-foot');
-      if (!stage || !sideHdr || !sideBody || !sideFoot) return;
-
-      actions.closePopover();
-      zoom = null;
-      const previous = stage.querySelector('.xenh-mlb-img[data-ready]');
-      if (previous && m.type === 'photo') {
-        previous.style.cssText = 'position:absolute;pointer-events:none;z-index:1';
-        previous.setAttribute('aria-hidden', 'true');
-        stage.replaceChildren(previous);
-      } else stage.replaceChildren();
-
-      // Top overlay bar (counter + Original button)
-      const topbar = document.createElement('div');
-      topbar.className = 'xenh-mlb-topbar';
-      const mEntries = getMediaEntries();
-      const orderIdx = mEntries.findIndex(entry => entry.key === currentEntryKey && entry.tweet.id === tweet.id);
-      const counter = document.createElement('span');
-      counter.className = 'xenh-mlb-pill is-static';
-      counter.setAttribute('aria-live', 'polite');
-      counter.textContent =
-        list.length > 1
-          ? `${currentMediaIdx + 1} / ${list.length} · #${orderIdx + 1}/${mEntries.length}`
-          : `#${Math.max(1, orderIdx + 1)} / ${Math.max(1, mEntries.length)}`;
-      topbar.appendChild(counter);
-
-      if (m.type === 'photo' && !m.hlsOnly && m.origUrl && !origLoaded) {
-        const origBtn = document.createElement('button');
-        origBtn.type = 'button';
-        origBtn.className = 'xenh-mlb-pill';
-        origBtn.textContent = t('masonry_lb_view_orig');
-        origBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (!canShowTweet(tweet) || getCurrentContext().m !== m) return;
-          origLoaded = true;
-          const full = new Image();
-          full.src = m.origUrl;
-          full.decode().then(() => {
-            if (seq !== loadSeq || !canShowTweet(tweet) || getCurrentContext().m !== m) return;
-            stage.querySelector('.xenh-mlb-img:not([aria-hidden])').src = full.src;
-            overlay.querySelector('.xenh-mlb-close').focus({ preventScroll: true });
-            origBtn.remove();
-          }).catch(() => { if (seq === loadSeq) origLoaded = false; });
-        });
-        topbar.appendChild(origBtn);
-      }
-      stage.appendChild(topbar);
-
-      // Media element
       if ((m.type === 'video' || m.type === 'animated_gif') && m.videoUrl) {
+        activeSlide.replaceChildren();
         const playUrl = state.config.forceMaxMediaQuality ? m.videoUrl : m.balancedVideoUrl || m.videoUrl;
         const video = createInlineLikesVideoPlayer(m, {
-          container: stage,
+          container: activeSlide,
           compact: false,
           extraWrapClass: 'xenh-mlb-vplayer',
           extraVideoClass: 'xenh-masonry-video',
@@ -37772,144 +40901,1190 @@
         media.acquireLightbox(video);
       } else {
         media.acquireLightbox(null);
-        const img = document.createElement('img');
-        img.className = 'xenh-mlb-img';
-        img.alt = m.alt || '';
-        img.decoding = 'async';
-        // Instant-open: paint cached thumbnail first, then swap to high-res displayUrl cleanly
-        const fastSrc = origLoaded ? m.origUrl : m.poster || m.displayUrl || m.origUrl;
-        zoom = bindPreviewZoom(stage, img);
-        img.onload = () => {
-          if (seq !== loadSeq) return;
-          img.dataset.ready = 'true';
-          previous?.remove();
-        };
-        img.onerror = () => {
-          if (seq !== loadSeq) return;
-          previous?.remove();
-          if (m.displayUrl && img.src !== m.displayUrl && !origLoaded) img.src = m.displayUrl;
-          else img.alt = t('masonry_lb_native_detail');
-        };
-        img.src = fastSrc;
-        stage.appendChild(img);
+      }
+    };
 
-        const targetHi = origLoaded ? m.origUrl : m.displayUrl || m.origUrl;
-        if (targetHi && targetHi !== fastSrc) {
-          const loader = new Image();
-          loader.decoding = 'async';
-          loader.src = targetHi;
-          loader.decode().then(() => {
-            if (seq === loadSeq && !origLoaded && img.isConnected && canShowTweet(tweet)) img.src = targetHi;
-          }).catch(() => {});
-        }
+    const syncSlidePosition = ({ animate = true } = {}) => {
+      if (!overlay) return;
+      const { tweet, list, idx } = getCurrentContext();
+      if (!tweet || !list.length) return;
+      currentMediaIdx = idx;
+
+      for (let i = 0; i < slideZoomers.length; i++) {
+        if (i !== idx && slideZoomers[i]) slideZoomers[i].reset(false);
       }
 
-      if (neighbor(-1)) {
-        const prev = document.createElement('button');
-        prev.type = 'button';
-        prev.className = 'xenh-mlb-nav is-prev';
-        prev.setAttribute('aria-label', t('likes_prev_img'));
-        prev.textContent = '‹';
-        prev.addEventListener('click', (e) => {
+      const track = overlay.querySelector('.xenh-mlb-track');
+      if (track) {
+        track.classList.toggle('is-animated', Boolean(animate) && !prefersReducedMotion());
+        track.style.transform = `translate3d(${-idx * 100}%, 0, 0)`;
+      }
+
+      const prevBtn = overlay.querySelector('.xenh-mlb-nav.is-prev');
+      const nextBtn = overlay.querySelector('.xenh-mlb-nav.is-next');
+      if (prevBtn) prevBtn.classList.toggle('is-hidden', idx <= 0);
+      if (nextBtn) nextBtn.classList.toggle('is-hidden', idx >= list.length - 1);
+
+      // Update download button state for the newly active slide
+      const dlBtn = overlay.querySelector('.xenh-mlb-dl-btn');
+      if (dlBtn) {
+        if (dlBtn._xenhResetTimer) {
+          clearTimeout(dlBtn._xenhResetTimer);
+          dlBtn._xenhResetTimer = 0;
+        }
+        dlBtn._xenhDlRunToken = '';
+        dlBtn.classList.remove('xenh-downloaded');
+        const bundle = actions.buildDownloadBundle(tweet, idx);
+        if (bundle) applyDownloadButtonIdleState(dlBtn, bundle, '20px');
+      }
+
+      mountActiveSlideVideo(tweet, list, idx);
+    };
+
+    const step = (dir) => {
+      const { list } = getCurrentContext();
+      const nextIdx = currentMediaIdx + dir;
+      if (nextIdx < 0 || nextIdx >= list.length) return;
+      currentMediaIdx = nextIdx;
+      syncSlidePosition({ animate: true });
+    };
+
+    const close = ({ immediate = false, navigateBack = true } = {}) => {
+      if (!overlay) return;
+      ++loadSeq;
+      slideZoomers = [];
+      slideOrigUpgraders = [];
+      renderedTweetKey = '';
+      actions.closePopover();
+      hideHoverTooltip();
+      hideDownloadCapsule(true);
+      if (activeVideo) {
+        media.releaseLightbox(activeVideo);
+        activeVideo = null;
+      } else {
+        media.releaseLightbox(null);
+      }
+      if (keyHandler) {
+        window.removeEventListener('keydown', keyHandler, true);
+        keyHandler = null;
+      }
+      if (resizeHandler) {
+        window.removeEventListener('resize', resizeHandler);
+        resizeHandler = null;
+      }
+      if (unsubStore) {
+        unsubStore();
+        unsubStore = null;
+      }
+      const targetOverlay = overlay;
+      overlay = null;
+      targetOverlay.inert = true;
+      if (!immediate) targetOverlay.style.pointerEvents = 'none';
+      dismissOverlayWithMotion(targetOverlay, { immediate, durationMs: 130 });
+      if (navigateBack && opener?.isConnected) opener.focus({ preventScroll: true });
+      opener = null;
+    };
+
+    const renderSession = () => {
+      if (!overlay) return;
+      const { entry, tweet, list, idx } = getCurrentContext();
+      if (!tweet || !list.length) {
+        close({ immediate: true, navigateBack: false });
+        return;
+      }
+      const tweetSig = `${currentEntryKey}|${tweet.id}`;
+      if (renderedTweetKey === tweetSig) {
+        syncSlidePosition({ animate: false });
+        syncAllActionBars();
+        return;
+      }
+      renderedTweetKey = tweetSig;
+      const seq = ++loadSeq;
+      if (activeVideo) {
+        media.releaseLightbox(activeVideo, true);
+        activeVideo = null;
+      }
+
+      const carousel = overlay.querySelector('.xenh-mlb-carousel');
+      const bottomInner = overlay.querySelector('.xenh-mlb-bottom-inner');
+      const side = overlay.querySelector('.xenh-mlb-side');
+      if (!carousel || !bottomInner || !side) return;
+
+      actions.closePopover();
+      slideZoomers = [];
+      slideOrigUpgraders = [];
+
+      // Build horizontal carousel slides for this tweet's media
+      carousel.replaceChildren();
+      const track = document.createElement('div');
+      track.className = 'xenh-mlb-track';
+
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const slide = document.createElement('div');
+        slide.className = 'xenh-mlb-slide';
+        slide.setAttribute('role', 'listitem');
+        slide.addEventListener('click', (e) => {
+          if (e.target === slide && e.detail <= 1) close();
+        });
+
+        if ((item.type === 'video' || item.type === 'animated_gif') && item.videoUrl) {
+          // Placeholder poster until mounted as active slide
+          if (item.poster || item.displayUrl) {
+            const pImg = document.createElement('img');
+            pImg.className = 'xenh-mlb-img';
+            pImg.src = item.poster || item.displayUrl;
+            pImg.alt = item.alt || '';
+            slide.appendChild(pImg);
+          }
+          slideZoomers[i] = null;
+          slideOrigUpgraders[i] = null;
+        } else {
+          const aspectBox = document.createElement('div');
+          aspectBox.className = 'xenh-mlb-aspect';
+          if (item.width > 0 && item.height > 0) {
+            aspectBox.classList.add('has-ratio');
+            aspectBox.style.setProperty('--mlb-ar', String(item.width / item.height));
+          }
+
+          const photoBox = document.createElement('div');
+          photoBox.className = 'xenh-mlb-photo-box';
+
+          const img = document.createElement('img');
+          img.className = 'xenh-mlb-img';
+          img.alt = item.alt || '';
+          img.decoding = 'async';
+
+          let upgradedOrig = false;
+          const upgradeToOrig = () => {
+            if (upgradedOrig || !item.origUrl || item.hlsOnly) return;
+            upgradedOrig = true;
+            if (img.src === item.origUrl) return;
+            const full = new Image();
+            full.decoding = 'async';
+            full.src = item.origUrl;
+            full.decode().then(() => {
+              if (seq !== loadSeq || !img.isConnected) return;
+              img.src = full.src;
+            }).catch(() => {
+              if (seq === loadSeq) upgradedOrig = false;
+            });
+          };
+          slideOrigUpgraders[i] = upgradeToOrig;
+
+          const wantOrig = Boolean(state.config.forceMaxMediaQuality && item.origUrl && !item.hlsOnly);
+          const fastSrc = item.poster || item.displayUrl || item.origUrl;
+          const targetHi = wantOrig ? item.origUrl : item.displayUrl || item.origUrl;
+          if (wantOrig && fastSrc === item.origUrl) upgradedOrig = true;
+
+          img.onload = () => {
+            if (seq !== loadSeq || !img.isConnected) return;
+            if (img.naturalWidth > 0 && img.naturalHeight > 0 && !aspectBox.classList.contains('has-ratio')) {
+              aspectBox.classList.add('has-ratio');
+              aspectBox.style.setProperty('--mlb-ar', String(img.naturalWidth / img.naturalHeight));
+            }
+          };
+          img.onerror = () => {
+            if (seq !== loadSeq || !img.isConnected) return;
+            if (item.displayUrl && img.src !== item.displayUrl) img.src = item.displayUrl;
+            else if (item.poster && img.src !== item.poster) img.src = item.poster;
+          };
+          img.src = fastSrc;
+
+          if (targetHi && targetHi !== fastSrc) {
+            const hiLoader = new Image();
+            hiLoader.decoding = 'async';
+            hiLoader.src = targetHi;
+            hiLoader.decode().then(() => {
+              if (seq !== loadSeq || !img.isConnected) return;
+              if (wantOrig) upgradedOrig = true;
+              img.src = targetHi;
+            }).catch(() => {});
+          }
+
+          slideZoomers[i] = bindNativePhotoZoom(slide, photoBox, img, {
+            onZoomIn: upgradeToOrig,
+          });
+
+          photoBox.appendChild(img);
+          aspectBox.appendChild(photoBox);
+          slide.appendChild(aspectBox);
+        }
+
+        track.appendChild(slide);
+      }
+      carousel.appendChild(track);
+
+      // Prev / Next arrow buttons (only when tweet has multiple media items, 1:1 native X)
+      if (list.length > 1) {
+        const prevBtn = document.createElement('button');
+        prevBtn.type = 'button';
+        prevBtn.className = 'xenh-mlb-circle-btn xenh-mlb-nav is-prev';
+        prevBtn.setAttribute('aria-label', t('likes_prev_img'));
+        prevBtn.appendChild(createSvgIcon(ICONS.lbArrowLeft, '20px'));
+        prevBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           step(-1);
         });
-        stage.appendChild(prev);
-      }
-      if (neighbor(1)) {
-        const next = document.createElement('button');
-        next.type = 'button';
-        next.className = 'xenh-mlb-nav is-next';
-        next.setAttribute('aria-label', t('likes_next_img'));
-        next.textContent = '›';
-        next.addEventListener('click', (e) => {
+        carousel.appendChild(prevBtn);
+
+        const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.className = 'xenh-mlb-circle-btn xenh-mlb-nav is-next';
+        nextBtn.setAttribute('aria-label', t('likes_next_img'));
+        nextBtn.appendChild(createSvgIcon(ICONS.lbArrowRight, '20px'));
+        nextBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           step(1);
         });
-        stage.appendChild(next);
+        carousel.appendChild(nextBtn);
       }
 
-      // Right sidebar header (author)
-      sideHdr.replaceChildren();
-      const authorPath = tweet.authorHandle ? `/${tweet.authorHandle}` : tweet.tweetPath;
-      const avA = document.createElement('a');
-      avA.className = 'xenh-mc-avatar-link';
-      avA.href = authorPath;
-      avA.addEventListener('click', (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-        e.preventDefault();
-        close({ immediate: true, navigateBack: false });
-        actions.navigateSpa(authorPath);
-      });
-      if (tweet.avatar) {
-        const av = document.createElement('img');
-        av.className = 'xenh-mc-avatar';
-        av.src = tweet.avatar;
-        av.alt = tweet.authorName;
-        avA.appendChild(av);
-      }
-      sideHdr.appendChild(avA);
-      sideHdr.appendChild(cardRenderer.buildAuthorInlineLine(tweet, path => {
+      // Bottom engagement bar inside left stage
+      bottomInner.replaceChildren(buildLightboxActionBar(tweet, { variant: 'bottom', mediaIndex: idx }));
+
+      // Right sidebar (1:1 native X post panel)
+      side.replaceChildren();
+      const navigateAndClose = (path) => {
         close({ immediate: true, navigateBack: false });
         actions.navigateSpa(path);
-      }));
+      };
 
-      // Right sidebar body (full text + timestamp + quote)
-      sideBody.replaceChildren();
+      const postBox = document.createElement('article');
+      postBox.className = 'xenh-mlb-post';
+
+      // Author header (40px avatar + two-line Name/Verified + @handle + More ...)
+      const authorRow = document.createElement('div');
+      authorRow.className = 'xenh-mlb-author-row';
+      const authorPath = tweet.authorHandle ? `/${tweet.authorHandle}` : tweet.tweetPath;
+
+      const avLink = document.createElement('a');
+      avLink.className = 'xenh-mlb-avatar-link';
+      avLink.href = authorPath;
+      avLink.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        navigateAndClose(authorPath);
+      });
+      if (tweet.avatar) {
+        const avImg = document.createElement('img');
+        avImg.src = tweet.avatar;
+        avImg.alt = tweet.authorName || tweet.authorHandle || '';
+        avLink.appendChild(avImg);
+      }
+      authorRow.appendChild(avLink);
+
+      const authorStack = document.createElement('div');
+      authorStack.className = 'xenh-mlb-author-stack';
+
+      const nameLine = document.createElement('div');
+      nameLine.className = 'xenh-mlb-name-line';
+      const nameA = document.createElement('a');
+      nameA.className = 'xenh-mlb-name';
+      nameA.href = authorPath;
+      nameA.textContent = tweet.authorName || tweet.authorHandle || '';
+      nameA.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        navigateAndClose(authorPath);
+      });
+      nameLine.appendChild(nameA);
+      if (tweet.verified) {
+        const vSvg = createSvgIcon(ICONS.verified, '16px');
+        vSvg.style.color =
+          tweet.verifiedType === 'Business' ? 'rgb(226, 183, 25)' : 'rgb(29, 155, 240)';
+        vSvg.style.flexShrink = '0';
+        nameLine.appendChild(vSvg);
+      }
+      authorStack.appendChild(nameLine);
+
+      if (tweet.authorHandle) {
+        const handleA = document.createElement('a');
+        handleA.className = 'xenh-mlb-handle';
+        handleA.href = authorPath;
+        handleA.textContent = `@${tweet.authorHandle}`;
+        handleA.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          navigateAndClose(authorPath);
+        });
+        authorStack.appendChild(handleA);
+      }
+      authorRow.appendChild(authorStack);
+
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'xenh-mlb-more-btn';
+      moreBtn.setAttribute('aria-haspopup', 'menu');
+      moreBtn.setAttribute('aria-expanded', 'false');
+      moreBtn.setAttribute('aria-label', t('masonry_more_btn'));
+      moreBtn.setAttribute('data-xenh-tip', t('masonry_more_btn'));
+      moreBtn.appendChild(createSvgIcon(ICONS.moreDots, '18.75px'));
+      moreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        hideHoverTooltip();
+        const curM = list[currentMediaIdx];
+        const extraItems = [];
+        if (curM && curM.type === 'photo' && curM.origUrl && !curM.hlsOnly) {
+          extraItems.push({
+            icon: ICONS.mediaPhoto,
+            label: t('masonry_lb_view_orig'),
+            onSelect: () => {
+              const up = slideOrigUpgraders[currentMediaIdx];
+              if (up) up();
+              if (isSafeHttpUrl(curM.origUrl)) {
+                window.open(curM.origUrl, '_blank', 'noopener,noreferrer');
+              }
+            },
+          });
+        }
+        actions.openPopover(
+          moreBtn,
+          actions.buildMoreMenuItems(tweet, { navigate: navigateAndClose, extraItems })
+        );
+      });
+      authorRow.appendChild(moreBtn);
+      postBox.appendChild(authorRow);
+
+      // Post body text (17px / 24px)
       if (tweet.text) {
         const txt = document.createElement('div');
         txt.className = 'xenh-mlb-fulltext';
-        appendRichTweetText(
-          txt,
-          tweet,
-          (path) => {
-            close({ immediate: true, navigateBack: false });
-            actions.navigateSpa(path);
-          }
-        );
-        sideBody.appendChild(txt);
+        appendRichTweetText(txt, tweet, navigateAndClose);
+        postBox.appendChild(txt);
       }
-      if (tweet.createdAt) {
-        const rt = formatTweetRelativeTime(tweet.createdAt);
-        if (rt && (rt.fullText || rt.shortText)) {
-          const metaDiv = document.createElement('div');
-          metaDiv.className = 'xenh-mlb-meta';
-          metaDiv.textContent = rt.fullText || rt.shortText;
-          sideBody.appendChild(metaDiv);
-        }
-      }
+
+      // Quoted tweet
       if (canShowTweet(tweet.quoted)) {
-        sideBody.appendChild(cardRenderer.buildQuote(tweet, path => {
-          close({ immediate: true, navigateBack: false });
-          actions.navigateSpa(path);
-        }));
+        postBox.appendChild(cardRenderer.buildQuote(tweet, navigateAndClose));
       }
 
-      // Right sidebar footer (Like, Bookmark, Copy, Download/Stitch, Native Detail)
-      sideFoot.replaceChildren(cardRenderer.buildActionBar(tweet, currentMediaIdx,
-        () => close({ immediate: true, navigateBack: false })));
-      if (!overlay.contains(document.activeElement)) overlay.querySelector('.xenh-mlb-close').focus({ preventScroll: true });
+      // Link card
+      if (tweet.card && tweet.card.url && isSafeHttpUrl(tweet.card.url)) {
+        const lc = document.createElement('a');
+        lc.className = 'xenh-mc-linkcard';
+        lc.href = tweet.card.url;
+        lc.target = '_blank';
+        lc.rel = 'noopener noreferrer';
+        const cardImg = tweet.card.imgUrl || tweet.card.thumb || '';
+        if (cardImg && isSafeHttpUrl(cardImg)) {
+          const limg = document.createElement('img');
+          limg.className = 'xenh-mc-linkcard-img';
+          limg.src = cardImg;
+          limg.alt = '';
+          lc.appendChild(limg);
+        }
+        const lbody = document.createElement('div');
+        lbody.className = 'xenh-mc-linkcard-body';
+        if (tweet.card.domain) {
+          const dom = document.createElement('div');
+          dom.className = 'xenh-mc-linkcard-domain';
+          dom.textContent = tweet.card.domain;
+          lbody.appendChild(dom);
+        }
+        if (tweet.card.title) {
+          const ttl = document.createElement('div');
+          ttl.className = 'xenh-mc-linkcard-title';
+          ttl.textContent = tweet.card.title;
+          lbody.appendChild(ttl);
+        }
+        lc.appendChild(lbody);
+        postBox.appendChild(lc);
+      }
 
-      const nativeBtn = document.createElement('button');
-      nativeBtn.type = 'button';
-      nativeBtn.className = 'xenh-mlb-native-btn';
-      nativeBtn.appendChild(createSvgIcon(ICONS.externalLink, '15px'));
-      const nbTxt = document.createElement('span');
-      nbTxt.textContent = t('masonry_lb_native_detail');
-      nativeBtn.appendChild(nbTxt);
-      nativeBtn.addEventListener('click', () => {
-        close({ immediate: true, navigateBack: false });
-        actions.navigateSpa(tweet.tweetPath);
+      // Timestamp + Views line (16:40 · 2027年1月1日 · 2.7万 浏览)
+      const tsText = formatNativePostTimestamp(tweet.createdAt);
+      if (tsText || tweet.viewsCount > 0) {
+        const metaRow = document.createElement('div');
+        metaRow.className = 'xenh-mlb-meta';
+        if (tsText) {
+          const timeA = document.createElement('a');
+          timeA.className = 'xenh-mlb-meta-link';
+          timeA.href = tweet.tweetPath;
+          timeA.textContent = tsText;
+          timeA.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            navigateAndClose(tweet.tweetPath);
+          });
+          metaRow.appendChild(timeA);
+        }
+        if (tweet.viewsCount > 0) {
+          if (tsText) {
+            const dot = document.createElement('span');
+            dot.textContent = '·';
+            metaRow.appendChild(dot);
+          }
+          const viewsA = document.createElement('a');
+          viewsA.className = 'xenh-mlb-views-link';
+          viewsA.href = tweet.tweetPath;
+          const vNum = document.createElement('span');
+          vNum.className = 'xenh-mlb-views-num';
+          vNum.textContent = formatLightboxViewsCount(tweet.viewsCount);
+          const vUnit = document.createElement('span');
+          vUnit.textContent = t('masonry_lb_views_unit');
+          viewsA.append(vNum, vUnit);
+          viewsA.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            navigateAndClose(tweet.tweetPath);
+          });
+          metaRow.appendChild(viewsA);
+        }
+        postBox.appendChild(metaRow);
+      }
+
+      // Sidebar focal action bar (Reply / Repost / Like / Bookmark / Share)
+      const sideActWrap = document.createElement('div');
+      sideActWrap.className = 'xenh-mlb-side-actions';
+      sideActWrap.appendChild(buildLightboxActionBar(tweet, { variant: 'sidebar', mediaIndex: idx }));
+      postBox.appendChild(sideActWrap);
+
+      // Sort replies dropdown ("相关 ⌄" / "最近" / "喜欢") + "查看引用" link (1:1 native X)
+      let rankingMode = 'Relevance';
+      const sortRow = document.createElement('div');
+      sortRow.className = 'xenh-mlb-sort-row';
+      const sortBtn = document.createElement('button');
+      sortBtn.type = 'button';
+      sortBtn.className = 'xenh-mlb-sort-btn';
+      sortBtn.setAttribute('aria-haspopup', 'menu');
+      sortBtn.setAttribute('aria-expanded', 'false');
+      const sortLabelEl = document.createElement('span');
+      const getSortLabel = (mode) =>
+        mode === 'Recency'
+          ? t('masonry_lb_sort_recent')
+          : mode === 'Likes'
+            ? t('masonry_lb_sort_likes')
+            : t('masonry_lb_sort_relevant');
+      sortLabelEl.textContent = getSortLabel(rankingMode);
+      sortBtn.append(sortLabelEl, createSvgIcon(ICONS.chevronDown, '16px'));
+      sortRow.appendChild(sortBtn);
+
+      const quotesLink = document.createElement('a');
+      quotesLink.className = 'xenh-mlb-quotes-link';
+      quotesLink.href = `${tweet.tweetPath}/quotes`;
+      quotesLink.textContent = t('masonry_lb_view_quotes');
+      quotesLink.style.display = tweet.quoteCount > 0 ? '' : 'none';
+      quotesLink.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        navigateAndClose(`${tweet.tweetPath}/quotes`);
       });
-      sideFoot.appendChild(nativeBtn);
+      sortRow.appendChild(quotesLink);
+      postBox.appendChild(sortRow);
 
-      syncSidebarViewer();
-      // Idle neighbor prefetching
-      setTimeout(() => {
+      side.appendChild(postBox);
+
+      // Real Inline Reply Composer ("发布你的回复" + live CreateTweet posting)
+      let replyTarget = { id: tweet.id, handle: tweet.authorHandle };
+      const composer = document.createElement('div');
+      composer.className = 'xenh-mlb-composer';
+
+      const replyTargetRow = document.createElement('div');
+      replyTargetRow.className = 'xenh-mlb-reply-target';
+      replyTargetRow.style.display = 'none';
+      const replyTargetTxt = document.createElement('span');
+      const replyTargetCancel = document.createElement('button');
+      replyTargetCancel.type = 'button';
+      replyTargetCancel.className = 'xenh-mlb-reply-target-cancel';
+      replyTargetCancel.setAttribute('aria-label', t('likes_close_preview'));
+      replyTargetCancel.appendChild(createSvgIcon(ICONS.lbClose, '14px'));
+      replyTargetCancel.addEventListener('click', () => {
+        replyTarget = { id: tweet.id, handle: tweet.authorHandle };
+        replyTargetRow.style.display = 'none';
+      });
+      replyTargetRow.append(replyTargetTxt, replyTargetCancel);
+      composer.appendChild(replyTargetRow);
+
+      const compRow = document.createElement('div');
+      compRow.className = 'xenh-mlb-composer-row';
+      const selfAvWrap = document.createElement('span');
+      selfAvWrap.className = 'xenh-mlb-reply-av';
+      const selfAvUrl = sampleLoggedInUserAvatar();
+      if (selfAvUrl) {
+        const sImg = document.createElement('img');
+        sImg.src = selfAvUrl;
+        sImg.alt = '';
+        selfAvWrap.appendChild(sImg);
+      } else {
+        selfAvWrap.appendChild(createSvgIcon(ICONS.profile, '20px'));
+      }
+
+      const compInput = document.createElement('textarea');
+      compInput.className = 'xenh-mlb-composer-input';
+      compInput.rows = 1;
+      compInput.placeholder = t('masonry_lb_reply_placeholder');
+      compInput.setAttribute('aria-label', t('masonry_lb_reply_placeholder'));
+
+      const compSubmit = document.createElement('button');
+      compSubmit.type = 'button';
+      compSubmit.className = 'xenh-mlb-reply-pill';
+      compSubmit.textContent = t('masonry_reply');
+      compSubmit.disabled = true;
+
+      let replySending = false;
+      const syncComposerUi = () => {
+        compInput.style.height = 'auto';
+        compInput.style.height = `${Math.min(160, Math.max(36, compInput.scrollHeight))}px`;
+        const canSend = !replySending && compInput.value.trim().length > 0;
+        compSubmit.disabled = !canSend;
+        compSubmit.classList.toggle('is-ready', canSend);
+      };
+      compInput.addEventListener('input', syncComposerUi);
+
+      compRow.append(selfAvWrap, compInput, compSubmit);
+      composer.appendChild(compRow);
+      side.appendChild(composer);
+
+      // Live Replies Container (Conversation Threads from TweetDetail)
+      const repliesBox = document.createElement('div');
+      repliesBox.className = 'xenh-mlb-replies';
+      side.appendChild(repliesBox);
+
+      const icons = isNewXWebFrontend() ? NEW_X_TWEET_ICONS : CLASSIC_X_TWEET_ICONS;
+      const replyThreads = [];
+      const seenReplyIds = new Set([tweet.id]);
+      let repliesBottomCursor = '';
+      let repliesBottomCursorLabel = '';
+      let repliesBottomCursorIsShowMore = false;
+      let repliesLoading = false;
+      let repliesError = '';
+      let repliesSeq = 0;
+
+      // Inline preview for photos inside a reply (keeps user inside lightbox with "Back to post media" pill)
+      const clearReplyMediaPreview = () => {
+        const existing = carousel.querySelector('.xenh-mlb-reply-preview-overlay');
+        if (existing) existing.remove();
+      };
+      const openReplyMediaPreview = (mediaItem) => {
+        clearReplyMediaPreview();
+        if (!mediaItem) return;
+        const previewOv = document.createElement('div');
+        previewOv.className = 'xenh-mlb-reply-preview-overlay';
+        previewOv.addEventListener('click', (e) => {
+          if (e.target === previewOv) clearReplyMediaPreview();
+        });
+
+        const backBtn = document.createElement('button');
+        backBtn.type = 'button';
+        backBtn.className = 'xenh-mlb-back-post-btn';
+        backBtn.appendChild(createSvgIcon(ICONS.lbArrowLeft, '15px'));
+        const backLbl = document.createElement('span');
+        backLbl.textContent = t('masonry_lb_back_to_post');
+        backBtn.appendChild(backLbl);
+        backBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          clearReplyMediaPreview();
+        });
+        previewOv.appendChild(backBtn);
+
+        const aspect = document.createElement('div');
+        aspect.className = 'xenh-mlb-aspect';
+        if (mediaItem.width > 0 && mediaItem.height > 0) {
+          aspect.classList.add('has-ratio');
+          aspect.style.setProperty('--mlb-ar', String(mediaItem.width / mediaItem.height));
+        }
+        const pBox = document.createElement('div');
+        pBox.className = 'xenh-mlb-photo-box';
+        const pImg = document.createElement('img');
+        pImg.className = 'xenh-mlb-img';
+        pImg.src = mediaItem.displayUrl || mediaItem.origUrl || mediaItem.poster || '';
+        pImg.alt = mediaItem.alt || '';
+        pImg.onload = () => {
+          if (pImg.naturalWidth > 0 && pImg.naturalHeight > 0 && !aspect.classList.contains('has-ratio')) {
+            aspect.classList.add('has-ratio');
+            aspect.style.setProperty('--mlb-ar', String(pImg.naturalWidth / pImg.naturalHeight));
+          }
+        };
+        bindNativePhotoZoom(previewOv, pBox, pImg, {
+          onZoomIn: () => {
+            if (mediaItem.origUrl && pImg.src !== mediaItem.origUrl) pImg.src = mediaItem.origUrl;
+          },
+        });
+        pBox.appendChild(pImg);
+        aspect.appendChild(pBox);
+        previewOv.appendChild(aspect);
+        carousel.appendChild(previewOv);
+      };
+
+      const focusReplyTo = (targetTw) => {
+        if (!targetTw) return;
+        replyTarget = { id: targetTw.id, handle: targetTw.authorHandle || '' };
+        if (targetTw.id !== tweet.id && targetTw.authorHandle) {
+          replyTargetTxt.textContent = t('masonry_lb_replying_to', { handle: targetTw.authorHandle });
+          replyTargetRow.style.display = 'flex';
+        } else {
+          replyTargetRow.style.display = 'none';
+        }
+        compInput.focus();
+        composer.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      };
+
+      const buildReplyItemEl = (item, hasConnectorBelow) => {
+        const rTw = item.tweet;
+        const rV = item.viewer || {
+          favorited: false,
+          retweeted: false,
+          bookmarked: false,
+          favoriteCount: 0,
+          retweetCount: rTw.retweetCount || 0,
+          bookmarkCount: rTw.bookmarkCount || 0,
+        };
+        const row = document.createElement('article');
+        row.className = `xenh-mlb-reply${hasConnectorBelow ? ' has-next' : ''}`;
+        row.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          if (e.target.closest('a, button, .xenh-mc-quote')) return;
+          const sel = window.getSelection && window.getSelection();
+          if (sel && String(sel).trim().length > 0) return;
+          navigateAndClose(rTw.tweetPath);
+        });
+
+        const gutter = document.createElement('div');
+        gutter.className = 'xenh-mlb-reply-gutter';
+        const rAuthorPath = rTw.authorHandle ? `/${rTw.authorHandle}` : rTw.tweetPath;
+        const rAvLink = document.createElement('a');
+        rAvLink.className = 'xenh-mlb-avatar-link';
+        rAvLink.href = rAuthorPath;
+        rAvLink.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          navigateAndClose(rAuthorPath);
+        });
+        if (rTw.avatar) {
+          const rAv = document.createElement('img');
+          rAv.src = rTw.avatar;
+          rAv.alt = rTw.authorName || rTw.authorHandle || '';
+          rAv.loading = 'lazy';
+          rAvLink.appendChild(rAv);
+        }
+        gutter.appendChild(rAvLink);
+        if (hasConnectorBelow) {
+          const line = document.createElement('div');
+          line.className = 'xenh-mlb-thread-line';
+          gutter.appendChild(line);
+        }
+        row.appendChild(gutter);
+
+        const mainCol = document.createElement('div');
+        mainCol.className = 'xenh-mlb-reply-main';
+
+        const hdr = document.createElement('div');
+        hdr.className = 'xenh-mlb-reply-hdr';
+        hdr.appendChild(cardRenderer.buildAuthorInlineLine(rTw, navigateAndClose));
+        const rMore = document.createElement('button');
+        rMore.type = 'button';
+        rMore.className = 'xenh-mlb-more-btn';
+        rMore.setAttribute('aria-haspopup', 'menu');
+        rMore.setAttribute('aria-expanded', 'false');
+        rMore.setAttribute('aria-label', t('masonry_more_btn'));
+        rMore.appendChild(createSvgIcon(ICONS.moreDots, '16px'));
+        rMore.addEventListener('click', (e) => {
+          e.stopPropagation();
+          hideHoverTooltip();
+          actions.openPopover(rMore, actions.buildMoreMenuItems(rTw, { navigate: navigateAndClose }));
+        });
+        hdr.appendChild(rMore);
+        mainCol.appendChild(hdr);
+
+        if (rTw.text) {
+          const rTxt = document.createElement('div');
+          rTxt.className = 'xenh-mlb-reply-text';
+          appendRichTweetText(rTxt, rTw, navigateAndClose);
+          mainCol.appendChild(rTxt);
+        }
+
+        if (Array.isArray(rTw.media) && rTw.media.length > 0) {
+          const mGrid = document.createElement('div');
+          mGrid.className = `xenh-mlb-reply-media${rTw.media.length > 1 ? ' is-multi' : ''}`;
+          rTw.media.slice(0, 4).forEach((rm) => {
+            const mb = document.createElement('button');
+            mb.type = 'button';
+            mb.className = 'xenh-mlb-reply-media-btn';
+            const rmi = document.createElement('img');
+            rmi.src = rm.poster || rm.displayUrl || rm.origUrl || '';
+            rmi.alt = rm.alt || '';
+            rmi.loading = 'lazy';
+            mb.appendChild(rmi);
+            mb.addEventListener('click', (e) => {
+              e.stopPropagation();
+              if (rm.type === 'photo') openReplyMediaPreview(rm);
+              else navigateAndClose(rTw.tweetPath);
+            });
+            mGrid.appendChild(mb);
+          });
+          mainCol.appendChild(mGrid);
+        }
+
+        if (canShowTweet(rTw.quoted)) {
+          mainCol.appendChild(cardRenderer.buildQuote(rTw, navigateAndClose));
+        }
+
+        // Compact interactive action bar per reply (Reply / Repost / Like / Share)
+        const rActWrap = document.createElement('div');
+        rActWrap.className = 'xenh-mlb-reply-actions';
+        const rBar = document.createElement('div');
+        rBar.className = 'xenh-mc-actions';
+        rBar.setAttribute('role', 'group');
+
+        const addRSlot = (btn) => {
+          const s = document.createElement('div');
+          s.className = 'xenh-mc-act-slot';
+          s.appendChild(btn);
+          rBar.appendChild(s);
+        };
+
+        // Reply button
+        const rReplyBtn = document.createElement('button');
+        rReplyBtn.type = 'button';
+        rReplyBtn.className = 'xenh-mc-act has-count';
+        rReplyBtn.setAttribute('aria-label', t('masonry_reply'));
+        const rrIco = document.createElement('span');
+        rrIco.className = 'xenh-mc-act-ico';
+        rrIco.appendChild(createSvgIcon(icons.reply, '18px'));
+        const rrCnt = document.createElement('span');
+        rrCnt.className = 'xenh-mc-act-cnt';
+        rrCnt.textContent = formatCompactNumber(rTw.replyCount);
+        rReplyBtn.append(rrIco, rrCnt);
+        rReplyBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          focusReplyTo(rTw);
+        });
+        addRSlot(rReplyBtn);
+
+        // Repost button
+        const rRtBtn = document.createElement('button');
+        rRtBtn.type = 'button';
+        rRtBtn.className = `xenh-mc-act has-count is-retweet${rV.retweeted ? ' is-retweeted' : ''}`;
+        const rtIco = document.createElement('span');
+        rtIco.className = 'xenh-mc-act-ico';
+        rtIco.appendChild(createSvgIcon(icons.retweet, '18px'));
+        const rtCnt = document.createElement('span');
+        rtCnt.className = 'xenh-mc-act-cnt';
+        rtCnt.textContent = formatCompactNumber(typeof rV.retweetCount === 'number' ? rV.retweetCount : rTw.retweetCount);
+        rRtBtn.append(rtIco, rtCnt);
+        let rtBusy = false;
+        rRtBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (rtBusy) return;
+          const uid = getLoggedInUserId();
+          if (!uid) return;
+          rtBusy = true;
+          const prev = Boolean(rV.retweeted);
+          const next = !prev;
+          const prevCnt = typeof rV.retweetCount === 'number' ? rV.retweetCount : Number(rTw.retweetCount) || 0;
+          rV.retweeted = next;
+          rV.retweetCount = Math.max(0, prevCnt + (next ? 1 : -1));
+          rRtBtn.classList.toggle('is-retweeted', next);
+          rtCnt.textContent = formatCompactNumber(rV.retweetCount);
+          const ok = await sendViewerIntent(uid, rTw.id, 'retweeted', next);
+          if (!ok) {
+            rV.retweeted = prev;
+            rV.retweetCount = prevCnt;
+            rRtBtn.classList.toggle('is-retweeted', prev);
+            rtCnt.textContent = formatCompactNumber(prevCnt);
+            showToast(t(next ? 'masonry_repost_fail' : 'masonry_unrepost_fail'));
+          }
+          rtBusy = false;
+        });
+        addRSlot(rRtBtn);
+
+        // Like button
+        const rLikeBtn = document.createElement('button');
+        rLikeBtn.type = 'button';
+        rLikeBtn.className = `xenh-mc-act has-count is-like${rV.favorited ? ' is-liked' : ''}`;
+        const rlIco = document.createElement('span');
+        rlIco.className = 'xenh-mc-act-ico';
+        rlIco.appendChild(createSvgIcon(rV.favorited ? ICONS.heartFilled : icons.like, '18px'));
+        const rlCnt = document.createElement('span');
+        rlCnt.className = 'xenh-mc-act-cnt';
+        rlCnt.textContent = formatCompactNumber(typeof rV.favoriteCount === 'number' ? rV.favoriteCount : 0);
+        rLikeBtn.append(rlIco, rlCnt);
+        let likeBusy = false;
+        rLikeBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (likeBusy) return;
+          const uid = getLoggedInUserId();
+          if (!uid) return;
+          likeBusy = true;
+          const prev = Boolean(rV.favorited);
+          const next = !prev;
+          const prevCnt = typeof rV.favoriteCount === 'number' ? rV.favoriteCount : 0;
+          rV.favorited = next;
+          rV.favoriteCount = Math.max(0, prevCnt + (next ? 1 : -1));
+          rLikeBtn.classList.toggle('is-liked', next);
+          rlIco.replaceChildren(createSvgIcon(next ? ICONS.heartFilled : icons.like, '18px'));
+          rlCnt.textContent = formatCompactNumber(rV.favoriteCount);
+          const ok = await sendViewerIntent(uid, rTw.id, 'favorited', next);
+          if (!ok) {
+            rV.favorited = prev;
+            rV.favoriteCount = prevCnt;
+            rLikeBtn.classList.toggle('is-liked', prev);
+            rlIco.replaceChildren(createSvgIcon(prev ? ICONS.heartFilled : icons.like, '18px'));
+            rlCnt.textContent = formatCompactNumber(prevCnt);
+            showToast(t(next ? 'likes_like_fail' : 'likes_unlike_fail'));
+          }
+          likeBusy = false;
+        });
+        addRSlot(rLikeBtn);
+
+        // Share button
+        const rRight = document.createElement('div');
+        rRight.className = 'xenh-mc-act-right';
+        const rShareBtn = document.createElement('button');
+        rShareBtn.type = 'button';
+        rShareBtn.className = 'xenh-mc-act is-icon-only';
+        rShareBtn.setAttribute('aria-label', t('tbtn_share'));
+        rShareBtn.appendChild(createSvgIcon(icons.share, '18px'));
+        rShareBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const rUrl = `https://x.com${rTw.tweetPath}`;
+          actions.openPopover(rShareBtn, [
+            { icon: ICONS.link, label: t('copy_link'), onSelect: () => actions.copyTweetLink(rTw) },
+            {
+              icon: ICONS.externalLink,
+              label: t('likes_open_new_tab'),
+              onSelect: () => {
+                if (isSafeHttpUrl(rUrl)) window.open(rUrl, '_blank', 'noopener,noreferrer');
+              },
+            },
+          ]);
+        });
+        rRight.appendChild(rShareBtn);
+        rBar.appendChild(rRight);
+
+        rActWrap.appendChild(rBar);
+        mainCol.appendChild(rActWrap);
+        row.appendChild(mainCol);
+        return row;
+      };
+
+      const hydrateFocalCounts = (focal) => {
+        if (!focal || !focal.tweet || !overlay) return;
+        const ft = focal.tweet;
+        const fv = focal.viewer;
+        if (ft.replyCount > tweet.replyCount) {
+          tweet.replyCount = ft.replyCount;
+          overlay.querySelectorAll('[data-xenh-mc-act="reply"] .xenh-mc-act-cnt').forEach((el) => {
+            el.textContent = formatCompactNumber(tweet.replyCount);
+          });
+        }
+        if (ft.viewsCount > tweet.viewsCount) {
+          tweet.viewsCount = ft.viewsCount;
+          const vNumEl = postBox.querySelector('.xenh-mlb-views-num');
+          if (vNumEl) vNumEl.textContent = formatLightboxViewsCount(tweet.viewsCount);
+          overlay.querySelectorAll('[data-xenh-mc-act="views"] .xenh-mc-act-cnt').forEach((el) => {
+            el.textContent = formatCompactNumber(tweet.viewsCount);
+          });
+        }
+        if (ft.quoteCount > 0) {
+          tweet.quoteCount = ft.quoteCount;
+          quotesLink.style.display = '';
+        }
+        if (typeof ft.authorFollowing === 'boolean' && tweet.authorFollowing === null) {
+          tweet.authorFollowing = ft.authorFollowing;
+        }
+        if (typeof ft.authorMuting === 'boolean' && tweet.authorMuting === null) {
+          tweet.authorMuting = ft.authorMuting;
+        }
+        if (fv && typeof fv.bookmarkCount === 'number') {
+          tweet.bookmarkCount = fv.bookmarkCount;
+          const curV = store.getViewer(tweet.id);
+          if (curV && curV.bookmarkCount === null) {
+            overlay.querySelectorAll('[data-xenh-mc-act="bookmark"] .xenh-mc-act-cnt').forEach((el) => {
+              el.textContent = formatCompactNumber(fv.bookmarkCount);
+            });
+          }
+        }
+      };
+
+      const renderRepliesDom = () => {
+        if (!overlay || !repliesBox.isConnected) return;
+        repliesBox.replaceChildren();
+
+        if (repliesLoading && replyThreads.length === 0) {
+          for (let si = 0; si < 3; si++) {
+            const sk = document.createElement('div');
+            sk.className = 'xenh-mlb-reply-skel';
+            sk.setAttribute('aria-hidden', 'true');
+            const av = document.createElement('div');
+            av.className = 'xenh-mlb-reply-skel-av';
+            const lines = document.createElement('div');
+            lines.className = 'xenh-mlb-reply-skel-lines';
+            const l1 = document.createElement('span');
+            l1.style.width = '55%';
+            const l2 = document.createElement('span');
+            l2.style.width = si % 2 === 0 ? '88%' : '72%';
+            lines.append(l1, l2);
+            sk.append(av, lines);
+            repliesBox.appendChild(sk);
+          }
+          return;
+        }
+
+        for (let ti = 0; ti < replyThreads.length; ti++) {
+          const th = replyThreads[ti];
+          const thEl = document.createElement('div');
+          thEl.className = 'xenh-mlb-reply-thread';
+          for (let ii = 0; ii < th.items.length; ii++) {
+            const hasMoreBelow = ii < th.items.length - 1 || Boolean(th.moreCursor);
+            thEl.appendChild(buildReplyItemEl(th.items[ii], hasMoreBelow));
+          }
+          if (th.moreCursor && th.moreCursor.value) {
+            const subBtn = document.createElement('button');
+            subBtn.type = 'button';
+            subBtn.className = 'xenh-mlb-sub-more';
+            const dots = document.createElement('span');
+            dots.className = 'xenh-mlb-sub-dots';
+            const lbl = document.createElement('span');
+            lbl.textContent = th.moreCursor.label || t('masonry_lb_show_replies');
+            subBtn.append(dots, lbl);
+            subBtn.addEventListener('click', async (e) => {
+              e.stopPropagation();
+              if (subBtn.disabled) return;
+              subBtn.disabled = true;
+              const curSeq = repliesSeq;
+              let res = null;
+              try {
+                res = await fetchTweetDetailReplies({
+                  tweetId: tweet.id,
+                  cursor: th.moreCursor.value,
+                  rankingMode,
+                  withFocalTweet: false,
+                  expectedAccountUid: getLoggedInUserId() || '',
+                  bypassCache: true,
+                });
+              } catch (_) {
+                res = { ok: false };
+              }
+              if (seq !== loadSeq || curSeq !== repliesSeq || !overlay) return;
+              if (res.ok && res.parsed) {
+                const modAdd =
+                  res.parsed.moduleAdds.find((m) => m.moduleEntryId === th.id) ||
+                  res.parsed.moduleAdds[0] ||
+                  null;
+                const extraItems = modAdd
+                  ? modAdd.items
+                  : res.parsed.threads.flatMap((x) => x.items || []);
+                for (const ex of extraItems) {
+                  if (ex && ex.tweet && !seenReplyIds.has(ex.tweet.id)) {
+                    seenReplyIds.add(ex.tweet.id);
+                    th.items.push(ex);
+                  }
+                }
+                th.moreCursor = modAdd && modAdd.moreCursor ? modAdd.moreCursor : null;
+                renderRepliesDom();
+              } else {
+                subBtn.disabled = false;
+                showToast(t('masonry_lb_replies_fail'));
+              }
+            });
+            thEl.appendChild(subBtn);
+          }
+          repliesBox.appendChild(thEl);
+        }
+
+        if (repliesError) {
+          const errRow = document.createElement('div');
+          errRow.className = 'xenh-mlb-replies-err';
+          const errTxt = document.createElement('span');
+          errTxt.textContent = repliesError;
+          const retryBtn = document.createElement('button');
+          retryBtn.type = 'button';
+          retryBtn.className = 'xenh-mlb-replies-retry';
+          retryBtn.textContent = t('retry_btn');
+          retryBtn.addEventListener('click', () => loadRepliesPage({ reset: replyThreads.length === 0, bypassCache: true }));
+          errRow.append(errTxt, retryBtn);
+          repliesBox.appendChild(errRow);
+        } else if (repliesBottomCursor) {
+          const moreBtn = document.createElement('button');
+          moreBtn.type = 'button';
+          moreBtn.className = 'xenh-mlb-load-more';
+          moreBtn.disabled = repliesLoading;
+          moreBtn.textContent = repliesLoading
+            ? t('likes_loading')
+            : repliesBottomCursorLabel || t('masonry_lb_show_more_replies');
+          moreBtn.addEventListener('click', () => loadRepliesPage({ reset: false }));
+          repliesBox.appendChild(moreBtn);
+        }
+      };
+
+      const loadRepliesPage = async ({ reset = false, bypassCache = false, autoSkipDepth = 0 } = {}) => {
+        if (repliesLoading && !reset && autoSkipDepth === 0) return;
+        const mySeq = reset ? ++repliesSeq : repliesSeq;
+        if (reset) {
+          replyThreads.length = 0;
+          seenReplyIds.clear();
+          seenReplyIds.add(tweet.id);
+          repliesBottomCursor = '';
+          repliesBottomCursorLabel = '';
+          repliesBottomCursorIsShowMore = false;
+        }
+        const reqCursor = reset ? '' : repliesBottomCursor;
+        repliesLoading = true;
+        repliesError = '';
+        renderRepliesDom();
+
+        let res = null;
+        try {
+          res = await fetchTweetDetailReplies({
+            tweetId: tweet.id,
+            cursor: reqCursor,
+            rankingMode,
+            withFocalTweet: reset,
+            expectedAccountUid: getLoggedInUserId() || '',
+            bypassCache,
+          });
+        } catch (_) {
+          res = { ok: false, error: t('masonry_lb_replies_fail') };
+        }
+        if (seq !== loadSeq || mySeq !== repliesSeq || !overlay) return;
+
+        if (!res.ok || !res.parsed) {
+          repliesLoading = false;
+          repliesError = (res && res.error) || t('masonry_lb_replies_fail');
+          renderRepliesDom();
+          return;
+        }
+
+        if (res.parsed.focal) hydrateFocalCounts(res.parsed.focal);
+
+        let addedCount = 0;
+        for (const th of res.parsed.threads || []) {
+          const freshItems = [];
+          for (const it of th.items || []) {
+            if (it && it.tweet && !seenReplyIds.has(it.tweet.id)) {
+              seenReplyIds.add(it.tweet.id);
+              freshItems.push(it);
+              addedCount++;
+            }
+          }
+          if (freshItems.length > 0) {
+            replyThreads.push({ id: th.id, items: freshItems, moreCursor: th.moreCursor || null });
+          }
+        }
+        const nextCur = res.parsed.bottomCursor || '';
+        const nextLabel = res.parsed.bottomCursorLabel || '';
+        const nextIsShowMore = Boolean(res.parsed.bottomCursorIsShowMore);
+        const advancedCursor = Boolean(nextCur && nextCur !== reqCursor);
+
+        if (!reset && addedCount === 0) {
+          if (
+            advancedCursor &&
+            !res.parsed.terminatedBottom &&
+            !res.parsed.sawRelatedModule &&
+            !nextIsShowMore &&
+            autoSkipDepth < 2
+          ) {
+            repliesBottomCursor = nextCur;
+            repliesBottomCursorLabel = nextLabel;
+            repliesBottomCursorIsShowMore = nextIsShowMore;
+            return loadRepliesPage({ reset: false, bypassCache: true, autoSkipDepth: autoSkipDepth + 1 });
+          }
+          if (advancedCursor && nextIsShowMore) {
+            repliesBottomCursor = nextCur;
+            repliesBottomCursorLabel = nextLabel;
+            repliesBottomCursorIsShowMore = true;
+          } else {
+            repliesBottomCursor = '';
+            repliesBottomCursorLabel = '';
+            repliesBottomCursorIsShowMore = false;
+          }
+        } else {
+          repliesBottomCursor = advancedCursor ? nextCur : '';
+          repliesBottomCursorLabel = advancedCursor ? nextLabel : '';
+          repliesBottomCursorIsShowMore = advancedCursor ? nextIsShowMore : false;
+        }
+
+        repliesLoading = false;
+        renderRepliesDom();
+      };
+
+      sortBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        actions.openPopover(
+          sortBtn,
+          ['Relevance', 'Recency', 'Likes'].map((mode) => ({
+            icon: rankingMode === mode ? ICONS.check : null,
+            label: getSortLabel(mode),
+            active: rankingMode === mode,
+            onSelect: () => {
+              if (rankingMode === mode) return;
+              rankingMode = mode;
+              sortLabelEl.textContent = getSortLabel(mode);
+              loadRepliesPage({ reset: true });
+            },
+          }))
+        );
+      });
+
+      const submitInlineReply = async () => {
+        if (replySending) return;
+        const textVal = compInput.value.trim();
+        if (!textVal) return;
+        replySending = true;
+        syncComposerUi();
+        const res = await postInlineReplyTweet({
+          replyToTweetId: replyTarget.id || tweet.id,
+          text: textVal,
+          expectedAccountUid: getLoggedInUserId() || '',
+        });
         if (seq !== loadSeq || !overlay) return;
-        preloadNeighbor(1);
-        preloadNeighbor(-1);
-      }, 120);
+        replySending = false;
+        if (res && res.ok) {
+          compInput.value = '';
+          replyTarget = { id: tweet.id, handle: tweet.authorHandle };
+          replyTargetRow.style.display = 'none';
+          syncComposerUi();
+          tweet.replyCount = (Number(tweet.replyCount) || 0) + 1;
+          overlay.querySelectorAll('[data-xenh-mc-act="reply"] .xenh-mc-act-cnt').forEach((el) => {
+            el.textContent = formatCompactNumber(tweet.replyCount);
+          });
+          // Bust cached TweetDetail for this tweet so reopening sees the new reply
+          const uid = getLoggedInUserId() || '';
+          for (const m of ['Relevance', 'Recency', 'Likes']) {
+            tweetDetailCache.delete(`${uid}|${tweet.id}|${m}`);
+          }
+          if (res.created && res.created.tweet && !seenReplyIds.has(res.created.tweet.id)) {
+            seenReplyIds.add(res.created.tweet.id);
+            replyThreads.unshift({
+              id: `reply-${res.created.tweet.id}`,
+              items: [res.created],
+              moreCursor: null,
+            });
+            renderRepliesDom();
+          }
+          showToast(t('masonry_lb_reply_sent'));
+        } else {
+          syncComposerUi();
+          showToast(t('masonry_lb_reply_fail'));
+        }
+      };
+
+      compSubmit.addEventListener('click', (e) => {
+        e.stopPropagation();
+        submitInlineReply();
+      });
+      compInput.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault();
+          e.stopPropagation();
+          submitInlineReply();
+        }
+      });
+
+      // Auto-load next page of replies when scrolling near bottom of right sidebar
+      side.onscroll = () => {
+        if (!repliesBottomCursor || repliesLoading || repliesError) return;
+        if (side.scrollHeight - (side.scrollTop + side.clientHeight) < 260) {
+          loadRepliesPage({ reset: false });
+        }
+      };
+
+      syncSlidePosition({ animate: false });
+      syncAllActionBars();
+      loadRepliesPage({ reset: true });
     };
 
     const open = (entryKey, mediaIdx = 0, overrideTweetId = '') => {
@@ -37923,67 +42098,131 @@
       currentEntryKey = entryKey;
       currentTweetIdOverride = tweet.id;
       currentMediaIdx = Math.max(0, Math.min(mediaIdx, tweet.media.length - 1));
-      origLoaded = false;
+      renderedTweetKey = '';
+      sideHidden = (window.innerWidth || 1280) <= 1024;
 
       const theme = getThemePalette();
+      const sampledBg = (() => {
+        try {
+          const bg = getComputedStyle(document.body).backgroundColor || '';
+          if (isNonTransparentBg(bg)) return bg;
+        } catch (_) {}
+        return theme.mode === 'light' ? '#ffffff' : theme.mode === 'dim' ? '#15202b' : '#000000';
+      })();
+      const borderCol =
+        theme.mode === 'light'
+          ? 'rgb(239, 243, 244)'
+          : theme.mode === 'dim'
+            ? 'rgb(56, 68, 77)'
+            : 'rgba(255, 255, 255, 0.15)';
+      const dividerCol =
+        theme.mode === 'light'
+          ? 'rgb(239, 243, 244)'
+          : theme.mode === 'dim'
+            ? 'rgb(56, 68, 77)'
+            : 'rgba(255, 255, 255, 0.2)';
+      const threadLineCol =
+        theme.mode === 'light'
+          ? 'rgb(207, 217, 222)'
+          : theme.mode === 'dim'
+            ? 'rgb(66, 83, 100)'
+            : 'rgb(51, 54, 57)';
+
       overlay = markMasonryOwn(document.createElement('div'));
       overlay.id = 'xenh-masonry-lightbox';
       overlay.setAttribute('role', 'dialog');
       overlay.setAttribute('aria-modal', 'true');
       overlay.setAttribute('aria-label', t('masonry_preview'));
       overlay.style.overscrollBehavior = 'contain';
-      overlay.className = 'xenh-backdrop-lightbox';
-      overlay.style.setProperty('--xenh-mlb-bg', theme.mode === 'light' ? '#ffffff' : theme.bg || '#0f1419');
+      overlay.className = 'xenh-backdrop-lightbox xenh-masonry-lightbox';
+      overlay.style.setProperty('--xenh-mlb-bg', sampledBg);
+      overlay.style.setProperty('--xenh-mlb-border', borderCol);
+      overlay.style.setProperty('--xenh-mlb-divider', dividerCol);
+      overlay.style.setProperty('--xenh-mlb-thread-line', threadLineCol);
       overlay.style.setProperty('--xenh-text', theme.text);
       overlay.style.setProperty('--xenh-muted', theme.muted);
-      overlay.style.setProperty('--xenh-border', theme.border);
+      overlay.style.setProperty('--xenh-border', borderCol);
       overlay.style.setProperty('--xenh-hover', theme.hover);
 
-      const shell = document.createElement('div');
-      shell.className = 'xenh-mlb-shell';
-      shell.addEventListener('click', (e) => e.stopPropagation());
-
+      // Left stage: full-bleed carousel + floating top-left Close / top-right Hide Post + 48px bottom bar
       const stage = document.createElement('div');
       stage.className = 'xenh-mlb-stage';
-      stage.addEventListener('wheel', e => {
-        if (!zoom || e.ctrlKey) return;
-        e.preventDefault();
-        zoom(e.deltaY < 0 ? 1.25 : 0.8, e);
-      }, { passive: false });
-      shell.appendChild(stage);
 
-      const side = document.createElement('aside');
-      side.className = 'xenh-mlb-side';
+      const carousel = document.createElement('div');
+      carousel.className = 'xenh-mlb-carousel';
+      carousel.setAttribute('role', 'group');
+      carousel.addEventListener(
+        'wheel',
+        (e) => {
+          const z = getActiveZoomer();
+          if (!z || e.ctrlKey) return;
+          e.preventDefault();
+          z.zoomBy(e.deltaY < 0 ? 1.2 : 0.82, e);
+        },
+        { passive: false }
+      );
+      stage.appendChild(carousel);
 
-      const sideHdr = document.createElement('div');
-      sideHdr.className = 'xenh-mlb-side-hdr';
-      const sideHdrAuthor = document.createElement('div');
-      sideHdrAuthor.className = 'xenh-mlb-side-hdr-author';
-      sideHdrAuthor.style.cssText = 'display:flex;align-items:center;gap:8px;min-width:0;flex:1;';
+      // Top-left Close (X) button
+      const closeWrap = document.createElement('div');
+      closeWrap.className = 'xenh-mlb-ctrl-wrap is-left';
       const closeBtn = document.createElement('button');
       closeBtn.type = 'button';
-      closeBtn.className = 'xenh-mlb-close';
+      closeBtn.className = 'xenh-mlb-circle-btn xenh-mlb-close';
       closeBtn.setAttribute('aria-label', t('likes_close_preview'));
-      closeBtn.appendChild(createSvgIcon(ICONS.close, '18px'));
-      closeBtn.addEventListener('click', () => close());
-      sideHdr.appendChild(sideHdrAuthor);
-      sideHdr.appendChild(closeBtn);
-      side.appendChild(sideHdr);
+      closeBtn.setAttribute('data-xenh-tip', t('likes_close_preview'));
+      closeBtn.appendChild(createSvgIcon(ICONS.lbClose, '20px'));
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        close();
+      });
+      closeWrap.appendChild(closeBtn);
+      stage.appendChild(closeWrap);
 
-      const sideBody = document.createElement('div');
-      sideBody.className = 'xenh-mlb-side-body';
-      side.appendChild(sideBody);
+      // Top-right Hide / Show Post sidebar toggle (>> / <<)
+      const toggleWrap = document.createElement('div');
+      toggleWrap.className = 'xenh-mlb-ctrl-wrap is-right';
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'xenh-mlb-circle-btn xenh-mlb-toggle-side';
+      toggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        hideHoverTooltip();
+        sideHidden = !sideHidden;
+        syncSideToggleBtn();
+      });
+      toggleWrap.appendChild(toggleBtn);
+      stage.appendChild(toggleWrap);
 
-      const sideFoot = document.createElement('div');
-      sideFoot.className = 'xenh-mlb-side-foot';
-      side.appendChild(sideFoot);
+      // Bottom engagement bar (48px)
+      const bottomBar = document.createElement('div');
+      bottomBar.className = 'xenh-mlb-bottom';
+      const bottomInner = document.createElement('div');
+      bottomInner.className = 'xenh-mlb-bottom-inner';
+      bottomBar.appendChild(bottomInner);
+      stage.appendChild(bottomBar);
 
-      shell.appendChild(side);
-      overlay.appendChild(shell);
-      overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
-      overlay.addEventListener('wheel', e => {
-        if (!e.ctrlKey && !e.target.closest('.xenh-mlb-side-body')) e.preventDefault();
-      }, { passive: false });
+      overlay.appendChild(stage);
+
+      // Right 350px post sidebar
+      const side = document.createElement('aside');
+      side.className = 'xenh-mlb-side';
+      side.setAttribute('aria-label', t('masonry_preview'));
+      overlay.appendChild(side);
+
+      overlay.addEventListener(
+        'wheel',
+        (e) => {
+          if (!e.ctrlKey && !e.target.closest('.xenh-mlb-side')) e.preventDefault();
+        },
+        { passive: false }
+      );
+
+      resizeHandler = () => {
+        const z = getActiveZoomer();
+        if (z) z.reclamp();
+      };
+      window.addEventListener('resize', resizeHandler);
 
       keyHandler = (e) => {
         if (e.isComposing || e.keyCode === 229) return;
@@ -37993,28 +42232,56 @@
         if (getActiveFullscreenElement()) return;
         const activeEl = document.activeElement;
         const inVideoPlayer = Boolean(activeEl && activeEl.closest && activeEl.closest('.xenh-mlb-vplayer'));
+        const inEditable = Boolean(
+          activeEl &&
+            (activeEl.tagName === 'TEXTAREA' ||
+              activeEl.tagName === 'INPUT' ||
+              activeEl.isContentEditable)
+        );
         if (overlay.querySelector('[role=menu]')) return;
         if (e.key === 'Tab') {
-          const items = [...overlay.querySelectorAll('button,a[href],input,[tabindex]')]
-            .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+          const items = [...overlay.querySelectorAll('button,a[href],input,textarea,[tabindex]')]
+            .filter(
+              (el) =>
+                !el.disabled &&
+                el.tabIndex >= 0 &&
+                el.getClientRects().length &&
+                getComputedStyle(el).visibility !== 'hidden'
+            );
           const i = items.indexOf(activeEl);
           e.preventDefault();
           e.stopImmediatePropagation();
-          const index = i < 0 ? (e.shiftKey ? items.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + items.length) % items.length;
+          const index =
+            i < 0
+              ? e.shiftKey
+                ? items.length - 1
+                : 0
+              : (i + (e.shiftKey ? -1 : 1) + items.length) % items.length;
           (items[index] || closeBtn).focus();
           return;
         }
         if (e.ctrlKey || e.altKey || e.metaKey) return;
-        if (zoom && ['+', '=', '-', '0'].includes(e.key)) {
+        if (inEditable) {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            activeEl.blur();
+          }
+          return;
+        }
+        const z = getActiveZoomer();
+        if (z && ['+', '=', '-', '0'].includes(e.key)) {
           e.preventDefault();
           e.stopImmediatePropagation();
-          zoom(e.key === '0' ? 0 : e.key === '-' ? 0.8 : 1.25);
+          z.zoomBy(e.key === '0' ? 0 : e.key === '-' ? 0.8 : 1.25);
           return;
         }
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopImmediatePropagation();
-          close();
+          const repPrev = overlay.querySelector('.xenh-mlb-reply-preview-overlay');
+          if (repPrev) repPrev.remove();
+          else close();
         } else if (e.key === 'ArrowLeft' && !inVideoPlayer) {
           e.preventDefault();
           e.stopPropagation();
@@ -38028,14 +42295,12 @@
       window.addEventListener('keydown', keyHandler, true);
 
       unsubStore = store.subscribe((ev) => {
-        if (ev && ev.type === 'viewer') syncSidebarViewer();
-        else {
-          sequence = null;
-          if (!getCurrentContext().m) close({ immediate: true });
-        }
+        if (ev && ev.type === 'viewer') syncAllActionBars();
+        else if (!getCurrentContext().m) close({ immediate: true });
       });
 
       document.body.appendChild(overlay);
+      syncSideToggleBtn();
       renderSession();
       closeBtn.focus({ preventScroll: true });
     };
@@ -38054,6 +42319,7 @@
     actions,
     onRequestNextPage,
     onRetry,
+    onRefreshFeed,
   }) {
     const NATIVE_STICKY_INSET = 53;
     // Several ResizeObserver batches may follow a cold remount. Keep the
@@ -38065,12 +42331,24 @@
     };
     const getStickyInset = () => {
       try {
-        const primary = getPrimaryColumn();
+        const primary = getPrimaryColumn() || document.querySelector('main');
         const wrap = primary && primary.firstElementChild;
         const first = wrap && wrap.firstElementChild;
         if (first && getComputedStyle(first).position === 'sticky') {
           const h = Math.round(first.getBoundingClientRect().height || 0);
           if (h >= 40 && h <= 160) return h;
+        }
+        // New X (x-web): sticky header/tablist may be nested one level deeper inside main
+        if (primary) {
+          const candidates = primary.querySelectorAll(':scope > div > div, :scope > div > header, :scope > header');
+          for (let i = 0; i < Math.min(candidates.length, 6); i++) {
+            const el = candidates[i];
+            if (el.closest('#xenh-masonry-host, section')) continue;
+            if (getComputedStyle(el).position === 'sticky') {
+              const h = Math.round(el.getBoundingClientRect().height || 0);
+              if (h >= 40 && h <= 160) return h;
+            }
+          }
         }
       } catch (_) {}
       return NATIVE_STICKY_INSET;
@@ -38117,10 +42395,262 @@
     let lastRenderedStoreVersion = -1;
     let markedProfileHdr = null;
     let markedHomeComposer = null;
+    let navMeasureCanvasCtx = null;
+    let navHoverEl = null;
+    let navHoverListener = null;
+    let navAnimRaf = 0;
+    const markedTabBars = new Map(); // tablistEl -> { tablist, row, slot, inner, borderRow, observer, sig }
+    let tabBarSyncRaf = 0;
+
+    const cleanupTabBarRecord = (rec) => {
+      if (!rec) return;
+      if (rec.observer) {
+        try {
+          rec.observer.disconnect();
+        } catch (_) {}
+      }
+      if (rec.row) {
+        rec.row.removeAttribute('data-xenh-masonry-tabrow');
+      }
+      if (rec.borderRow) {
+        rec.borderRow.removeAttribute('data-xenh-masonry-tabrow-border');
+        rec.borderRow.style.removeProperty('--xenh-masonry-tabrow-border');
+      }
+      if (rec.slot) {
+        rec.slot.removeAttribute('data-xenh-masonry-tabslot');
+        rec.slot.style.removeProperty('--xenh-masonry-tabslot-max');
+      }
+      if (rec.inner) {
+        rec.inner.removeAttribute('data-xenh-masonry-tabinner');
+        rec.inner.style.removeProperty('--xenh-masonry-tabinner-max');
+      }
+    };
+
+    const clearMarkedTabBars = () => {
+      if (tabBarSyncRaf) {
+        cancelAnimationFrame(tabBarSyncRaf);
+        tabBarSyncRaf = 0;
+      }
+      for (const rec of markedTabBars.values()) {
+        cleanupTabBarRecord(rec);
+      }
+      markedTabBars.clear();
+    };
+
+    const scheduleTabBarSync = () => {
+      if (tabBarSyncRaf) return;
+      tabBarSyncRaf = requestAnimationFrame(() => {
+        tabBarSyncRaf = 0;
+        if (rootEl && rootEl.isConnected) syncMarkedTabBars();
+      });
+    };
+
+    const getTablistSignature = (tl) => {
+      const tabs = tl.querySelectorAll('[role="tab"]');
+      let sig = `${tabs.length}:`;
+      for (let i = 0; i < tabs.length; i++) {
+        const tab = tabs[i];
+        const cs = getComputedStyle(tab);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        sig += (tab.textContent || '').trim().length + ',';
+      }
+      return sig;
+    };
+
+    const measureTablistScrollWidth = (tl, targetEl) => {
+      let w = tl.scrollWidth || 0;
+      if (targetEl && targetEl !== tl) {
+        const p = tl.parentElement;
+        if (p && targetEl.contains(p)) {
+          w = Math.max(w, p.scrollWidth || 0);
+        }
+        w = Math.max(w, targetEl.scrollWidth || 0);
+      }
+      return w;
+    };
+
+    const applyAdaptiveTabTargetWidth = (tl, targetEl, cssVarName, baseW) => {
+      // Constrain to native base width first so flex-1 tabs do not artificially inflate scrollWidth,
+      // then expand naturally if more tabs (e.g. 5-6+ pinned lists or expanded profile tabs) need room.
+      targetEl.style.setProperty(cssVarName, `${baseW}px`);
+      const scrollW = measureTablistScrollWidth(tl, targetEl);
+      const finalW = scrollW > baseW + 1 ? Math.ceil(scrollW) + 2 : baseW;
+      targetEl.style.setProperty(cssVarName, `${finalW}px`);
+    };
+
+    const markSingleTabBar = (primary, headerTablist) => {
+      const NATIVE_TABBAR_W = 598;
+      let row = null;
+      let slot = null;
+      let sibW = 0;
+
+      // Walk up within the single-row tab bar (<=84px) to detect a horizontal flex row shared
+      // with compact action siblings (e.g. Home "+" manage timelines button).
+      let cur = headerTablist;
+      for (let d = 0; d < 6 && cur && cur !== primary; d++) {
+        const parent = cur.parentElement;
+        if (!parent || parent === primary) break;
+        const pr = parent.getBoundingClientRect();
+        if (pr.height > 84) break;
+        const pcs = getComputedStyle(parent);
+        if (pcs.display.includes('flex') && pcs.flexDirection === 'row') {
+          const flowKids = Array.from(parent.children).filter((kid) => {
+            if (kid === cur) return true;
+            const kcs = getComputedStyle(kid);
+            if (kcs.display === 'none' || kcs.visibility === 'hidden') return false;
+            if (kcs.position === 'absolute' || kcs.position === 'fixed') return false;
+            const kr = kid.getBoundingClientRect();
+            return kr.width > 0 && kr.height > 0;
+          });
+          if (flowKids.length >= 2) {
+            let totalSibW = 0;
+            for (const kid of flowKids) {
+              if (kid === cur) continue;
+              const kr = kid.getBoundingClientRect();
+              const kcs = getComputedStyle(kid);
+              totalSibW +=
+                kr.width +
+                (parseFloat(kcs.marginLeft) || 0) +
+                (parseFloat(kcs.marginRight) || 0);
+            }
+            if (totalSibW > 0 && totalSibW <= 160) {
+              row = parent;
+              slot = cur;
+              sibW = totalSibW;
+              break;
+            }
+          }
+        }
+        cur = parent;
+      }
+
+      let observer = null;
+      if (typeof MutationObserver === 'function') {
+        observer = new MutationObserver(() => scheduleTabBarSync());
+        try {
+          observer.observe(headerTablist, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['data-xenh-media-orig', 'data-xenh-likes-orig'],
+          });
+        } catch (_) {}
+      }
+      const sig = getTablistSignature(headerTablist);
+
+      if (row && slot) {
+        const baseSlotW = Math.max(440, Math.round(NATIVE_TABBAR_W - sibW));
+        row.setAttribute('data-xenh-masonry-tabrow', '1');
+        slot.setAttribute('data-xenh-masonry-tabslot', '1');
+        applyAdaptiveTabTargetWidth(headerTablist, slot, '--xenh-masonry-tabslot-max', baseSlotW);
+        let borderRow = null;
+        try {
+          const slotCs = getComputedStyle(slot);
+          const slotHasBorder = (parseFloat(slotCs.borderBottomWidth) || 0) > 0;
+          if (slotHasBorder) {
+            let outerHasBorder = false;
+            let anc = row;
+            for (let d = 0; d < 3 && anc && anc !== primary; d++, anc = anc.parentElement) {
+              if (anc.getBoundingClientRect().height > 140) break;
+              if ((parseFloat(getComputedStyle(anc).borderBottomWidth) || 0) > 0) {
+                outerHasBorder = true;
+                break;
+              }
+            }
+            if (!outerHasBorder) {
+              row.style.setProperty(
+                '--xenh-masonry-tabrow-border',
+                `${slotCs.borderBottomWidth} ${slotCs.borderBottomStyle} ${slotCs.borderBottomColor}`
+              );
+              row.setAttribute('data-xenh-masonry-tabrow-border', '1');
+              borderRow = row;
+            }
+          }
+        } catch (_) {}
+        return { tablist: headerTablist, row, slot, inner: null, borderRow, observer, sig };
+      }
+
+      // Single-child tab bar without action siblings (Profile / Search / History / Home without "+")
+      const nav = headerTablist.closest('nav');
+      if (nav && primary.contains(nav) && nav !== primary && nav.getBoundingClientRect().height <= 84) {
+        let inner = headerTablist;
+        while (inner.parentElement && inner.parentElement !== nav) {
+          inner = inner.parentElement;
+        }
+        inner.setAttribute('data-xenh-masonry-tabinner', '1');
+        applyAdaptiveTabTargetWidth(headerTablist, inner, '--xenh-masonry-tabinner-max', NATIVE_TABBAR_W);
+        return { tablist: headerTablist, row: null, slot: null, inner, borderRow: null, observer, sig };
+      }
+
+      const parent = headerTablist.parentElement;
+      if (parent && parent !== primary && parent.getBoundingClientRect().height <= 84) {
+        const pcs = getComputedStyle(parent);
+        if (pcs.display.includes('flex') && pcs.flexDirection === 'row') {
+          parent.setAttribute('data-xenh-masonry-tabrow', '1');
+          headerTablist.setAttribute('data-xenh-masonry-tabslot', '1');
+          applyAdaptiveTabTargetWidth(headerTablist, headerTablist, '--xenh-masonry-tabslot-max', NATIVE_TABBAR_W);
+          return {
+            tablist: headerTablist,
+            row: parent,
+            slot: headerTablist,
+            inner: null,
+            borderRow: null,
+            observer,
+            sig,
+          };
+        }
+      }
+
+      headerTablist.setAttribute('data-xenh-masonry-tabinner', '1');
+      applyAdaptiveTabTargetWidth(headerTablist, headerTablist, '--xenh-masonry-tabinner-max', NATIVE_TABBAR_W);
+      return { tablist: headerTablist, row: null, slot: null, inner: headerTablist, borderRow: null, observer, sig };
+    };
+
+    const syncMarkedTabBars = ({ force = false } = {}) => {
+      const primary = getPrimaryColumn();
+      if (!primary) {
+        clearMarkedTabBars();
+        return;
+      }
+      const activeList = Array.from(primary.querySelectorAll('[role="tablist"]')).filter((el) => {
+        if (
+          el.closest(
+            'section, article, form, #xenh-masonry-host, #xenh-profile-likes-feed, [data-xenh-masonry-home-composer="1"]'
+          )
+        ) {
+          return false;
+        }
+        if (!el.querySelector('[role="tab"]')) return false;
+        const r = el.getBoundingClientRect();
+        return r.height > 0 && r.width > 0;
+      });
+      const activeSet = new Set(activeList);
+
+      for (const [tl, rec] of markedTabBars.entries()) {
+        if (!activeSet.has(tl) || !tl.isConnected) {
+          cleanupTabBarRecord(rec);
+          markedTabBars.delete(tl);
+        }
+      }
+
+      for (let i = 0; i < activeList.length; i++) {
+        const tl = activeList[i];
+        const existing = markedTabBars.get(tl);
+        if (existing && !force) {
+          const nextSig = getTablistSignature(tl);
+          if (nextSig === existing.sig) continue;
+        }
+        if (existing) {
+          cleanupTabBarRecord(existing);
+          markedTabBars.delete(tl);
+        }
+        markedTabBars.set(tl, markSingleTabBar(primary, tl));
+      }
+    };
 
     const getPrefs = () => ({
       masonryColumns: Number(state.config.masonryColumns) || 0,
-      masonryCardWidth: Number(state.config.masonryCardWidth) || 360,
+      masonryCardWidth: clampMasonryCardWidth(state.config.masonryCardWidth),
       masonryCanvasMode: state.config.masonryCanvasMode || 'standard',
     });
 
@@ -38144,26 +42674,65 @@
       }
     };
 
+    const enableNavAnimDeferred = () => {
+      if (navAnimRaf) cancelAnimationFrame(navAnimRaf);
+      const root = document.documentElement;
+      root.classList.remove('xenh-masonry-nav-anim');
+      navAnimRaf = requestAnimationFrame(() => {
+        navAnimRaf = requestAnimationFrame(() => {
+          navAnimRaf = 0;
+          if (root.classList.contains('xenh-masonry-wide-max')) {
+            root.classList.add('xenh-masonry-nav-anim');
+          }
+        });
+      });
+    };
+
     const applyCanvasClasses = () => {
       const prefs = getPrefs();
       const root = document.documentElement;
+      const wasMax = root.classList.contains('xenh-masonry-wide-max');
+      const isMax = prefs.masonryCanvasMode === 'maximize';
       root.classList.add('xenh-masonry-wide-std');
-      root.classList.toggle('xenh-masonry-wide-max', prefs.masonryCanvasMode === 'maximize');
+      root.classList.toggle('xenh-masonry-wide-max', isMax);
+      if (isMax && !wasMax) {
+        enableNavAnimDeferred();
+      } else if (!isMax) {
+        if (navAnimRaf) {
+          cancelAnimationFrame(navAnimRaf);
+          navAnimRaf = 0;
+        }
+        root.classList.remove('xenh-masonry-nav-anim');
+      }
 
       // Protect Profile Header & Home Composer from stretching across 3440px+ ultrawide screens
       if (markedProfileHdr && !markedProfileHdr.isConnected) markedProfileHdr = null;
       if (markedHomeComposer && !markedHomeComposer.isConnected) markedHomeComposer = null;
       if (!markedProfileHdr && hostEl && hostEl.parentElement) {
+        const isCommunityDetail = /^\/i\/communities\/\d+(?:\/|$)/i.test(location.pathname);
         const sibs = hostEl.parentElement.children;
+        const COMMUNITY_HDR_SEL = 'h1, h2, a[href$="/members"]';
+        const pickHdr = (el) => {
+          if (!el || el === hostEl || !el.querySelector) return null;
+          // Never constrain the hidden native timeline itself (its <h2> title would otherwise match)
+          if (el.tagName === 'SECTION' || el.hasAttribute('data-xenh-masonry-hidden-section')) return null;
+          if (el.querySelector('section, #xenh-masonry-host, #xenh-profile-likes-feed')) return null;
+          if (el.querySelector('a[href$="/header_photo"], [data-testid="UserName"]')) return el;
+          if (!isCommunityDetail || !el.querySelector(COMMUNITY_HDR_SEL)) return null;
+          if (!el.querySelector('[role="tablist"]')) return el;
+          // Classic X wraps the community banner, info and tab bar together: constrain only the banner/info part
+          for (const child of el.children) {
+            if (!child.querySelector('[role="tablist"]') && child.querySelector(`${COMMUNITY_HDR_SEL}, img`)) {
+              return child;
+            }
+          }
+          return null;
+        };
         for (let i = 0; i < sibs.length; i++) {
-          const el = sibs[i];
-          if (
-            el !== hostEl &&
-            el.querySelector &&
-            el.querySelector('a[href$="/header_photo"], [data-testid="UserName"]')
-          ) {
-            el.setAttribute('data-xenh-masonry-profile-hdr', '1');
-            markedProfileHdr = el;
+          const hdrEl = pickHdr(sibs[i]);
+          if (hdrEl) {
+            hdrEl.setAttribute('data-xenh-masonry-profile-hdr', '1');
+            markedProfileHdr = hdrEl;
             break;
           }
         }
@@ -38186,18 +42755,29 @@
           }
         }
       }
+      syncMarkedTabBars();
     };
 
     const clearCanvasClasses = () => {
+      if (navAnimRaf) {
+        cancelAnimationFrame(navAnimRaf);
+        navAnimRaf = 0;
+      }
       const root = document.documentElement;
       root.classList.remove(
         'xenh-masonry-wide-std',
         'xenh-masonry-wide-max',
+        'xenh-masonry-stacked',
+        'xenh-masonry-nav-anim',
         'xenh-masonry-show-sidebar',
-        'xenh-masonry-full-bleed'
+        'xenh-masonry-full-bleed',
+        'xenh-masonry-transitioning'
       );
       root.style.removeProperty('--xenh-masonry-nav-w');
+      root.style.removeProperty('--xenh-masonry-nav-expanded-w');
       root.style.removeProperty('--xenh-masonry-primary-w');
+      root.style.removeProperty('--xenh-masonry-sidebar-w');
+      root.style.removeProperty('--xenh-masonry-side-w');
       root.style.removeProperty('--xenh-masonry-shell-w');
       if (markedProfileHdr) {
         markedProfileHdr.removeAttribute('data-xenh-masonry-profile-hdr');
@@ -38207,14 +42787,24 @@
         markedHomeComposer.removeAttribute('data-xenh-masonry-home-composer');
         markedHomeComposer = null;
       }
+      clearMarkedTabBars();
     };
 
     const syncThemeVars = () => {
       if (!rootEl) return;
       const theme = getThemePalette();
-      if (rootEl.dataset.theme !== theme.mode) {
+      const themeChanged = rootEl.dataset.theme !== theme.mode;
+      if (themeChanged) {
         layout.clearHeightCache();
         rootEl.dataset.theme = theme.mode;
+      }
+      if (themeChanged) {
+        for (const rec of markedTabBars.values()) {
+          if (rec && rec.borderRow) {
+            syncMarkedTabBars({ force: true });
+            break;
+          }
+        }
       }
       rootEl.classList.toggle('is-light', theme.mode === 'light');
       rootEl.classList.toggle('is-x-web', isNewXWebFrontend());
@@ -38241,6 +42831,49 @@
             ? 'rgba(21, 32, 43, 0.96)'
             : 'rgba(0, 0, 0, 0.95)'
       );
+      if (theme.mode === 'light') {
+        rootEl.style.setProperty('--xenh-m-np-bg', 'rgba(255, 255, 255, 0.72)');
+        rootEl.style.setProperty('--xenh-m-np-bg-hover', 'rgba(247, 249, 249, 0.82)');
+        rootEl.style.setProperty('--xenh-m-np-fg', 'rgb(49, 60, 69)');
+        rootEl.style.setProperty('--xenh-m-np-fg-hover', '#0f1419');
+        rootEl.style.setProperty('--xenh-m-np-chev', '#536471');
+        rootEl.style.setProperty(
+          '--xenh-m-np-shadow',
+          'inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 0 0.5px rgba(15, 20, 25, 0.12), 0 10px 28px -8px rgba(15, 20, 25, 0.32)'
+        );
+        rootEl.style.setProperty(
+          '--xenh-m-np-shadow-hover',
+          'inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 0 0.5px rgba(15, 20, 25, 0.14), 0 12px 32px -8px rgba(15, 20, 25, 0.38)'
+        );
+      } else if (theme.mode === 'dim') {
+        rootEl.style.setProperty('--xenh-m-np-bg', 'rgba(21, 32, 43, 0.72)');
+        rootEl.style.setProperty('--xenh-m-np-bg-hover', 'rgba(30, 39, 50, 0.82)');
+        rootEl.style.setProperty('--xenh-m-np-fg', 'rgb(203, 212, 219)');
+        rootEl.style.setProperty('--xenh-m-np-fg-hover', '#f7f9f9');
+        rootEl.style.setProperty('--xenh-m-np-chev', '#8b98a5');
+        rootEl.style.setProperty(
+          '--xenh-m-np-shadow',
+          'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(255, 255, 255, 0.24), 0 2px 24px -4px rgba(255, 255, 255, 0.22)'
+        );
+        rootEl.style.setProperty(
+          '--xenh-m-np-shadow-hover',
+          'inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 0 0.5px rgba(255, 255, 255, 0.3), 0 2px 28px -4px rgba(255, 255, 255, 0.28)'
+        );
+      } else {
+        rootEl.style.setProperty('--xenh-m-np-bg', 'rgba(0, 0, 0, 0.72)');
+        rootEl.style.setProperty('--xenh-m-np-bg-hover', 'rgba(20, 20, 20, 0.82)');
+        rootEl.style.setProperty('--xenh-m-np-fg', 'rgb(209, 209, 209)');
+        rootEl.style.setProperty('--xenh-m-np-fg-hover', '#ffffff');
+        rootEl.style.setProperty('--xenh-m-np-chev', '#999999');
+        rootEl.style.setProperty(
+          '--xenh-m-np-shadow',
+          'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(255, 255, 255, 0.24), 0 2px 24px -4px rgba(255, 255, 255, 0.28)'
+        );
+        rootEl.style.setProperty(
+          '--xenh-m-np-shadow-hover',
+          'inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 0 0.5px rgba(255, 255, 255, 0.3), 0 2px 28px -4px rgba(255, 255, 255, 0.34)'
+        );
+      }
     };
 
     const flushMeasuredHeights = (snap) => {
@@ -38253,7 +42886,13 @@
       stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
       const top = anchor ? layout.resolveAnchorScrollTop(anchor, inset) : null;
       if (top !== null && Math.abs(top - snap.rawLocalTop) >= 1) {
-        scrollAdapter.getScrollerEl().scrollTop = snap.stageOffsetTop + top;
+        const scEl = scrollAdapter.getScrollerEl();
+        const prevSt = scEl ? scEl.scrollTop || 0 : 0;
+        const nextSt = Math.max(0, snap.stageOffsetTop + top);
+        if (scEl) {
+          scEl.scrollTop = nextSt;
+          scrollAdapter.notifyProgrammaticScroll?.((scEl.scrollTop || 0) - prevSt);
+        }
         if (restored) restored.top = top;
         snap.localTop = Math.max(0, top);
         snap.localBottom = snap.localTop + snap.viewportHeight;
@@ -38297,15 +42936,24 @@
       footerEl.replaceChildren();
 
       if (meta.loading) {
+        const isInitialLoading = list.length === 0;
         const skeleton = document.createElement('div');
-        skeleton.className = 'xenh-mc-skeleton';
+        skeleton.className = `xenh-mc-skeleton${isInitialLoading ? ' is-transition' : ''}`;
         skeleton.setAttribute('aria-hidden', 'true');
         applyMasonryCardMetrics(skeleton, layout, lastLayoutColWidth);
         skeleton.style.setProperty('--mc-cols', String(lastLayoutCols));
-        for (let i = 0; i < lastLayoutCols; i++) {
-          const cell = document.createElement('div');
-          cell.appendChild(document.createElement('i'));
-          skeleton.appendChild(cell);
+        const rows = isInitialLoading ? 2 : 1;
+        const heights = [210, 155, 250, 180, 230, 165, 195, 240];
+        for (let r = 0; r < rows; r++) {
+          for (let i = 0; i < lastLayoutCols; i++) {
+            const cell = document.createElement('div');
+            cell.setAttribute('data-col', String(i));
+            if (isInitialLoading) {
+              cell.style.setProperty('--mc-skel-media-h', `${heights[(r * 3 + i) % heights.length]}px`);
+            }
+            cell.appendChild(document.createElement('i'));
+            skeleton.appendChild(cell);
+          }
         }
         footerEl.appendChild(skeleton);
         const txt = document.createElement('div');
@@ -38324,14 +42972,37 @@
       } else if (list.length === 0) {
         const empty = document.createElement('div');
         empty.textContent =
-          t(({ home: 'masonry_empty_home', profile_media: 'masonry_empty_profile_media',
-                bookmarks: 'masonry_empty_bookmarks', search: 'masonry_empty_search',
-                list: 'masonry_empty_list' })[store.getFeedKey().split(':')[0]] || 'likes_empty');
+          t(({
+            home: 'masonry_empty_home',
+            profile_posts: 'masonry_empty_profile',
+            profile_replies: 'masonry_empty_profile',
+            profile_reposts: 'masonry_empty_profile',
+            profile_highlights: 'masonry_empty_profile',
+            profile_articles: 'masonry_empty_profile',
+            profile_subs: 'masonry_empty_profile',
+            profile_media: 'masonry_empty_profile_media',
+            communities: 'masonry_empty_communities',
+            community: 'masonry_empty_communities',
+            bookmarks: 'masonry_empty_bookmarks',
+            search: 'masonry_empty_search',
+            quotes: 'masonry_empty_quotes',
+            list: 'masonry_empty_list',
+            notifications: 'masonry_empty_notifications',
+          })[store.getFeedKey().split(':')[0]] || 'likes_empty');
         footerEl.appendChild(empty);
       } else if (meta.reachedEnd) {
+        const isHomeFeed = store.getFeedKey().startsWith('home:');
         const end = document.createElement('div');
-        end.textContent = t('likes_end');
+        end.textContent = isHomeFeed ? t('masonry_home_end') : t('likes_end');
         footerEl.appendChild(end);
+        if (isHomeFeed && typeof onRefreshFeed === 'function') {
+          const refBtn = document.createElement('button');
+          refBtn.type = 'button';
+          refBtn.className = 'xenh-masonry-tb-btn';
+          refBtn.textContent = t('masonry_refresh_feed');
+          refBtn.addEventListener('click', () => onRefreshFeed());
+          footerEl.appendChild(refBtn);
+        }
       } else if (meta.bottomCursor) {
         const more = document.createElement('button');
         more.type = 'button';
@@ -38474,14 +43145,38 @@
     };
 
     const measureNativeNavWidth = (isMaximize) => {
-      // x-web has no Classic banner or icon-only controls. Preserve its
-      // complete rail even when maximizing instead of clipping the labels.
+      // New X (x-web) drives its left rail width via --x-sidebar-expanded (0: 72px/80px icon rail, 1: 256px).
       const main = hostEl?.closest('main:not([role])');
       if (main) {
         const shell = main.parentElement?.parentElement;
-        const nav = shell?.querySelector('nav:has(a[href="/home"])');
+        const navCol = shell
+          ? Array.from(shell.children).find((el) => !el.contains(main) && el.querySelector('nav'))
+          : null;
+        if (navCol) {
+          try {
+            if (getComputedStyle(navCol).display === 'none') return 0;
+          } catch (_) {}
+        }
+        const stickyRail = navCol && navCol.firstElementChild;
+        const railCls = stickyRail && typeof stickyRail.className === 'string' ? stickyRail.className : '';
+        const collapsedW =
+          railCls.includes('80px+176px') || (stickyRail && stickyRail.closest('[data-xds-layout="true"]'))
+            ? 80
+            : 72;
+        if (isMaximize) return collapsedW;
+        const outerShell = shell && shell.parentElement;
+        try {
+          const wideVar = outerShell
+            ? getComputedStyle(outerShell).getPropertyValue('--x-sidebar-wide').trim()
+            : '';
+          if (wideVar === '1') {
+            return railCls.includes('[--x-sidebar-open:0]') ? collapsedW : 256;
+          }
+          if (wideVar === '0') return collapsedW;
+        } catch (_) {}
+        const nav = navCol ? navCol.querySelector('nav:has(a[href="/home"])') || navCol.querySelector('nav') : null;
         const width = nav && !main.contains(nav) && nav.getBoundingClientRect().width;
-        return width > 0 ? Math.ceil(width) : 275;
+        return width > 0 ? Math.ceil(width) : 256;
       }
       if (isMaximize) return 62;
       try {
@@ -38494,88 +43189,353 @@
       return 275;
     };
 
-    const computeShellAndGridGeometry = (prefs, itemCount) => {
-      const mainScroller = hostEl?.closest('main:not([role])[data-xenh-masonry-scroller="1"]');
-      const viewportW = (mainScroller && document.body.clientWidth) ||
-        document.documentElement.clientWidth || window.innerWidth || 1280;
-      // x-web scrolls inside the primary track. Its scrollbar consumes part of
-      // that track, whereas Classic scrolls the entire shell.
-      const gutter = mainScroller ? Math.max(0, mainScroller.offsetWidth - mainScroller.clientWidth) : 0;
-      const isMaximize = prefs.masonryCanvasMode === 'maximize';
-      const navW = measureNativeNavWidth(isMaximize);
-      const SCROLLBAR_RESERVE = 18;
-      const SIDEBAR_W = viewportW >= 1100 ? 350 : 290;
-      const SIDEBAR_GAP = 30;
-      const SIDEBAR_TOTAL = SIDEBAR_W + SIDEBAR_GAP;
-      const MAX_COMFORT_COL_W = 560;
+    const detachNavHoverSync = () => {
+      if (navHoverEl && navHoverListener) {
+        try {
+          navHoverEl.removeEventListener('pointerenter', navHoverListener);
+        } catch (_) {}
+      }
+      navHoverEl = null;
+    };
 
-      const maxCanvasW = Math.max(280, viewportW - navW - Math.max(SCROLLBAR_RESERVE, gutter));
-      const hasNativeSidebar = Boolean(!isMaximize && document.querySelector('[data-testid="sidebarColumn"]'));
+    const measureNavTextPx = (text, styleEl, { forceBold = true } = {}) => {
+      if (!text) return 0;
+      try {
+        if (!navMeasureCanvasCtx) {
+          const c = document.createElement('canvas');
+          navMeasureCanvasCtx = c.getContext('2d');
+        }
+        if (!navMeasureCanvasCtx) return 0;
+        const cs = styleEl ? getComputedStyle(styleEl) : null;
+        const fontSize = (cs && cs.fontSize) || '17px';
+        const fontFamily =
+          (cs && cs.fontFamily) ||
+          'TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+        const fontStyle = (cs && cs.fontStyle) || 'normal';
+        let weight = (cs && cs.fontWeight) || '700';
+        if (forceBold) {
+          const num = parseInt(weight, 10);
+          if (!Number.isFinite(num) || num < 700) weight = '700';
+        }
+        navMeasureCanvasCtx.font = `${fontStyle} ${weight} ${fontSize} ${fontFamily}`;
+        let w = navMeasureCanvasCtx.measureText(text).width;
+        const ls = cs ? parseFloat(cs.letterSpacing) : NaN;
+        if (Number.isFinite(ls) && ls !== 0 && text.length > 1) {
+          w += ls * (text.length - 1);
+        }
+        return w;
+      } catch (_) {
+        return 0;
+      }
+    };
 
-      const cardPref = Math.max(260, Math.min(520, Number(prefs.masonryCardWidth) || 360));
-      const fixedCols = Number(prefs.masonryColumns) || 0;
-      const targetCols =
-        fixedCols > 0
-          ? Math.max(1, Math.min(fixedCols, Math.max(1, Math.floor(maxCanvasW / 240))))
-          : layout.computeAutoColumns(maxCanvasW, cardPref);
-      const effectiveCols = itemCount > 0 ? Math.min(targetCols, itemCount) : targetCols;
+    const resolveNavHoverContainer = () => {
+      const main = hostEl?.closest('main:not([role])');
+      if (main) {
+        const shell = main.parentElement?.parentElement;
+        return shell
+          ? Array.from(shell.children).find((el) => !el.contains(main) && el.querySelector('nav')) || null
+          : null;
+      }
+      return document.querySelector('header[role="banner"]');
+    };
 
-      let showSidebar = false;
-      let colW = 360;
+    const measureAdaptiveNavExpandedWidth = (collapsedW) => {
+      const main = hostEl?.closest('main:not([role])');
+      if (main) {
+        const shell = main.parentElement?.parentElement;
+        const navCol = shell
+          ? Array.from(shell.children).find((el) => !el.contains(main) && el.querySelector('nav'))
+          : null;
+        const nav = navCol
+          ? navCol.querySelector('nav:has(a[href="/home"])') || navCol.querySelector('nav')
+          : null;
+        if (!nav) return 256;
+        let navPadX = 24;
+        try {
+          const navCs = getComputedStyle(nav);
+          const pl = parseFloat(navCs.paddingLeft);
+          const pr = parseFloat(navCs.paddingRight);
+          if (Number.isFinite(pl) && Number.isFinite(pr)) navPadX = pl + pr;
+        } catch (_) {}
 
-      if (!hasNativeSidebar) {
-        if (itemCount === 1) {
-          colW = Math.min(maxCanvasW, Math.max(600, cardPref));
-        } else if (itemCount > 1 && itemCount < targetCols) {
-          const desired = Math.min(MAX_COMFORT_COL_W, Math.max(420, cardPref));
-          colW = Math.min(Math.floor(maxCanvasW / effectiveCols), desired);
-        } else if (fixedCols > 0) {
-          colW = Math.min(Math.floor(maxCanvasW / effectiveCols), MAX_COMFORT_COL_W);
-        } else {
-          const maxAutoColW = Math.min(MAX_COMFORT_COL_W, Math.max(480, Math.round(cardPref * 1.35)));
-          colW = Math.min(Math.floor(maxCanvasW / effectiveCols), maxAutoColW);
+        let maxPillW = 0;
+        let sampleNativeTextEl = null;
+        const items = Array.from(nav.children || []);
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (!item || item.hidden) continue;
+          let itemCs = null;
+          try {
+            itemCs = getComputedStyle(item);
+          } catch (_) {}
+          if (itemCs && (itemCs.display === 'none' || itemCs.visibility === 'hidden')) continue;
+
+          const isCustomEntry = item.id === 'xenh-nav-entry';
+          const pill = isCustomEntry
+            ? item.querySelector('.xenh-nav-inner') || item.firstElementChild
+            : item.firstElementChild;
+          if (!pill) continue;
+
+          let pillPadX = 20;
+          try {
+            const pillCs = getComputedStyle(pill);
+            const pl = parseFloat(pillCs.paddingLeft);
+            const pr = parseFloat(pillCs.paddingRight);
+            if (Number.isFinite(pl) && Number.isFinite(pr)) pillPadX = pl + pr;
+          } catch (_) {}
+
+          let iconW = 28;
+          let labelPadX = 32; // x-web expanded label: ps-[20px] + pe-[12px]
+          let textEl = null;
+          let text = '';
+
+          if (isCustomEntry) {
+            const iconSvg = pill.querySelector('svg');
+            if (iconSvg) {
+              const iw = iconSvg.getBoundingClientRect().width || parseFloat(iconSvg.style.width) || 28;
+              if (iw >= 16 && iw <= 40) iconW = Math.round(iw);
+            }
+            const labelEl = pill.querySelector('.xenh-nav-label');
+            text = (labelEl?.textContent || '').trim();
+            textEl = labelEl || sampleNativeTextEl || pill;
+          } else {
+            const iconWrap = pill.children[0];
+            const labelWrap = pill.children[1];
+            if (iconWrap) {
+              const iw = iconWrap.getBoundingClientRect().width || 28;
+              if (iw >= 16 && iw <= 40) iconW = Math.round(iw);
+            }
+            if (labelWrap) {
+              try {
+                const lwCs = getComputedStyle(labelWrap);
+                const lpl = parseFloat(lwCs.paddingLeft);
+                const lpr = parseFloat(lwCs.paddingRight);
+                if (Number.isFinite(lpl) && Number.isFinite(lpr) && lpl + lpr >= 20) {
+                  labelPadX = lpl + lpr;
+                }
+              } catch (_) {}
+              textEl = labelWrap.firstElementChild || labelWrap;
+              text = (textEl.textContent || '').trim();
+              if (text && !sampleNativeTextEl) sampleNativeTextEl = textEl;
+            }
+          }
+
+          if (!text) continue;
+          const textW = Math.ceil(measureNavTextPx(text, textEl, { forceBold: true }));
+          if (textW > 0) {
+            maxPillW = Math.max(maxPillW, pillPadX + iconW + labelPadX + textW);
+          }
         }
-      } else if (itemCount === 1) {
-        colW = Math.min(maxCanvasW, Math.max(600, cardPref));
-        showSidebar = colW + SIDEBAR_TOTAL <= maxCanvasW;
-      } else if (itemCount > 1 && itemCount < targetCols) {
-        const desired = Math.min(MAX_COMFORT_COL_W, Math.max(420, cardPref));
-        const availWithSidebar = maxCanvasW - SIDEBAR_TOTAL;
-        if (effectiveCols * desired <= availWithSidebar) {
-          showSidebar = true;
-          colW = desired;
-        } else if (availWithSidebar >= effectiveCols * Math.min(cardPref, 360)) {
-          showSidebar = true;
-          colW = Math.min(desired, Math.floor(availWithSidebar / effectiveCols));
-        } else {
-          showSidebar = false;
-          colW = Math.min(Math.floor(maxCanvasW / effectiveCols), desired);
+
+        let composeMinW = 0;
+        const composeBtn = navCol.querySelector('#sidebar-compose-post');
+        if (composeBtn) {
+          try {
+            if (getComputedStyle(composeBtn).display !== 'none') {
+              const composeTextEl = Array.from(composeBtn.children).find(
+                (el) => (el.textContent || '').trim().length > 0
+              );
+              const composeText = (composeTextEl?.textContent || '').trim();
+              if (composeText) {
+                const btnCs = getComputedStyle(composeBtn);
+                const parentCs = composeBtn.parentElement ? getComputedStyle(composeBtn.parentElement) : null;
+                const btnPadX = Math.max(
+                  32,
+                  (parseFloat(btnCs.paddingLeft) || 24) + (parseFloat(btnCs.paddingRight) || 24)
+                );
+                const wrapPadX = parentCs
+                  ? (parseFloat(parentCs.paddingLeft) || 12) + (parseFloat(parentCs.paddingRight) || 12)
+                  : 24;
+                composeMinW =
+                  wrapPadX +
+                  btnPadX +
+                  Math.ceil(measureNavTextPx(composeText, composeTextEl, { forceBold: false }));
+              }
+            }
+          } catch (_) {}
         }
-      } else if (fixedCols > 0) {
-        const availWithSidebar = maxCanvasW - SIDEBAR_TOTAL;
-        const minComfortW = Math.max(340, Math.min(cardPref, 380));
-        if (availWithSidebar >= effectiveCols * minComfortW) {
-          showSidebar = true;
-          colW = Math.min(MAX_COMFORT_COL_W, Math.floor(availWithSidebar / effectiveCols));
-        } else {
-          showSidebar = false;
-          colW = Math.min(MAX_COMFORT_COL_W, Math.floor(maxCanvasW / effectiveCols));
-        }
-      } else {
-        const maxAutoColW = Math.min(MAX_COMFORT_COL_W, Math.max(480, Math.round(cardPref * 1.35)));
-        colW = Math.min(Math.floor(maxCanvasW / effectiveCols), maxAutoColW);
-        if (effectiveCols * colW + SIDEBAR_TOTAL <= maxCanvasW) {
-          showSidebar = true;
-        }
+
+        if (maxPillW <= 0) return 256;
+        const minW = Math.max((collapsedW || 72) + 64, 136);
+        return Math.max(minW, Math.min(256, Math.ceil(Math.max(maxPillW + navPadX + 2, composeMinW))));
       }
 
-      colW = Math.max(180, colW);
+      // Classic X: header[role="banner"] nav items
+      const header = document.querySelector('header[role="banner"]');
+      const nav = header ? header.querySelector('nav[role="navigation"], nav') : null;
+      if (!nav) return 275;
+      let containerPadX = 16;
+      try {
+        const innerCol = header.querySelector(':scope > div > div > div');
+        if (innerCol) {
+          const ics = getComputedStyle(innerCol);
+          const pl = parseFloat(ics.paddingLeft);
+          const pr = parseFloat(ics.paddingRight);
+          if (Number.isFinite(pl) && Number.isFinite(pr)) containerPadX = pl + pr;
+        }
+      } catch (_) {}
+
+      let maxPillW = 0;
+      let hasAnyLabel = false;
+      const items = Array.from(nav.children || []);
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (!item || item.hidden) continue;
+        try {
+          const ics = getComputedStyle(item);
+          if (ics.display === 'none' || ics.visibility === 'hidden') continue;
+        } catch (_) {}
+
+        const isCustomEntry = item.id === 'xenh-nav-entry';
+        const pill = isCustomEntry
+          ? item.querySelector('.xenh-nav-inner') || item.firstElementChild
+          : item.firstElementChild;
+        if (!pill) continue;
+
+        let labelEl = null;
+        if (isCustomEntry) {
+          if (!item.classList.contains('is-expanded')) continue;
+          labelEl = pill.querySelector('.xenh-nav-label');
+        } else {
+          const spans = pill.querySelectorAll('span');
+          for (let j = 0; j < spans.length; j++) {
+            const sp = spans[j];
+            if (sp.children.length > 0) continue;
+            const txt = (sp.textContent || '').trim();
+            if (!txt) continue;
+            try {
+              const scs = getComputedStyle(sp);
+              if (scs.display === 'none') continue;
+              const fs = parseFloat(scs.fontSize) || 0;
+              if (fs >= 15) {
+                labelEl = sp;
+                break;
+              }
+            } catch (_) {}
+          }
+        }
+
+        const labelText = (labelEl?.textContent || '').trim();
+        if (!labelText) continue;
+        hasAnyLabel = true;
+
+        const livePillW = Math.ceil(pill.getBoundingClientRect().width || 0);
+        const textW = Math.ceil(measureNavTextPx(labelText, labelEl, { forceBold: true }));
+        let measuredPillW = 0;
+        if (textW > 0) {
+          let padX = 36;
+          let iconW = 28;
+          let gap = 20;
+          try {
+            const pcs = getComputedStyle(pill);
+            const pl = parseFloat(pcs.paddingLeft);
+            const pr = parseFloat(pcs.paddingRight);
+            if (Number.isFinite(pl) && Number.isFinite(pr) && pl + pr >= 16) padX = pl + pr;
+            const g = parseFloat(pcs.columnGap || pcs.gap);
+            if (Number.isFinite(g) && g >= 8) gap = g;
+          } catch (_) {}
+          const svg = pill.querySelector('svg');
+          if (svg) {
+            const iw = svg.getBoundingClientRect().width || 28;
+            if (iw >= 16 && iw <= 40) iconW = Math.round(iw);
+          }
+          measuredPillW = padX + iconW + gap + textW;
+        }
+        const bestW = Math.max(livePillW > 64 && livePillW < 268 ? livePillW : 0, measuredPillW);
+        if (bestW > 0) maxPillW = Math.max(maxPillW, bestW);
+      }
+
+      if (!hasAnyLabel) return collapsedW || 62;
+      if (maxPillW <= 0) return 275;
+      return Math.max(148, Math.min(275, Math.ceil(maxPillW + containerPadX + 4)));
+    };
+
+    const syncNavExpandedWidth = () => {
+      const root = document.documentElement;
+      const prefs = getPrefs();
+      if (prefs.masonryCanvasMode !== 'maximize') {
+        root.style.removeProperty('--xenh-masonry-nav-expanded-w');
+        detachNavHoverSync();
+        return;
+      }
+      const collapsedW = measureNativeNavWidth(true);
+      const expandedW = measureAdaptiveNavExpandedWidth(collapsedW);
+      root.style.setProperty('--xenh-masonry-nav-expanded-w', `${expandedW}px`);
+
+      const hoverTarget = resolveNavHoverContainer();
+      if (hoverTarget !== navHoverEl) {
+        detachNavHoverSync();
+        if (hoverTarget) {
+          navHoverEl = hoverTarget;
+          if (!navHoverListener) {
+            navHoverListener = () => {
+              if (!rootEl || !rootEl.isConnected) return;
+              if (getPrefs().masonryCanvasMode !== 'maximize') return;
+              const cw = measureNativeNavWidth(true);
+              const ew = measureAdaptiveNavExpandedWidth(cw);
+              document.documentElement.style.setProperty('--xenh-masonry-nav-expanded-w', `${ew}px`);
+            };
+          }
+          navHoverEl.addEventListener('pointerenter', navHoverListener, { passive: true });
+        }
+      }
+    };
+
+    const computeShellAndGridGeometry = (prefs, itemCount) => {
+      const xwebMain = hostEl?.closest('main:not([role])');
+      const scroller = scrollAdapter?.getScrollerEl();
+      const mainIsScroller = Boolean(xwebMain && scroller === xwebMain);
+      const viewportW = (xwebMain && document.body.clientWidth) ||
+        document.documentElement.clientWidth || window.innerWidth || 1280;
+      // The fallback x-web scroller reserves its gutters inside the primary column.
+      const primaryGutter = mainIsScroller ? xwebMain.offsetWidth - xwebMain.clientWidth : 0;
+      const outerGutters = scroller && scroller.tagName !== 'MAIN'
+        ? scroller.offsetWidth - scroller.clientWidth
+        : 0;
+      const isMaximize = prefs.masonryCanvasMode === 'maximize';
+      const isStacked = Boolean(
+        !xwebMain && scroller && scroller.tagName !== 'MAIN' && getComputedStyle(scroller).flexDirection === 'column'
+      );
+      const navW = isStacked ? 0 : measureNativeNavWidth(isMaximize);
+      const xwebAside = xwebMain ? xwebMain.parentElement?.querySelector(':scope > aside') : null;
+      const SCROLLBAR_RESERVE = 18;
+      const SIDEBAR_W = xwebMain
+        ? viewportW >= 1280
+          ? 398
+          : 352
+        : viewportW >= 1100
+          ? 350
+          : 290;
+      const SIDEBAR_GAP = xwebMain ? 0 : 30;
+      const SIDEBAR_TOTAL = SIDEBAR_W + SIDEBAR_GAP;
+
+      const hasNativeSidebar = Boolean(
+        !isMaximize &&
+          !isStacked &&
+          (xwebMain
+            ? xwebAside && viewportW >= 1024
+            : document.querySelector('[data-testid="sidebarColumn"]'))
+      );
+
+      const cardPref = clampMasonryCardWidth(prefs.masonryCardWidth);
+      const fixedCols = Number(prefs.masonryColumns) || 0;
+      const { effectiveCols, colW, showSidebar, availFeedW } = planMasonryColumns({
+        viewportW,
+        navW,
+        gutter: Math.max(SCROLLBAR_RESERVE, primaryGutter, outerGutters + 2),
+        hasNativeSidebar,
+        sidebarTotal: SIDEBAR_TOTAL,
+        cardPref,
+        fixedCols,
+        itemCount,
+      });
       const gridW = effectiveCols * colW;
-      const isFullBleed = !showSidebar && maxCanvasW - gridW < 24;
-      const borderOverhead = showSidebar || !isFullBleed ? 2 : 1;
-      // offsetWidth - clientWidth already includes both borders on x-web.
-      const primaryOuterW = gridW + (mainScroller ? gutter : borderOverhead);
-      const shellW = primaryOuterW + (showSidebar ? SIDEBAR_TOTAL : 0);
+      const isFullBleed = !showSidebar && availFeedW - gridW < 24;
+      // offsetWidth - clientWidth already includes both borders when main itself is the scroller.
+      const primaryOuterW = gridW + (mainIsScroller ? primaryGutter : 2);
+      const sidebarW = showSidebar ? SIDEBAR_TOTAL : 0;
+      const sideW = Math.max(navW, sidebarW);
 
       return {
         viewportW,
@@ -38584,7 +43544,10 @@
         colW,
         gridW,
         primaryOuterW,
-        shellW,
+        sidebarW,
+        sideW,
+        shellW: primaryOuterW + sidebarW,
+        isStacked,
         showSidebar,
         isFullBleed,
       };
@@ -38594,12 +43557,16 @@
       const root = document.documentElement;
       root.style.setProperty('--xenh-masonry-nav-w', `${geom.navW}px`);
       root.style.setProperty('--xenh-masonry-primary-w', `${geom.primaryOuterW}px`);
+      root.style.setProperty('--xenh-masonry-sidebar-w', `${geom.sidebarW}px`);
+      root.style.setProperty('--xenh-masonry-side-w', `${geom.sideW}px`);
       root.style.setProperty('--xenh-masonry-shell-w', `${geom.shellW}px`);
+      root.classList.toggle('xenh-masonry-stacked', geom.isStacked);
       root.classList.toggle('xenh-masonry-show-sidebar', geom.showSidebar);
       root.classList.toggle('xenh-masonry-full-bleed', geom.isFullBleed);
+      syncNavExpandedWidth();
     };
 
-    const reflowLayout = ({ force = false, preserveAnchor = true, inFrame = false } = {}) => {
+    const reflowLayout = ({ force = false, preserveAnchor = true, inFrame = false, paintNow = false } = {}) => {
       if (!stageEl || !stageWrap || !scrollAdapter) return;
       applyCanvasClasses();
       const prefs = getPrefs();
@@ -38644,7 +43611,7 @@
         lastHasItems = hasItems;
         lastCardWidthPref = prefs.masonryCardWidth;
         lastCanvasMode = prefs.masonryCanvasMode;
-        stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
+        stageEl.style.height = hasItems ? `${Math.max(240, res.totalHeight)}px` : '0px';
         syncColumnDividers(res.columnCount, res.colWidth, 'all', hasItems);
 
         if (cardWidthChanged) {
@@ -38671,11 +43638,22 @@
           getTweet: store.getTweet,
           expandedKeys,
         });
-        stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
+        stageEl.style.height = hasItems ? `${Math.max(240, res.totalHeight)}px` : '0px';
       }
 
       syncFooter();
-      if (!inFrame) scheduleWindowRender();
+      if (geom.showSidebar) scrollAdapter.syncSidebar?.();
+      if (!inFrame) {
+        if (paintNow && hasItems) {
+          if (renderRaf) {
+            cancelAnimationFrame(renderRaf);
+            renderRaf = 0;
+          }
+          renderVisibleWindow();
+        } else {
+          scheduleWindowRender();
+        }
+      }
     };
 
     const mount = (nextHostEl) => {
@@ -38686,7 +43664,7 @@
         scrollAdapter && scrollAdapter.ensureConnected();
         return;
       }
-      dispose({ restoreWindowScroll: false });
+      dispose({ restoreWindowScroll: false, preserveCanvas: true });
       hostEl = nextHostEl;
       ensureMasonryStyles();
       applyCanvasClasses();
@@ -38799,7 +43777,8 @@
           layout.clearHeightCache();
           unmountAllCards();
           lastRenderedStoreVersion = store.getVersion();
-          reflowLayout({ force: true, preserveAnchor: false });
+          scrollAdapter?.syncSidebar?.({ reset: true });
+          reflowLayout({ force: true, preserveAnchor: false, paintNow: true });
         } else if (ev.type === 'prepend') {
           lastRenderedStoreVersion = store.getVersion();
           reflowLayout({ force: true, preserveAnchor: true });
@@ -38813,10 +43792,16 @@
       });
 
       lastRenderedStoreVersion = store.getVersion();
-      reflowLayout({ force: true, preserveAnchor: false });
+      reflowLayout({ force: true, preserveAnchor: false, paintNow: true });
+      if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+        document.fonts.ready.then(() => {
+          if (rootEl && rootEl.isConnected) syncNavExpandedWidth();
+        });
+      }
     };
 
-    const dispose = ({ restoreWindowScroll = true } = {}) => {
+    const dispose = ({ restoreWindowScroll = true, preserveCanvas = false } = {}) => {
+      detachNavHoverSync();
       themeObserver?.disconnect();
       themeObserver = null;
       if (renderRaf) {
@@ -38854,10 +43839,10 @@
         footerIo = null;
       }
       if (scrollAdapter) {
-        scrollAdapter.detach({ restoreWindowScroll });
+        scrollAdapter.detach({ restoreWindowScroll, preserveLock: preserveCanvas });
         scrollAdapter = null;
       }
-      clearCanvasClasses();
+      if (!preserveCanvas) clearCanvasClasses();
       layout.clearHeightCache();
       layout.layoutAll({ entries: [] });
       pinnedReasons.clear();
@@ -38881,17 +43866,21 @@
       lastRenderedStoreVersion = -1;
     };
 
-    const setNewPostsNotice = ({ count = 0, showGeneric = false, onApply = null } = {}) => {
+    const setNewPostsNotice = ({ count = 0, showGeneric = false, avatars = [], onApply = null } = {}) => {
       if (!newPostsSlot) return;
       const n = Math.max(0, Math.floor(Number(count) || 0));
       if (n <= 0 && !showGeneric) {
-        if (newPostsSlot.childNodes.length > 0) newPostsSlot.replaceChildren();
+        if (newPostsSlot.childNodes.length > 0) {
+          newPostsSlot._xenhSig = '';
+          newPostsSlot.replaceChildren();
+        }
         return;
       }
-      const stickyTop = getStickyInset() + 10;
+      const stickyTop = getStickyInset() + 16;
       newPostsSlot.style.setProperty('--xenh-masonry-sticky-top', `${stickyTop}px`);
       const label = n > 0 ? t('masonry_new_posts_n', { n }) : t('masonry_new_posts_generic');
-      const sig = `${n}|${showGeneric ? 1 : 0}|${label}`;
+      const faceUrls = Array.isArray(avatars) ? avatars.filter(Boolean).slice(0, 3) : [];
+      const sig = `${n}|${showGeneric ? 1 : 0}|${label}|${faceUrls.join(',')}`;
       if (newPostsSlot._xenhSig === sig && newPostsSlot.childNodes.length > 0) {
         const existingBtn = newPostsSlot.firstElementChild;
         if (existingBtn) existingBtn._xenhOnApply = onApply;
@@ -38903,8 +43892,30 @@
       pill.type = 'button';
       pill.className = 'xenh-masonry-newposts-pill';
       pill.setAttribute('data-xenh-masonry-newposts', '1');
-      pill.appendChild(createSvgIcon(ICONS.arrowUp, '15px'));
+      const chevWrap = document.createElement('span');
+      chevWrap.className = 'xenh-masonry-newposts-chev';
+      chevWrap.setAttribute('aria-hidden', 'true');
+      chevWrap.appendChild(createSvgIcon(ICONS.chevronUp, '20px'));
+      pill.appendChild(chevWrap);
+      if (faceUrls.length > 0) {
+        const faces = document.createElement('span');
+        faces.className = 'xenh-masonry-newposts-faces';
+        faces.setAttribute('aria-hidden', 'true');
+        for (let i = 0; i < faceUrls.length; i++) {
+          const item = document.createElement('span');
+          item.className = 'xenh-masonry-newposts-face';
+          const img = document.createElement('img');
+          img.src = faceUrls[i];
+          img.alt = '';
+          img.decoding = 'async';
+          img.loading = 'eager';
+          item.appendChild(img);
+          faces.appendChild(item);
+        }
+        pill.appendChild(faces);
+      }
       const txt = document.createElement('span');
+      txt.className = 'xenh-masonry-newposts-label';
       txt.textContent = label;
       pill.appendChild(txt);
       pill._xenhOnApply = onApply;
@@ -38938,6 +43949,7 @@
         scheduleWindowRender();
       },
       syncThemeVars,
+      syncNavExpandedWidth,
       setNewPostsNotice,
       scrollToTop,
       isMounted: () => Boolean(rootEl && rootEl.isConnected),
@@ -38971,7 +43983,7 @@
 
   // ---- Phase 1B, Phase 2 & Phase 3: Multi-Route Timeline Adapters, Redux Hydrator & Classic Fiber Pager ----
   const MASONRY_TIMELINE_GQL_RE =
-    /\/graphql\/[^/]+\/(HomeTimeline|HomeLatestTimeline(?:Query)?|UserMedia|UserPhotoTimeline|UserVideoTimeline|Bookmarks|BookmarkTimeline|SearchTimeline|SearchByRawQuery|ListLatestTweetsTimeline|ListTimeline|Likes(?:Query)?)(?:[/?#]|$)/i;
+    /\/graphql\/[^/]+\/(HomeTimeline|HomeLatestTimeline(?:Query)?|UserOriginalsTimeline|UserTweets|UserRepliesTimeline|UserTweetsAndReplies|UserRepostsTimeline|UserHighlightsTweets|UserArticlesTweets|UserSuperFollowTweets|UserCreatorSubscriptionsTimeline|UserMedia|UserPhotoTimeline|UserVideoTimeline|UserLiveTimeline|Bookmarks|BookmarkTimeline|BookmarkFolderTimeline|SearchTimeline|SearchByRawQuery|ListLatestTweetsTimeline|ListTimeline|Likes(?:Query)?|communityTimeline(?:Ranked|Media)?Query|communities(?:HomeRanked|Explore)Query|Community(?:Tweets|Media)Timeline(?:Ranked|Latest)?|RankedCommunityTweetsTimeline|Communities(?:Ranked|Explore)Timeline|NotificationsTimeline)(?:[/?#]|$)/i;
 
   function parseGqlVariablesFromUrl(urlStr) {
     try {
@@ -39259,8 +44271,18 @@
     if (urt.pinnedEntry) inspectReduxEntry(urt.pinnedEntry, { pinned: true });
     for (let i = 0; i < urt.entries.length; i++) inspectReduxEntry(urt.entries[i]);
 
-    const atBottom = Boolean(urt.terminatedStatus && urt.terminatedStatus.atBottom);
-    return { items, bottomCursor: atBottom ? '' : bottomCursor, topCursor, hasTopCursorOnly, hasShowAlert: false, atBottom };
+    const rawTerminated = Boolean(urt.terminatedStatus && urt.terminatedStatus.atBottom);
+    const hasValidBottom = Boolean(bottomCursor && !bottomCursor.startsWith('0|') && !bottomCursor.startsWith('-1|'));
+    const atBottom = rawTerminated && !hasValidBottom;
+    return {
+      items,
+      bottomCursor: hasValidBottom ? bottomCursor : '',
+      topCursor,
+      hasTopCursorOnly,
+      hasShowAlert: false,
+      atBottom,
+      terminatedHint: rawTerminated,
+    };
   }
 
   // Read only the Relay timeline owned by the mounted row, never a global "latest" query.
@@ -39281,17 +44303,21 @@
         if (!record?.entries?.__refs) continue;
         const cache = fiber.updateQueue?.memoCache?.data || [];
         let controller = null;
+        let revealHeldEntries = null;
         for (const group of cache) {
           for (const item of group || []) {
-            if (typeof item?.fetchBottom === 'function' && typeof item.isBottomLoading === 'boolean') {
+            if (!controller && typeof item?.fetchBottom === 'function' && typeof item.isBottomLoading === 'boolean') {
               controller = item;
-              break;
+            }
+            if (!revealHeldEntries && typeof item?.revealHeldEntries === 'function') {
+              revealHeldEntries = item.revealHeldEntries;
             }
           }
-          if (controller) break;
+          if (controller && revealHeldEntries) break;
         }
         const operation = props.timeline.__fragmentOwner?.node?.params?.name || '';
-        return { env, source, record, id, controller, operation };
+        const variables = props.timeline.__fragmentOwner?.variables || null;
+        return { env, source, record, id, controller, fetchPage: props.fetchPage, revealHeldEntries, operation, variables };
       }
     } catch (_) {}
     return null;
@@ -39299,14 +44325,16 @@
 
   function readRelayEntries(source, refs) {
     const seen = new Set();
+    const skipRelayFieldRe =
+      /^(?:feedback_info|client_event_info|reply_to_results|reply_to_user_results|community_results|grok_.*|profile_user_.*_timeline|profilemodules|business_account|work_experience|sports_profile|pinned_items|highlights_info|unmention_data|quick_promote_eligibility|previous_counts|edit_control|birdwatch_pivot|super_follows_conversation_user_results|live_event_post_context|sports_post_context)$/;
     const expand = (value, depth) => {
       if (!value || typeof value !== 'object') return value;
-      if (depth > 22) return null;
+      if (depth > 28) return null;
       if (value.__refs) return Array.from(value.__refs, id => expand({ __ref: id }, depth));
       if (value.__ref) {
         if (seen.has(value.__ref)) return null;
         seen.add(value.__ref);
-        const result = expand(source.get(value.__ref), depth + 1);
+        const result = expand(source.get(value.__ref), depth);
         seen.delete(value.__ref);
         return result;
       }
@@ -39315,12 +44343,25 @@
       for (const field of getPageObjectKeys(value)) {
         if (field === '__id' || field.startsWith('$') || field.startsWith('__is')) continue;
         const key = field.split('(')[0];
-        if (/^(feedback_info|client_event_info|reply_to_results|reply_to_user_results|community_results|grok_.*)$/.test(key)) continue;
+        if (skipRelayFieldRe.test(key)) continue;
         result[key] = expand(value[field], depth + 1);
       }
       return result;
     };
     return Array.from(refs, id => expand({ __ref: id }, 0)).filter(Boolean);
+  }
+
+  function countRelayContentEntries(source, refs) {
+    if (!source || !refs) return 0;
+    let count = 0;
+    for (let i = 0; i < refs.length; i++) {
+      const entry = source.get(refs[i]);
+      const content = entry?.content?.__ref ? source.get(entry.content.__ref) : null;
+      const tn = content?.__typename || '';
+      if (tn === 'TimelineTimelineCursor') continue;
+      count++;
+    }
+    return count;
   }
 
   function relayTimelinePage(adapter, prefix, previousRefs) {
@@ -39336,8 +44377,13 @@
     instructions.push({ entries });
     const parsed = parseMasonryTimelinePayload({ data: { home: { home_timeline_urt: { instructions } } } }, prefix);
     if (!parsed) return null;
-    parsed.atBottom = record.is_terminated_at_bottom === true;
-    parsed.bottomCursor = record.bottom_cursor || '';
+    const bottomCursor = record.bottom_cursor || '';
+    const hasValidBottom = Boolean(bottomCursor && !bottomCursor.startsWith('0|') && !bottomCursor.startsWith('-1|'));
+    parsed.terminatedHint = record.is_terminated_at_bottom === true;
+    // X's top-refresh responses on timelines like UserRepostsTimeline can send TimelineTerminateTimeline(Bottom)
+    // and poison is_terminated_at_bottom even while bottom_cursor still points to hundreds of older posts.
+    parsed.atBottom = parsed.terminatedHint && !hasValidBottom;
+    parsed.bottomCursor = bottomCursor;
     parsed.topCursor = record.top_cursor || '';
     parsed.refs = new Set(refs);
     return parsed;
@@ -39366,7 +44412,7 @@
 
     const row = primary.querySelector('section li[data-index]');
     if (row) return { nativeSec: row.closest('section'), tablist: headerTablist };
-    if (routeKind === 'lists') {
+    if (routeKind === 'lists' || (!headerTablist && (routeKind === 'bookmarks' || routeKind === 'communities'))) {
       const sections = Array.from(primary.querySelectorAll('section'));
       for (const sec of sections) {
         if (
@@ -39383,6 +44429,30 @@
 
     const nativeSec = findProfileTimelineSection(primary, headerTablist);
     return { nativeSec, tablist: headerTablist, bookmarkSearchActive: false };
+  }
+
+  function findUrtTimelineObject(root) {
+    if (!root || typeof root !== 'object') return null;
+    const queue = [{ obj: root, depth: 0 }];
+    const visited = new Set();
+    let emptyFallback = null;
+    while (queue.length > 0) {
+      const { obj, depth } = queue.shift();
+      if (!obj || typeof obj !== 'object' || visited.has(obj) || depth > 7) continue;
+      visited.add(obj);
+      if (Array.isArray(obj.instructions)) {
+        if (obj.instructions.length > 0) return obj;
+        if (!emptyFallback) emptyFallback = obj;
+      }
+      const keys = Object.keys(obj);
+      for (let i = 0; i < keys.length; i++) {
+        const val = obj[keys[i]];
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          queue.push({ obj: val, depth: depth + 1 });
+        }
+      }
+    }
+    return emptyFallback;
   }
 
   function parseMasonryTimelinePayload(rawData, keyPrefix = 'media') {
@@ -39402,8 +44472,10 @@
       extractTimelineFromGraphqlData(json) ||
       json?.data?.home?.home_timeline_urt ||
       json?.data?.bookmark_timeline_v2?.timeline ||
+      json?.data?.bookmark_collection_timeline?.timeline ||
       json?.data?.list?.tweets_timeline?.timeline ||
       json?.data?.search_by_raw_query?.search_timeline?.timeline ||
+      findUrtTimelineObject(json?.data) ||
       null;
     if (!timeline || !Array.isArray(timeline.instructions)) return null;
 
@@ -39414,6 +44486,8 @@
     let topCursor = '';
     let hasTopCursorOnly = false;
     let hasShowAlert = false;
+    let sawTerminateBottom = false;
+    const alertAvatars = [];
 
     const buildNormFromRawTweet = (rawTw, entryId, sortIndex, pinned = false) => {
       if (!rawTw || typeof rawTw !== 'object') return null;
@@ -39492,9 +44566,22 @@
       const instr = timeline.instructions[i];
       if (!instr || typeof instr !== 'object') continue;
       const iType = String(instr.type || instr.__typename || '');
+      if (iType === 'TimelineTerminateTimeline') {
+        const dir = String(instr.direction || '').toLowerCase();
+        if (dir === 'bottom' || dir === 'topandbottom') sawTerminateBottom = true;
+        continue;
+      }
       if (iType === 'TimelineShowAlert') {
         if (String(instr.alertType || '').toLowerCase() === 'newtweets' || instr.richText) {
           hasShowAlert = true;
+          const uResList = instr.usersResults || instr.users_results;
+          if (Array.isArray(uResList)) {
+            for (let u = 0; u < uResList.length && alertAvatars.length < 3; u++) {
+              const uObj = unwrapUserResultObj(uResList[u]?.result || uResList[u]);
+              const av = String(uObj?.avatar?.image_url || uObj?.legacy?.profile_image_url_https || '');
+              if (av && !alertAvatars.includes(av)) alertAvatars.push(av);
+            }
+          }
         }
         continue;
       }
@@ -39529,7 +44616,17 @@
     }
 
     const combinedItems = pinnedItems.length > 0 ? [...pinnedItems, ...items] : items;
-    return { items: combinedItems, bottomCursor, topCursor, hasTopCursorOnly, hasShowAlert };
+    const hasValidBottom = Boolean(bottomCursor && !bottomCursor.startsWith('0|') && !bottomCursor.startsWith('-1|'));
+    return {
+      items: combinedItems,
+      bottomCursor,
+      topCursor,
+      hasTopCursorOnly,
+      hasShowAlert,
+      alertAvatars,
+      atBottom: sawTerminateBottom && !hasValidBottom,
+      terminatedHint: sawTerminateBottom,
+    };
   }
 
   function findClassicTimelineController(sectionEl) {
@@ -39634,7 +44731,7 @@
 
   // ---- Top-level DI Feature Coordinator -----------------------------------
   function createMasonryFeature() {
-    const MAX_CACHED_SESSIONS = 5;
+    const MAX_CACHED_SESSIONS = 8;
     const store = createFeedStore();
     store.subscribe(event => {
       if (event.type !== 'viewer' || store.getAccountUid() !== state.inlineLikes.accountUid) return;
@@ -39661,6 +44758,36 @@
     let homeTabObservedEl = null;
     let homeTabClickHandler = null;
     let homeTabSyncTimer = 0;
+    let relayHomeWatchTimer = 0;
+    let relayHomeVisHandler = null;
+    let transitionState = null; // { feedKey, route, cachedSwap, timer }
+
+    const setTransitioningClass = (on) => {
+      try {
+        document.documentElement.classList.toggle('xenh-masonry-transitioning', Boolean(on));
+      } catch (_) {}
+    };
+
+    const clearTransitionState = ({ keepClass = false } = {}) => {
+      if (transitionState && transitionState.timer) {
+        clearTimeout(transitionState.timer);
+      }
+      transitionState = null;
+      if (!keepClass) setTransitioningClass(false);
+    };
+
+    const detachRelayHomeWatcher = () => {
+      if (relayHomeWatchTimer) {
+        clearInterval(relayHomeWatchTimer);
+        relayHomeWatchTimer = 0;
+      }
+      if (relayHomeVisHandler) {
+        try {
+          document.removeEventListener('visibilitychange', relayHomeVisHandler);
+        } catch (_) {}
+        relayHomeVisHandler = null;
+      }
+    };
 
     const getTimelineCooldownUntil = (uid) => {
       const accountUid = String(uid || getLoggedInUserId() || '').trim();
@@ -39708,11 +44835,25 @@
       };
       homeTabClickHandler = (e) => {
         const tgt = e && e.target;
-        if (tgt && tgt.closest && tgt.closest('[role="tab"]')) {
+        const tabEl = tgt && tgt.closest ? tgt.closest('[role="tab"]') : null;
+        if (tabEl) {
+          const alreadySelected = String(tabEl.getAttribute('aria-selected') || '').toLowerCase() === 'true';
+          if (!alreadySelected && activeMode === 'timeline') {
+            setTransitioningClass(true);
+            Promise.resolve().then(() => {
+              if (/^\/home\/?$/i.test(location.pathname)) syncTimelinePage(null);
+            });
+            requestAnimationFrame(() => {
+              if (/^\/home\/?$/i.test(location.pathname)) syncTimelinePage(null);
+            });
+          }
           scheduleHomeTabSync(30);
           setTimeout(() => {
             if (/^\/home\/?$/i.test(location.pathname)) syncTimelinePage(null);
           }, 180);
+          setTimeout(() => {
+            if (/^\/home\/?$/i.test(location.pathname)) syncTimelinePage(null);
+          }, 420);
         }
       };
       tablistEl.addEventListener('click', homeTabClickHandler, true);
@@ -39740,14 +44881,22 @@
               (el) => String(el.getAttribute('aria-selected') || '').toLowerCase() === 'true'
             );
             if (selectedIdx === 0) {
-              return { homeTab: 'for_you', expectedTimelineId: 'home-graphQL' };
+              return { homeTab: 'for_you', expectedTimelineId: 'home-graphQL', pinnedKey: '' };
             }
             if (selectedIdx === 1) {
-              return { homeTab: 'following', expectedTimelineId: 'home-graphQL-latest' };
+              return { homeTab: 'following', expectedTimelineId: 'home-graphQL-latest', pinnedKey: '' };
             }
             if (selectedIdx >= 2) {
-              // User selected a pinned list / custom tab on /home; yield cleanly to native X
-              return null;
+              const tabEl = tabs[selectedIdx];
+              const tabLabel = String((tabEl && tabEl.textContent) || '')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .slice(0, 64);
+              return {
+                homeTab: 'pinned',
+                expectedTimelineId: '',
+                pinnedKey: `${selectedIdx}:${tabLabel}`,
+              };
             }
           }
         }
@@ -39798,6 +44947,7 @@
         knownTopCursors: new Set(),
         pendingTopItems: [],
         pendingTopSeenIds: new Set(),
+        pendingAlertAvatars: [],
         hasNewAlert: false,
         reachedEnd: false,
         loading: false,
@@ -39840,7 +44990,7 @@
       const pathname = String(location.pathname || '');
       const search = String(location.search || '');
 
-      // 0. Home Timeline (/home — For You & Following tabs without href/URL change)
+      // 0. Home Timeline (/home — For You, Following & pinned community/list tabs without URL change)
       if (/^\/home\/?$/i.test(pathname)) {
         const tabState = resolveHomeTabState();
         if (!tabState) return null;
@@ -39848,8 +44998,12 @@
           kind: 'home',
           pageKey: 'home',
           homeTab: tabState.homeTab,
+          pinnedKey: tabState.pinnedKey || '',
           expectedTimelineId: tabState.expectedTimelineId,
-          feedKey: `home:${tabState.homeTab}:${uid}`,
+          feedKey:
+            tabState.homeTab === 'pinned'
+              ? `home:pinned:${tabState.pinnedKey}:${uid}`
+              : `home:${tabState.homeTab}:${uid}`,
           // Phase 3 policy: Home strictly prefers native onNearBottom() pagination + passive capture.
           capabilities: { nativePagination: true, directPagination: false },
           accountUid: uid,
@@ -39857,7 +45011,7 @@
         };
       }
 
-      // 1. Bookmarks (/i/bookmarks or Classic X redirect /i/history)
+      // 1. Bookmarks (/i/bookmarks, Classic X redirect /i/history, and /i/bookmarks/<folderId>)
       if (/^\/i\/(?:bookmarks|history)\/?$/i.test(pathname)) {
         return {
           kind: 'bookmarks',
@@ -39868,12 +45022,25 @@
           handle: '',
         };
       }
+      const bmFolderMatch = pathname.match(/^\/i\/bookmarks\/([A-Za-z0-9_-]+)\/?$/i);
+      if (bmFolderMatch) {
+        const folderId = bmFolderMatch[1];
+        return {
+          kind: 'bookmarks',
+          pageKey: 'bookmarks',
+          folderId,
+          feedKey: `bookmarks:folder:${folderId}:${uid}`,
+          capabilities: { nativePagination: true, directPagination: true },
+          accountUid: uid,
+          handle: '',
+        };
+      }
 
       // 2. History Likes (/i/history/likes, native redirect from /<self>/likes)
       if (/^\/i\/history\/likes\/?$/i.test(pathname)) {
         return {
           kind: 'history_likes',
-          pageKey: 'profileLikes',
+          pageKey: 'profile',
           feedKey: `history_likes:${uid}`,
           capabilities: { nativePagination: true, directPagination: true },
           accountUid: uid,
@@ -39881,7 +45048,22 @@
         };
       }
 
-      // 3. Search (/search?q=... — strictly allowlist tweet tabs: top / live / media)
+      // 3. Post Quotes (/<handle>/status/<id>/quotes — pure tweet timeline; exclude /retweets & /likes)
+      const quotesMatch = pathname.match(/^\/([A-Za-z0-9_]{1,20})\/status\/(\d+)\/quotes\/?$/i);
+      if (quotesMatch) {
+        const tweetId = quotesMatch[2];
+        return {
+          kind: 'quotes',
+          pageKey: 'quotes',
+          tweetId,
+          feedKey: `quotes:${tweetId}:${uid}`,
+          capabilities: { nativePagination: true, directPagination: false },
+          accountUid: uid,
+          handle: quotesMatch[1],
+        };
+      }
+
+      // 4. Search (/search?q=... — strictly allowlist tweet tabs: top / live / media)
       if (/^\/search\/?$/i.test(pathname)) {
         try {
           const sp = new URLSearchParams(search);
@@ -39904,7 +45086,7 @@
         return null;
       }
 
-      // 4. Lists (/i/lists/<numeric_id> — exclude /members, /followers, /<handle>/lists)
+      // 5. Lists (/i/lists/<numeric_id> — exclude /members, /followers, /<handle>/lists)
       const listMatch = pathname.match(/^\/i\/lists\/(\d+)\/?$/i);
       if (listMatch) {
         const listId = listMatch[1];
@@ -39919,20 +45101,159 @@
         };
       }
 
-      // 5. Profile Media (/<handle>/media — photos & videos, exclude live)
-      const r = preRoute || parseProfileRoute();
-      if (r && r.handle && r.isMediaSub) {
-        const subFilter = String(r.activeMediaKind || 'videos').toLowerCase();
-        if (subFilter === 'live') return null;
+      // 6. Communities (/i/communities/<id>[/latest|/media] & /<handle|i>/communities[/explore])
+      const commDetailMatch = pathname.match(/^\/i\/communities\/(\d+)(?:\/(latest|media))?\/?$/i);
+      if (commDetailMatch) {
+        const communityId = commDetailMatch[1];
+        let commTab = (commDetailMatch[2] || '').toLowerCase();
+        if (!commTab) {
+          // Classic X keeps Top / Latest / Media on the same URL; read the selected header tab instead.
+          commTab = 'top';
+          const primaryEl = getPrimaryColumn() || document.querySelector('main');
+          const headerTl = primaryEl
+            ? Array.from(primaryEl.querySelectorAll('[role="tablist"]')).find(
+                (el) => !el.closest('section, #xenh-masonry-host') && el.querySelector('[role="tab"]')
+              )
+            : null;
+          if (headerTl) {
+            const tabs = Array.from(headerTl.querySelectorAll('[role="tab"]'));
+            const idx = tabs.findIndex(
+              (el) => String(el.getAttribute('aria-selected') || '').toLowerCase() === 'true'
+            );
+            const selHref = idx >= 0 ? String(tabs[idx].getAttribute('href') || '') : '';
+            if (/\/about\/?$/i.test(selHref)) return null;
+            if (idx === 1) commTab = 'latest';
+            else if (idx === 2) commTab = 'media';
+          }
+        }
         return {
-          kind: 'profile_media',
-          pageKey: 'profileMedia',
-          handle: r.handle,
-          subFilter,
-          feedKey: `profile_media:${r.handle.toLowerCase()}:${subFilter}:${uid}`,
-          capabilities: { nativePagination: true, directPagination: true },
+          kind: 'communities',
+          pageKey: 'communities',
+          communityId,
+          communityTab: commTab,
+          feedKey: `community:${communityId}:${commTab}:${uid}`,
+          capabilities: { nativePagination: true, directPagination: false },
           accountUid: uid,
+          handle: '',
         };
+      }
+      const commFeedMatch = pathname.match(/^\/(?:i|[A-Za-z0-9_]{1,20})\/communities(?:\/(explore))?\/?$/i);
+      if (commFeedMatch) {
+        const commTab = commFeedMatch[1] ? 'explore' : 'home';
+        return {
+          kind: 'communities',
+          pageKey: 'communities',
+          communityId: '',
+          communityTab: commTab,
+          feedKey: `communities:${commTab}:${uid}`,
+          capabilities: { nativePagination: true, directPagination: false },
+          accountUid: uid,
+          handle: '',
+        };
+      }
+
+      // 7. Notifications (/notifications/mentions — pure tweet timeline; exclude All & Verified)
+      if (/^\/notifications\/mentions\/?$/i.test(pathname)) {
+        return {
+          kind: 'notifications',
+          pageKey: 'notifications',
+          feedKey: `notifications:mentions:${uid}`,
+          capabilities: { nativePagination: true, directPagination: false },
+          accountUid: uid,
+          handle: '',
+        };
+      }
+
+      // 8. Profile (/<handle> — posts, replies, reposts, highlights, articles, subs, media incl. live, likes; exclude affiliates)
+      const r = preRoute || parseProfileRoute();
+      if (r && r.handle) {
+        const sub = String(r.sub || '').toLowerCase();
+        if (sub === 'affiliates') return null;
+        const lowerHandle = r.handle.toLowerCase();
+        if (sub === 'media') {
+          const fp = String(r.filterParam || '').toLowerCase();
+          const subFilter =
+            fp === 'photo' ? 'photos' : fp === 'video' ? 'videos' : fp === 'live' ? 'live' : 'default';
+          return {
+            kind: 'profile_media',
+            pageKey: 'profile',
+            handle: r.handle,
+            subFilter,
+            feedKey: `profile_media:${lowerHandle}:${subFilter}:${uid}`,
+            capabilities: { nativePagination: true, directPagination: true },
+            accountUid: uid,
+          };
+        }
+        if (sub === '' || sub === 'all') {
+          return {
+            kind: 'profile_posts',
+            pageKey: 'profile',
+            handle: r.handle,
+            feedKey: `profile_posts:${lowerHandle}:${sub || 'posts'}:${uid}`,
+            capabilities: { nativePagination: true, directPagination: true },
+            accountUid: uid,
+          };
+        }
+        if (sub === 'with_replies') {
+          return {
+            kind: 'profile_replies',
+            pageKey: 'profile',
+            handle: r.handle,
+            feedKey: `profile_replies:${lowerHandle}:${uid}`,
+            capabilities: { nativePagination: true, directPagination: true },
+            accountUid: uid,
+          };
+        }
+        if (sub === 'reposts' || sub === 'retweets') {
+          return {
+            kind: 'profile_reposts',
+            pageKey: 'profile',
+            handle: r.handle,
+            feedKey: `profile_reposts:${lowerHandle}:${uid}`,
+            capabilities: { nativePagination: true, directPagination: true },
+            accountUid: uid,
+          };
+        }
+        if (sub === 'highlights') {
+          return {
+            kind: 'profile_highlights',
+            pageKey: 'profile',
+            handle: r.handle,
+            feedKey: `profile_highlights:${lowerHandle}:${uid}`,
+            capabilities: { nativePagination: true, directPagination: true },
+            accountUid: uid,
+          };
+        }
+        if (sub === 'articles') {
+          return {
+            kind: 'profile_articles',
+            pageKey: 'profile',
+            handle: r.handle,
+            feedKey: `profile_articles:${lowerHandle}:${uid}`,
+            capabilities: { nativePagination: true, directPagination: true },
+            accountUid: uid,
+          };
+        }
+        if (sub === 'subs' || sub === 'superfollows') {
+          return {
+            kind: 'profile_subs',
+            pageKey: 'profile',
+            handle: r.handle,
+            feedKey: `profile_subs:${lowerHandle}:${uid}`,
+            capabilities: { nativePagination: true, directPagination: true },
+            accountUid: uid,
+          };
+        }
+        if (sub === 'likes') {
+          return {
+            kind: 'history_likes',
+            pageKey: 'profile',
+            handle: r.handle,
+            feedKey: `profile_likes:${lowerHandle}:${uid}`,
+            capabilities: { nativePagination: true, directPagination: true },
+            accountUid: uid,
+          };
+        }
       }
 
       return null;
@@ -40002,10 +45323,20 @@
       sess.orderVersion = (sess.orderVersion || 0) + 1;
     };
 
+    const collectNewPostAvatars = (sess) => {
+      if (sess.relayId && sess.pendingAlertAvatars.length > 0) return sess.pendingAlertAvatars;
+      const urls = [];
+      for (const { tweet } of sess.pendingTopItems) {
+        if (tweet?.avatar && !urls.includes(tweet.avatar)) urls.push(tweet.avatar);
+        if (urls.length === 3) break;
+      }
+      return urls.length > 0 ? urls : sess.pendingAlertAvatars;
+    };
+
     const syncNewPostsNotice = (sess) => {
       if (!view.isMounted()) return;
       if (!sess || activeMode !== 'timeline' || !activeTimelineCtx || activeTimelineCtx.feedKey !== sess.feedKey) {
-        view.setNewPostsNotice({ count: 0, showGeneric: false });
+        view.setNewPostsNotice({ count: 0, showGeneric: false, avatars: [] });
         return;
       }
       const count = Array.isArray(sess.pendingTopItems) ? sess.pendingTopItems.length : 0;
@@ -40013,18 +45344,165 @@
       view.setNewPostsNotice({
         count,
         showGeneric,
+        avatars: collectNewPostAvatars(sess),
         onApply: () => applyPendingTopItems(sess),
       });
+    };
+
+    const extractRelayAuthorAvatars = (source, resListRef) => {
+      const out = [];
+      const refs = Array.isArray(resListRef?.__refs) ? resListRef.__refs : [];
+      for (let i = 0; i < refs.length && out.length < 3; i++) {
+        const resRec = source.get(refs[i]);
+        const uRec = resRec?.result?.__ref ? source.get(resRec.result.__ref) : null;
+        if (!uRec) continue;
+        const avRec = uRec.avatar?.__ref ? source.get(uRec.avatar.__ref) : null;
+        const legRec = uRec.legacy?.__ref ? source.get(uRec.legacy.__ref) : null;
+        const url = String(avRec?.image_url || legRec?.profile_image_url_https || '');
+        if (url && !out.includes(url)) out.push(url);
+      }
+      return out;
+    };
+
+    const syncRelayHeldEntries = (sess, adapter) => {
+      if (!sess || !adapter || !adapter.record) return false;
+      if (sess.routeKind !== 'home') return false;
+      const heldRefs = Array.isArray(adapter.record.held_entries?.__refs)
+        ? adapter.record.held_entries.__refs
+        : [];
+      const hasAlert = Boolean(adapter.record.alert);
+      let relayAvatars = heldRefs.length > 0
+        ? extractRelayAuthorAvatars(adapter.source, adapter.record.held_entries_authors_results)
+        : [];
+      if (relayAvatars.length === 0 && adapter.record.alert?.__ref) {
+        const alertRec = adapter.source.get(adapter.record.alert.__ref);
+        relayAvatars = extractRelayAuthorAvatars(adapter.source, alertRec?.users_results);
+      }
+      const previousAvatars = sess.pendingAlertAvatars;
+      const avatarsChanged = relayAvatars.length !== previousAvatars.length ||
+        relayAvatars.some((url, i) => url !== previousAvatars[i]);
+      sess.pendingAlertAvatars = relayAvatars;
+
+      // Author records can update independently of the held post refs.
+      const sig = JSON.stringify([hasAlert, heldRefs]);
+      if (sess.relayHeldSig === sig) {
+        if (avatarsChanged) syncNewPostsNotice(sess);
+        return avatarsChanged;
+      }
+      sess.relayHeldSig = sig;
+
+      if (heldRefs.length > 0) {
+        try {
+          const rawEntries = readRelayEntries(adapter.source, heldRefs);
+          const parsed = parseMasonryTimelinePayload(
+            { data: { home: { home_timeline_urt: { instructions: [{ entries: rawEntries }] } } } },
+            `tl:${sess.feedKey}`
+          );
+          const fresh = [];
+          const freshIds = new Set();
+          if (parsed && Array.isArray(parsed.items)) {
+            for (let i = 0; i < parsed.items.length; i++) {
+              const norm = parsed.items[i];
+              const ids = collectNormTweetIds(norm);
+              if (ids.length === 0) continue;
+              if (ids.every((id) => sess.seenIds.has(id) || freshIds.has(id))) continue;
+              for (let k = 0; k < ids.length; k++) freshIds.add(ids[k]);
+              fresh.push(norm);
+            }
+          }
+          sess.pendingTopItems = fresh.slice(0, 200);
+          sess.pendingTopSeenIds = freshIds;
+          sess.hasNewAlert = hasAlert || fresh.length === 0;
+        } catch (_) {
+          sess.hasNewAlert = true;
+        }
+      } else {
+        sess.pendingTopItems = [];
+        sess.pendingTopSeenIds.clear();
+        sess.hasNewAlert = hasAlert;
+      }
+      syncNewPostsNotice(sess);
+      return true;
+    };
+
+    const pollActiveRelayHomeIfStale = ({ allowNetwork = false } = {}) => {
+      if (activeMode !== 'timeline' || !activeTimelineCtx) return;
+      if (activeTimelineCtx.route?.kind !== 'home') return;
+      const sess = timelineSessions.get(activeTimelineCtx.feedKey);
+      if (!sess || !sess.relayId || !activeTimelineCtx.nativeSec?.isConnected) return;
+      const adapter = relayTimelineFor(activeTimelineCtx.nativeSec);
+      if (!adapter || adapter.id !== sess.relayId) return;
+      syncRelayHeldEntries(sess, adapter);
+      if (!allowNetwork || document.hidden || sess.loading) return;
+      if (getTimelineCooldownUntil(sess.accountUid) > Date.now()) return;
+      const ctrl = adapter.controller;
+      if (!ctrl || typeof ctrl.fetchInitialOrTop !== 'function') return;
+      if (ctrl.isTopLoading || ctrl.isBottomLoading || ctrl.isRefreshing) return;
+      const lastTopMs = Number(adapter.record.last_top_fetch_timestamp_ms) || 0;
+      const lastPollMs = Math.max(lastTopMs, sess.lastRelayPollAt || 0);
+      if (Date.now() - lastPollMs < 60_000) return;
+      sess.lastRelayPollAt = Date.now();
+      try {
+        const res = ctrl.fetchInitialOrTop({ polling: true });
+        if (res && typeof res.then === 'function') {
+          res.then(
+            () => setTimeout(() => pollActiveRelayHomeIfStale({ allowNetwork: false }), 150),
+            () => {}
+          );
+        }
+      } catch (_) {}
+    };
+
+    const attachRelayHomeWatcher = () => {
+      if (relayHomeWatchTimer) return;
+      relayHomeWatchTimer = setInterval(() => {
+        if (activeMode !== 'timeline' || activeTimelineCtx?.route?.kind !== 'home') {
+          detachRelayHomeWatcher();
+          return;
+        }
+        pollActiveRelayHomeIfStale({ allowNetwork: true });
+      }, 5000);
+      relayHomeVisHandler = () => {
+        if (!document.hidden) {
+          setTimeout(() => pollActiveRelayHomeIfStale({ allowNetwork: true }), 400);
+        }
+      };
+      document.addEventListener('visibilitychange', relayHomeVisHandler);
     };
 
     const applyPendingTopItems = (sess) => {
       if (!sess) return;
       const pending = Array.isArray(sess.pendingTopItems) ? sess.pendingTopItems : [];
+      if (sess.relayId && activeTimelineCtx?.nativeSec?.isConnected) {
+        const adapter = relayTimelineFor(activeTimelineCtx.nativeSec);
+        if (adapter && adapter.id === sess.relayId) {
+          if (pending.length > 0 && typeof adapter.revealHeldEntries === 'function') {
+            try {
+              adapter.revealHeldEntries();
+            } catch (_) {}
+            setTimeout(() => {
+              const latest = activeTimelineCtx?.nativeSec && relayTimelineFor(activeTimelineCtx.nativeSec);
+              if (latest && latest.id === sess.relayId && latest.record?.entries?.__refs) {
+                sess.relayRefs = new Set(latest.record.entries.__refs);
+              }
+            }, 120);
+          } else if (pending.length === 0 && typeof adapter.controller?.fetchInitialOrTop === 'function') {
+            try {
+              const pr = adapter.controller.fetchInitialOrTop({ requestContext: 'Refresh' });
+              if (pr && typeof pr.then === 'function') {
+                pr.then(() => setTimeout(() => syncTimelinePage(), 150), () => {});
+              }
+            } catch (_) {}
+          }
+        }
+      }
       if (pending.length === 0) {
         sess.hasNewAlert = false;
+        sess.pendingAlertAvatars = [];
+        sess.relayHeldSig = '';
         syncNewPostsNotice(sess);
         // If only a generic alert arrived without cached payload, trigger native refresh if available
-        if (activeTimelineCtx && activeTimelineCtx.nativeSec) {
+        if (!sess.relayId && activeTimelineCtx && activeTimelineCtx.nativeSec) {
           const ctrl = findClassicTimelineController(activeTimelineCtx.nativeSec);
           if (ctrl && typeof ctrl.onRefresh === 'function') {
             try {
@@ -40045,7 +45523,9 @@
       }
       sess.pendingTopItems = [];
       sess.pendingTopSeenIds.clear();
+      sess.pendingAlertAvatars = [];
       sess.hasNewAlert = false;
+      sess.relayHeldSig = '';
 
       if (toPrepend.length > 0) {
         insertBatch(sess, toPrepend.filter(norm => norm.entry.pinned)
@@ -40066,7 +45546,7 @@
       return sa > sb ? 1 : -1;
     };
 
-    const ingestParsedPayload = (sess, parsed, reqCursor = '', { isTopPoll = false, viewerRevision = 0 } = {}) => {
+    const ingestParsedPayload = (sess, parsed, reqCursor = '', { isTopPoll = false, viewerRevision = 0, rawContentAdded = undefined } = {}) => {
       if (!parsed) return 0;
       for (const item of parsed.items) {
         for (const viewer of item.extraViewers || [item.viewer]) {
@@ -40088,8 +45568,13 @@
       if (isTopPoll) {
         let addedTop = 0;
         const fresh = [];
+        const avatarsByAuthor = new Map();
         for (let i = 0; i < parsed.items.length; i++) {
           const norm = parsed.items[i];
+          const author = norm.tweet?.authorId || norm.tweet?.authorHandle?.toLowerCase();
+          if (author && norm.tweet.avatar && !avatarsByAuthor.has(author)) {
+            avatarsByAuthor.set(author, norm.tweet.avatar);
+          }
           const ids = collectNormTweetIds(norm);
           if (ids.length === 0) continue;
           if (ids.every((id) => sess.seenIds.has(id) || sess.pendingTopSeenIds.has(id))) continue;
@@ -40097,10 +45582,20 @@
           fresh.push(norm);
           addedTop++;
         }
+        for (const { tweet } of sess.pendingTopItems) {
+          const author = tweet?.authorId || tweet?.authorHandle?.toLowerCase();
+          const avatar = avatarsByAuthor.get(author);
+          if (avatar) tweet.avatar = avatar;
+        }
         if (fresh.length > 0) {
           sess.pendingTopItems = [...fresh, ...sess.pendingTopItems].slice(0, 200);
         }
-        if (parsed.hasShowAlert) sess.hasNewAlert = true;
+        if (parsed.hasShowAlert) {
+          sess.hasNewAlert = true;
+          sess.pendingAlertAvatars = parsed.alertAvatars?.slice(0, 3) || [];
+        } else if (fresh.length > 0) {
+          sess.pendingAlertAvatars = [];
+        }
         sess.updatedAt = Date.now();
         syncNewPostsNotice(sess);
         return addedTop;
@@ -40127,26 +45622,39 @@
       if (added > 0) sess.emptyPages = 0;
       else if (reqCursor) sess.emptyPages++;
 
-      if (parsed.atBottom) {
+      const nextBottom = parsed.bottomCursor || '';
+      const isTerminalCursor =
+        !nextBottom || nextBottom.startsWith('0|') || nextBottom.startsWith('-1|');
+      const stalled = Boolean(reqCursor && nextBottom && nextBottom === reqCursor);
+      const hasFreshBottom = Boolean(!isTerminalCursor && !stalled);
+      const confirmedZeroRaw =
+        typeof rawContentAdded === 'number'
+          ? rawContentAdded === 0
+          : parsed.items.length === 0;
+
+      if (parsed.atBottom && !hasFreshBottom) {
         sess.bottomCursor = '';
         sess.reachedEnd = true;
-      } else if (parsed.bottomCursor) {
-        sess.knownBottomCursors.add(parsed.bottomCursor);
-        const isTerminalCursor =
-          parsed.bottomCursor.startsWith('0|') || parsed.bottomCursor.startsWith('-1|');
-        const stalled = Boolean(reqCursor && parsed.bottomCursor === reqCursor);
-        if (!isTerminalCursor && !stalled && (added > 0 || !reqCursor || sess.emptyPages < 3)) {
-          sess.bottomCursor = parsed.bottomCursor;
-          sess.reachedEnd = false;
-        } else if (reqCursor || isTerminalCursor) {
+      } else if (hasFreshBottom) {
+        sess.knownBottomCursors.add(nextBottom);
+        if (parsed.terminatedHint && reqCursor && added === 0 && confirmedZeroRaw) {
+          // Confirmed genuine bottom end: server returned 0 content items AND terminated Bottom.
           sess.bottomCursor = '';
           sess.reachedEnd = true;
+        } else {
+          sess.bottomCursor = nextBottom;
+          sess.reachedEnd = false;
         }
+      } else if (nextBottom && (isTerminalCursor || (stalled && added === 0))) {
+        sess.bottomCursor = '';
+        sess.reachedEnd = true;
       } else if (added === 0 && sess.entries.length > 0 && !parsed.hasTopCursorOnly && reqCursor) {
+        sess.bottomCursor = '';
         sess.reachedEnd = true;
       }
       if (parsed.hasShowAlert && sess.entries.length > 0) {
         sess.hasNewAlert = true;
+        sess.pendingAlertAvatars = parsed.alertAvatars?.slice(0, 3) || [];
       }
       sess.loading = false;
       sess.nativePendingUntil = 0;
@@ -40168,8 +45676,14 @@
         timelineId = ctrl && ctrl.timelineId ? ctrl.timelineId : '';
       }
       if (!timelineId) return 0;
+      // While X swaps same-URL tabs (Classic community Top / Latest / Media, pinned Home tabs), the previous
+      // tab's <section> can still be mounted: never copy a timeline already owned by another session.
+      for (const [otherKey, otherSess] of timelineSessions.entries()) {
+        if (otherKey !== sess.feedKey && otherSess && otherSess.classicTimelineId === timelineId) return 0;
+      }
       const parsed = parseClassicReduxTimeline(timelineId, `tl:${sess.feedKey}`);
       if (!parsed || parsed.items.length === 0) return 0;
+      sess.classicTimelineId = timelineId;
       return ingestParsedPayload(sess, parsed, '');
     };
 
@@ -40230,7 +45744,7 @@
         }
         resetAccountCooldownStrikes(myUid, 'timeline');
         const added = ingestParsedTimelinePage(sess, res.data, reqCursor, { viewerRevision });
-        if (added === 0 && !sess.reachedEnd && sess.bottomCursor && sess.emptyPages < 3) {
+        if (added === 0 && !sess.reachedEnd && sess.bottomCursor && sess.emptyPages < 5) {
           setTimeout(() => {
             if (owns(sess, epoch) && activeTimelineCtx?.feedKey === sess.feedKey) {
               requestTimelineNextPage({ fromUserClick: false });
@@ -40249,15 +45763,17 @@
       }
     };
 
-    const readRelayPage = (sess, adapter, cursor = '', revision = 0) => {
+    const readRelayPage = (sess, adapter, cursor = '', _revision = 0, rawContentAdded = undefined) => {
       if (!adapter || (sess.relayId && adapter.id !== sess.relayId)) return false;
       const page = relayTimelinePage(adapter, 'tl:' + sess.feedKey, sess.relayRefs);
       if (!page || (!page.items.length && !sess.entries.length)) return false;
       sess.relayId = adapter.id;
       sess.relayRefs = page.refs;
+      sess.relayContentCount = countRelayContentEntries(adapter.source, adapter.record.entries.__refs);
       const top = Boolean(!cursor && sess.entries.length && sess.routeKind === 'home' &&
         page.bottomCursor === sess.bottomCursor);
-      ingestParsedPayload(sess, page, cursor, { isTopPoll: top, viewerRevision: revision });
+      // Pass viewerRevision: 0 so cached Relay records never overwrite confirmed Masonry viewer actions.
+      ingestParsedPayload(sess, page, cursor, { isTopPoll: top, viewerRevision: 0, rawContentAdded });
       return true;
     };
 
@@ -40266,37 +45782,61 @@
       const revision = store.revision();
       const cursor = sess.bottomCursor;
       const adapter = relayTimelineFor(section);
-      if (!adapter?.controller || adapter.id !== sess.relayId) {
+      if ((!adapter?.controller && typeof adapter?.fetchPage !== 'function') || adapter.id !== sess.relayId) {
         deactivate({ restoreWindowScroll: true });
         return;
       }
+      if (!cursor) {
+        sess.reachedEnd = true;
+        pushTimelineSessionToStore(sess);
+        return;
+      }
+      const prevContentCount = countRelayContentEntries(adapter.source, adapter.record.entries.__refs);
+      const wasTerminated = adapter.record.is_terminated_at_bottom === true;
       sess.loading = true;
       sess.error = '';
       pushTimelineSessionToStore(sess);
       try {
-        if (!adapter.record.is_terminated_at_bottom && adapter.record.bottom_cursor === cursor &&
-            !adapter.controller.isBottomLoading) {
+        let pending = null;
+        if (!wasTerminated && adapter.record.bottom_cursor === cursor &&
+            adapter.controller && !adapter.controller.isBottomLoading) {
           // X's own near-bottom handler invokes this controller with no arguments.
-          const pending = adapter.controller.fetchBottom();
-          if (pending?.then) {
-            let timer;
-            try {
-              await Promise.race([pending, new Promise((_, reject) => {
-                timer = setTimeout(() => reject(new Error('Relay timeout')), 15000);
-              })]);
-            } finally {
-              clearTimeout(timer);
-            }
+          pending = adapter.controller.fetchBottom();
+        } else if (typeof adapter.fetchPage === 'function') {
+          // Fallback when Relay's is_terminated_at_bottom was poisoned by a top-refresh
+          // TimelineTerminateTimeline(Bottom) (e.g. UserRepostsTimeline) while bottom_cursor still has pages.
+          pending = adapter.fetchPage(cursor);
+        }
+        if (pending?.then) {
+          let timer;
+          try {
+            await Promise.race([pending, new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new Error('Relay timeout')), 15000);
+            })]);
+          } finally {
+            clearTimeout(timer);
           }
         }
         for (let i = 0; i < 80; i++) {
-          await new Promise(resolve => setTimeout(resolve, 150));
+          await new Promise(resolve => setTimeout(resolve, i === 0 ? 60 : 150));
           if (!owns(sess, epoch) || !sess.loading) return;
           const next = relayTimelineFor(section);
           if (!next || next.id !== adapter.id) break;
-          if (next.record.is_terminated_at_bottom || next.record.bottom_cursor !== cursor) {
-            if (readRelayPage(sess, next, cursor, revision)) {
-              if (!sess.reachedEnd && sess.emptyPages > 0 && sess.emptyPages < 3) {
+          const nextContentCount = countRelayContentEntries(next.source, next.record.entries.__refs);
+          const rawContentAdded = Math.max(0, nextContentCount - prevContentCount);
+          const cursorChanged = next.record.bottom_cursor !== cursor;
+          const newlyTerminated = !wasTerminated && next.record.is_terminated_at_bottom === true;
+          const settledEmptyAfterFetch = Boolean(pending && i >= 2 && rawContentAdded === 0);
+          if (rawContentAdded > 0 || cursorChanged || newlyTerminated || settledEmptyAfterFetch) {
+            if (rawContentAdded === 0 && (next.record.is_terminated_at_bottom === true || !next.record.bottom_cursor || !cursorChanged)) {
+              sess.relayRefs = new Set(next.record.entries.__refs);
+              sess.relayContentCount = nextContentCount;
+              sess.bottomCursor = '';
+              sess.reachedEnd = true;
+              return;
+            }
+            if (readRelayPage(sess, next, cursor, revision, rawContentAdded)) {
+              if (!sess.reachedEnd && sess.emptyPages > 0 && sess.emptyPages < 5) {
                 setTimeout(() => {
                   if (owns(sess, epoch)) requestTimelineNextPage();
                 }, 260);
@@ -40322,6 +45862,7 @@
       const sess = timelineSessions.get(activeTimelineCtx.feedKey);
       const epoch = generation;
       if (!sess || !owns(sess, epoch) || sess.loading || sess.reachedEnd || (sess.error && !fromUserClick)) return;
+      if (fromUserClick) sess.emptyPages = 0;
       const now = Date.now();
       const myUid = getLoggedInUserId();
       const cdUntil = getTimelineCooldownUntil(myUid);
@@ -40365,6 +45906,13 @@
         if (reduxSt && reduxSt.atBottom) {
           // Hydrate any remaining Redux entries we missed before marking reachedEnd
           hydrateSessionFromClassicRedux(sess, activeTimelineCtx.nativeSec, activeTlId);
+          const hasValidCur = Boolean(
+            sess.bottomCursor && !sess.bottomCursor.startsWith('0|') && !sess.bottomCursor.startsWith('-1|')
+          );
+          if (hasValidCur && sess.lastReqMeta) {
+            const ok = await requestTimelineDirectPage(sess, myUid, { allowHomeEmergency: true });
+            if (ok || !owns(sess, epoch)) return;
+          }
           sess.bottomCursor = '';
           sess.reachedEnd = true;
           sess.loading = false;
@@ -40407,8 +45955,16 @@
 
           const postReduxSt = activeTlId ? getClassicReduxTimelineStatus(activeTlId) : null;
           if (postReduxSt && postReduxSt.atBottom) {
-            sess.bottomCursor = '';
-            sess.reachedEnd = true;
+            const hasValidPostCur = Boolean(
+              sess.bottomCursor &&
+                sess.bottomCursor !== prevCursor &&
+                !sess.bottomCursor.startsWith('0|') &&
+                !sess.bottomCursor.startsWith('-1|')
+            );
+            if (!hasValidPostCur) {
+              sess.bottomCursor = '';
+              sess.reachedEnd = true;
+            }
             sess.loading = false;
             sess.nativePendingUntil = 0;
             pushTimelineSessionToStore(sess);
@@ -40528,6 +46084,39 @@
           requestTimelineNextPage({ fromUserClick: true });
         }
       },
+      onRefreshFeed: () => {
+        if (activeMode !== 'timeline' || !activeTimelineCtx) return;
+        const sess = timelineSessions.get(activeTimelineCtx.feedKey);
+        if (!sess) return;
+        if (sess.relayId && activeTimelineCtx.nativeSec?.isConnected) {
+          const adapter = relayTimelineFor(activeTimelineCtx.nativeSec);
+          if (adapter && adapter.id === sess.relayId && typeof adapter.controller?.fetchInitialOrTop === 'function') {
+            sess.reachedEnd = false;
+            sess.emptyPages = 0;
+            try {
+              const pr = adapter.controller.fetchInitialOrTop({ requestContext: 'Refresh' });
+              if (pr && typeof pr.then === 'function') {
+                pr.then(() => setTimeout(() => syncTimelinePage(), 200), () => {});
+              }
+            } catch (_) {}
+            view.scrollToTop();
+            return;
+          }
+        }
+        if (activeTimelineCtx.nativeSec) {
+          const ctrl = findClassicTimelineController(activeTimelineCtx.nativeSec);
+          if (ctrl && typeof ctrl.onRefresh === 'function') {
+            sess.reachedEnd = false;
+            sess.emptyPages = 0;
+            try {
+              ctrl.onRefresh();
+            } catch (_) {}
+            view.scrollToTop();
+            return;
+          }
+        }
+        location.reload();
+      },
     });
 
     const isSupportedFrontend = () => Boolean(document.querySelector('main, [data-testid="primaryColumn"]'));
@@ -40542,7 +46131,7 @@
       Boolean(
         isSupportedFrontend() &&
           state.config.enableMasonryFeed &&
-          isPageEnabled('profileLikes') &&
+          isPageEnabled('profile') &&
           isInlineLikesViewRequested()
       );
 
@@ -40557,18 +46146,92 @@
     const pageKeyForGqlOp = (opName) => {
       if (!opName) return '';
       if (/^(?:HomeTimeline|HomeLatestTimeline(?:Query)?)$/i.test(opName)) return 'home';
-      if (/^(?:UserMedia|UserPhotoTimeline|UserVideoTimeline)$/i.test(opName)) return 'profileMedia';
-      if (/^(?:Bookmarks|BookmarkTimeline)$/i.test(opName)) return 'bookmarks';
+      if (
+        /^(?:UserOriginalsTimeline|UserTweets|UserRepliesTimeline|UserTweetsAndReplies|UserRepostsTimeline|UserHighlightsTweets|UserArticlesTweets|UserSuperFollowTweets|UserCreatorSubscriptionsTimeline|UserMedia|UserPhotoTimeline|UserVideoTimeline|UserLiveTimeline|Likes(?:Query)?)$/i.test(
+          opName
+        )
+      ) {
+        return 'profile';
+      }
+      if (/^(?:Bookmarks|BookmarkTimeline|BookmarkFolderTimeline)$/i.test(opName)) return 'bookmarks';
       if (/^(?:SearchTimeline|SearchByRawQuery)$/i.test(opName)) return 'search';
       if (/^(?:ListLatestTweetsTimeline|ListTimeline)$/i.test(opName)) return 'lists';
-      if (/^Likes(?:Query)?$/i.test(opName)) return 'profileLikes';
+      if (
+        /^(?:communityTimeline(?:Ranked|Media)?Query|communities(?:HomeRanked|Explore)Query|Community(?:Tweets|Media)Timeline(?:Ranked|Latest)?|RankedCommunityTweetsTimeline|Communities(?:Ranked|Explore)Timeline)$/i.test(
+          opName
+        )
+      ) {
+        return 'communities';
+      }
+      if (/^NotificationsTimeline$/i.test(opName)) return 'notifications';
       return '';
+    };
+
+    const opMatchesRoute = (opName, route) => {
+      if (!opName || !route) return false;
+      if (route.kind === 'home') {
+        if (route.homeTab === 'for_you') return /^HomeTimeline$/i.test(opName);
+        if (route.homeTab === 'following') return /^HomeLatestTimeline(?:Query)?$/i.test(opName);
+        if (route.homeTab === 'pinned') {
+          return /^(?:communityTimeline(?:Ranked|Media)?Query|Community(?:Tweets|Media)Timeline(?:Ranked|Latest)?|RankedCommunityTweetsTimeline|ListLatestTweetsTimeline|ListTimeline|HomeTimeline|HomeLatestTimeline(?:Query)?)$/i.test(
+            opName
+          );
+        }
+        return false;
+      }
+      if (route.kind === 'quotes') {
+        return /^(?:SearchTimeline|SearchByRawQuery)$/i.test(opName);
+      }
+      if (route.kind === 'profile_media') {
+        return /^(?:UserMedia|UserPhotoTimeline|UserVideoTimeline|UserLiveTimeline)$/i.test(opName);
+      }
+      if (route.kind === 'profile_posts') {
+        return /^(?:UserOriginalsTimeline|UserTweets)$/i.test(opName);
+      }
+      if (route.kind === 'profile_replies') {
+        return /^(?:UserRepliesTimeline|UserTweetsAndReplies)$/i.test(opName);
+      }
+      if (route.kind === 'profile_reposts') {
+        return /^UserRepostsTimeline$/i.test(opName);
+      }
+      if (route.kind === 'profile_highlights') {
+        return /^UserHighlightsTweets$/i.test(opName);
+      }
+      if (route.kind === 'profile_articles') {
+        return /^UserArticlesTweets$/i.test(opName);
+      }
+      if (route.kind === 'profile_subs') {
+        return /^(?:UserSuperFollowTweets|UserCreatorSubscriptionsTimeline)$/i.test(opName);
+      }
+      if (route.kind === 'history_likes') {
+        return /^Likes(?:Query)?$/i.test(opName);
+      }
+      if (route.kind === 'bookmarks') {
+        return /^(?:Bookmarks|BookmarkTimeline|BookmarkFolderTimeline)$/i.test(opName);
+      }
+      if (route.kind === 'search') {
+        return /^(?:SearchTimeline|SearchByRawQuery)$/i.test(opName);
+      }
+      if (route.kind === 'lists') {
+        return /^(?:ListLatestTweetsTimeline|ListTimeline)$/i.test(opName);
+      }
+      if (route.kind === 'communities') {
+        return /^(?:communityTimeline(?:Ranked|Media)?Query|communities(?:HomeRanked|Explore)Query|Community(?:Tweets|Media)Timeline(?:Ranked|Latest)?|RankedCommunityTweetsTimeline|Communities(?:Ranked|Explore)Timeline)$/i.test(
+          opName
+        );
+      }
+      if (route.kind === 'notifications') {
+        return /^NotificationsTimeline$/i.test(opName);
+      }
+      return false;
     };
 
     const wantsObserveGqlUrl = (urlStr) => {
       if (!state.config.enableMasonryFeed || !urlStr) return false;
       const m = urlStr.match(MASONRY_TIMELINE_GQL_RE);
       if (!m) return false;
+      const route = resolveTimelineRoute();
+      if (route && isPageEnabled(route.pageKey) && opMatchesRoute(m[1], route)) return true;
       const pk = pageKeyForGqlOp(m[1]);
       return Boolean(pk && isPageEnabled(pk));
     };
@@ -40592,11 +46255,11 @@
       try {
         const route = resolveTimelineRoute();
         const op = url.match(MASONRY_TIMELINE_GQL_RE)?.[1];
-        if (!route?.accountUid || pageKeyForGqlOp(op) !== route.pageKey) return null;
-        if (route.kind === 'home' && (/latest/i.test(op) !== (route.homeTab === 'following'))) return null;
+        if (!route?.accountUid || !isPageEnabled(route.pageKey) || !opMatchesRoute(op, route)) return null;
         const vars = parseGqlRequestVariables(url, body) || {};
         if (route.kind === 'lists' && vars.listId && String(vars.listId) !== route.listId) return null;
         if (route.kind === 'search' && vars.rawQuery && vars.rawQuery !== route.query) return null;
+        if (route.kind === 'communities' && route.communityId && vars.communityId && String(vars.communityId) !== route.communityId) return null;
         invalidateRequests(route.feedKey);
         const session = getOrCreateTimelineSession(route.feedKey, route.accountUid, route);
         const cursor = vars.cursor || '';
@@ -40635,20 +46298,31 @@
     };
 
     const observeGqlResponse = (urlStr, raw, sendBody, method, routeHref, ticket) => {
-      if (!wantsObserveGqlUrl(urlStr) || !validTicket(ticket)) return;
-      if (document.querySelector('main section li[data-index]') || isNewXWebFrontend()) {
-        const page = parseMasonryTimelinePayload(raw, 'relay');
-        for (const item of page?.items || []) {
-          for (const viewer of item.extraViewers || [item.viewer]) {
-            if (viewer && ticket.session.seenIds.has(viewer.id) && store.getAccountUid() === ticket.session.accountUid) {
-              store.reconcile({ ...viewer, revision: ticket.viewerRevision });
+      if (!wantsObserveGqlUrl(urlStr)) return;
+      const isXwebDom = Boolean(document.querySelector('main section li[data-index]') || isNewXWebFrontend());
+      if (isXwebDom) {
+        if (validTicket(ticket)) {
+          const page = parseMasonryTimelinePayload(raw, 'relay');
+          for (const item of page?.items || []) {
+            for (const viewer of item.extraViewers || [item.viewer]) {
+              if (viewer && ticket.session.seenIds.has(viewer.id) && store.getAccountUid() === ticket.session.accountUid) {
+                store.reconcile({ ...viewer, revision: ticket.viewerRevision });
+              }
             }
           }
+          // Wait for Relay to commit, including held entries and merged media modules.
+          setTimeout(() => { if (validTicket(ticket)) syncTimelinePage(); }, 80);
+        } else if (
+          activeMode === 'timeline' &&
+          activeTimelineCtx?.route?.kind === 'home' &&
+          /\/(?:HomeTimeline|HomeLatestTimeline(?:Query)?)(?:[/?#]|$)/i.test(urlStr)
+        ) {
+          // Native background Home poll on x-web may not carry a matching ticket; still sync held_entries.
+          setTimeout(() => pollActiveRelayHomeIfStale({ allowNetwork: false }), 120);
         }
-        // Wait for Relay to commit, including held entries and merged media modules.
-        setTimeout(() => { if (validTicket(ticket)) syncTimelinePage(); }, 80);
         return;
       }
+      if (!validTicket(ticket)) return;
       const liveUid = String(getLoggedInUserId() || '');
 
       const opMatch = urlStr.match(MASONRY_TIMELINE_GQL_RE);
@@ -40690,82 +46364,198 @@
           expectedTimelineId: 'home-graphQL-latest',
           capabilities: { nativePagination: true, directPagination: false },
         };
-      } else if (/^(?:UserMedia|UserPhotoTimeline|UserVideoTimeline)$/i.test(opName)) {
-        const m = reqPath.match(/^\/([A-Za-z0-9_]{1,15})\/media\/?$/i);
+      } else if (/^(?:UserMedia|UserPhotoTimeline|UserVideoTimeline|UserLiveTimeline)$/i.test(opName)) {
+        const m = reqPath.match(/^\/([A-Za-z0-9_]{1,20})\/media\/?$/i);
         if (!m) return;
         const handle = m[1];
-        let subFilter = 'videos';
-        if (/UserPhotoTimeline/i.test(opName)) {
-          subFilter = 'photos';
-        } else if (/UserVideoTimeline/i.test(opName)) {
-          subFilter = 'videos';
-        } else {
-          try {
-            const f = String(new URLSearchParams(reqSearch).get('filter') || '').trim().toLowerCase();
-            if (f === 'photo') subFilter = 'photos';
-          } catch (_) {}
-        }
+        let fp = '';
+        try {
+          fp = String(new URLSearchParams(reqSearch).get('filter') || '').trim().toLowerCase();
+        } catch (_) {}
+        const subFilter =
+          fp === 'photo' ? 'photos' : fp === 'video' ? 'videos' : fp === 'live' ? 'live' : 'default';
         feedKey = `profile_media:${handle.toLowerCase()}:${subFilter}:${liveUid}`;
         routeMeta = {
           kind: 'profile_media',
-          pageKey: 'profileMedia',
+          pageKey: 'profile',
           capabilities: { nativePagination: true, directPagination: true },
         };
-      } else if (/^(?:Bookmarks|BookmarkTimeline)$/i.test(opName)) {
-        feedKey = `bookmarks:${liveUid}`;
+      } else if (/^(?:UserOriginalsTimeline|UserTweets)$/i.test(opName)) {
+        const m = reqPath.match(/^\/([A-Za-z0-9_]{1,20})(?:\/(all))?\/?$/i);
+        if (!m || RESERVED_X_ROOTS.has(m[1].toLowerCase())) return;
+        feedKey = `profile_posts:${m[1].toLowerCase()}:${(m[2] || 'posts').toLowerCase()}:${liveUid}`;
+        routeMeta = {
+          kind: 'profile_posts',
+          pageKey: 'profile',
+          capabilities: { nativePagination: true, directPagination: true },
+        };
+      } else if (/^(?:UserRepliesTimeline|UserTweetsAndReplies)$/i.test(opName)) {
+        const m = reqPath.match(/^\/([A-Za-z0-9_]{1,20})\/with_replies\/?$/i);
+        if (!m || RESERVED_X_ROOTS.has(m[1].toLowerCase())) return;
+        feedKey = `profile_replies:${m[1].toLowerCase()}:${liveUid}`;
+        routeMeta = {
+          kind: 'profile_replies',
+          pageKey: 'profile',
+          capabilities: { nativePagination: true, directPagination: true },
+        };
+      } else if (/^UserRepostsTimeline$/i.test(opName)) {
+        const m = reqPath.match(/^\/([A-Za-z0-9_]{1,20})\/(?:reposts|retweets)\/?$/i);
+        if (!m || RESERVED_X_ROOTS.has(m[1].toLowerCase())) return;
+        feedKey = `profile_reposts:${m[1].toLowerCase()}:${liveUid}`;
+        routeMeta = {
+          kind: 'profile_reposts',
+          pageKey: 'profile',
+          capabilities: { nativePagination: true, directPagination: true },
+        };
+      } else if (/^UserHighlightsTweets$/i.test(opName)) {
+        const m = reqPath.match(/^\/([A-Za-z0-9_]{1,20})\/highlights\/?$/i);
+        if (!m || RESERVED_X_ROOTS.has(m[1].toLowerCase())) return;
+        feedKey = `profile_highlights:${m[1].toLowerCase()}:${liveUid}`;
+        routeMeta = {
+          kind: 'profile_highlights',
+          pageKey: 'profile',
+          capabilities: { nativePagination: true, directPagination: true },
+        };
+      } else if (/^UserArticlesTweets$/i.test(opName)) {
+        const m = reqPath.match(/^\/([A-Za-z0-9_]{1,20})\/articles\/?$/i);
+        if (!m || RESERVED_X_ROOTS.has(m[1].toLowerCase())) return;
+        feedKey = `profile_articles:${m[1].toLowerCase()}:${liveUid}`;
+        routeMeta = {
+          kind: 'profile_articles',
+          pageKey: 'profile',
+          capabilities: { nativePagination: true, directPagination: true },
+        };
+      } else if (/^(?:UserSuperFollowTweets|UserCreatorSubscriptionsTimeline)$/i.test(opName)) {
+        const m = reqPath.match(/^\/([A-Za-z0-9_]{1,20})\/(?:subs|superfollows)\/?$/i);
+        if (!m || RESERVED_X_ROOTS.has(m[1].toLowerCase())) return;
+        feedKey = `profile_subs:${m[1].toLowerCase()}:${liveUid}`;
+        routeMeta = {
+          kind: 'profile_subs',
+          pageKey: 'profile',
+          capabilities: { nativePagination: true, directPagination: true },
+        };
+      } else if (/^(?:Bookmarks|BookmarkTimeline|BookmarkFolderTimeline)$/i.test(opName)) {
+        const fm = reqPath.match(/^\/i\/bookmarks\/([A-Za-z0-9_-]+)\/?$/i);
+        feedKey = fm ? `bookmarks:folder:${fm[1]}:${liveUid}` : `bookmarks:${liveUid}`;
         routeMeta = {
           kind: 'bookmarks',
           pageKey: 'bookmarks',
           capabilities: { nativePagination: true, directPagination: true },
         };
       } else if (/^Likes(?:Query)?$/i.test(opName)) {
-        if (!/^\/i\/history\/likes\/?$/i.test(reqPath)) return;
-        feedKey = `history_likes:${liveUid}`;
+        if (/^\/i\/history\/likes\/?$/i.test(reqPath)) {
+          feedKey = `history_likes:${liveUid}`;
+        } else {
+          const lm = reqPath.match(/^\/([A-Za-z0-9_]{1,20})\/likes\/?$/i);
+          if (!lm || RESERVED_X_ROOTS.has(lm[1].toLowerCase())) return;
+          feedKey = `profile_likes:${lm[1].toLowerCase()}:${liveUid}`;
+        }
         routeMeta = {
           kind: 'history_likes',
-          pageKey: 'profileLikes',
+          pageKey: 'profile',
           capabilities: { nativePagination: true, directPagination: true },
         };
       } else if (/^(?:SearchTimeline|SearchByRawQuery)$/i.test(opName)) {
-        const product = normalizeSearchProduct(
-          vars.product || (() => {
-            try {
-              return new URLSearchParams(reqSearch).get('f');
-            } catch (_) {
-              return '';
-            }
-          })()
-        );
-        if (!product) return; // Ignore People / Lists search tabs
-        const rawQuery =
-          (typeof vars.rawQuery === 'string' && vars.rawQuery) ||
-          (() => {
-            try {
-              return String(new URLSearchParams(reqSearch).get('q') || '');
-            } catch (_) {
-              return '';
-            }
-          })();
-        if (!rawQuery) return;
-        feedKey = buildSearchFeedKey(rawQuery, product, reqSearch, liveUid);
-        routeMeta = {
-          kind: 'search',
-          pageKey: 'search',
-          capabilities: { nativePagination: true, directPagination: false },
-        };
+        const qm = reqPath.match(/^\/([A-Za-z0-9_]{1,20})\/status\/(\d+)\/quotes\/?$/i);
+        if (qm) {
+          feedKey = `quotes:${qm[2]}:${liveUid}`;
+          routeMeta = {
+            kind: 'quotes',
+            pageKey: 'quotes',
+            capabilities: { nativePagination: true, directPagination: false },
+          };
+        } else {
+          const product = normalizeSearchProduct(
+            vars.product || (() => {
+              try {
+                return new URLSearchParams(reqSearch).get('f');
+              } catch (_) {
+                return '';
+              }
+            })()
+          );
+          if (!product) return; // Ignore People / Lists search tabs
+          const rawQuery =
+            (typeof vars.rawQuery === 'string' && vars.rawQuery) ||
+            (() => {
+              try {
+                return String(new URLSearchParams(reqSearch).get('q') || '');
+              } catch (_) {
+                return '';
+              }
+            })();
+          if (!rawQuery) return;
+          feedKey = buildSearchFeedKey(rawQuery, product, reqSearch, liveUid);
+          routeMeta = {
+            kind: 'search',
+            pageKey: 'search',
+            capabilities: { nativePagination: true, directPagination: false },
+          };
+        }
       } else if (/^(?:ListLatestTweetsTimeline|ListTimeline)$/i.test(opName)) {
-        const listId =
-          (vars.listId && String(vars.listId)) ||
-          (() => {
-            const lm = reqPath.match(/^\/i\/lists\/(\d+)\/?$/i);
-            return lm ? lm[1] : '';
-          })();
-        if (!listId) return;
-        feedKey = `list:${listId}:${liveUid}`;
+        if (/^\/home\/?$/i.test(reqPath) && /^home:pinned:/i.test(ticket.session.feedKey)) {
+          feedKey = ticket.session.feedKey;
+          routeMeta = {
+            kind: 'home',
+            pageKey: 'home',
+            homeTab: 'pinned',
+            capabilities: { nativePagination: true, directPagination: false },
+          };
+        } else {
+          const listId =
+            (vars.listId && String(vars.listId)) ||
+            (() => {
+              const lm = reqPath.match(/^\/i\/lists\/(\d+)\/?$/i);
+              return lm ? lm[1] : '';
+            })();
+          if (!listId) return;
+          feedKey = `list:${listId}:${liveUid}`;
+          routeMeta = {
+            kind: 'lists',
+            pageKey: 'lists',
+            capabilities: { nativePagination: true, directPagination: true },
+          };
+        }
+      } else if (
+        /^(?:communityTimeline(?:Ranked|Media)?Query|communities(?:HomeRanked|Explore)Query|Community(?:Tweets|Media)Timeline(?:Ranked|Latest)?|RankedCommunityTweetsTimeline|Communities(?:Ranked|Explore)Timeline)$/i.test(
+          opName
+        )
+      ) {
+        if (/^\/home\/?$/i.test(reqPath) && /^home:pinned:/i.test(ticket.session.feedKey)) {
+          feedKey = ticket.session.feedKey;
+          routeMeta = {
+            kind: 'home',
+            pageKey: 'home',
+            homeTab: 'pinned',
+            capabilities: { nativePagination: true, directPagination: false },
+          };
+        } else {
+          const cm = reqPath.match(/^\/i\/communities\/(\d+)(?:\/(latest|media))?\/?$/i);
+          if (cm) {
+            const commPrefix = `community:${cm[1]}:`;
+            feedKey = cm[2]
+              ? `${commPrefix}${cm[2].toLowerCase()}:${liveUid}`
+              : ticket.session.feedKey.startsWith(commPrefix)
+                ? ticket.session.feedKey
+                : `${commPrefix}top:${liveUid}`;
+          } else {
+            const cm2 = reqPath.match(/^\/(?:i|[A-Za-z0-9_]{1,20})\/communities(?:\/(explore))?\/?$/i);
+            if (!cm2) return;
+            feedKey = `communities:${cm2[1] ? 'explore' : 'home'}:${liveUid}`;
+          }
+          routeMeta = {
+            kind: 'communities',
+            pageKey: 'communities',
+            capabilities: { nativePagination: true, directPagination: false },
+          };
+        }
+      } else if (/^NotificationsTimeline$/i.test(opName)) {
+        if (!/^\/notifications\/mentions\/?$/i.test(reqPath)) return;
+        feedKey = `notifications:mentions:${liveUid}`;
         routeMeta = {
-          kind: 'lists',
-          pageKey: 'lists',
-          capabilities: { nativePagination: true, directPagination: true },
+          kind: 'notifications',
+          pageKey: 'notifications',
+          capabilities: { nativePagination: true, directPagination: false },
         };
       }
 
@@ -40827,7 +46617,7 @@
           !sess.reachedEnd &&
           sess.bottomCursor &&
           sess.bottomCursor !== prevCursor &&
-          sess.emptyPages < 3
+          sess.emptyPages < 5
         ) {
           setTimeout(() => {
             if (owns(sess, ticket.generation) && activeTimelineCtx?.feedKey === feedKey) {
@@ -40835,9 +46625,9 @@
             }
           }, 260);
         }
-      } else if (isHomeOp && /^\/home\/?$/i.test(location.pathname)) {
-        // After a tab switch on /home (For You <-> Following), X may mount the new <section>
-        // right when HomeTimeline/HomeLatestTimeline resolves; re-sync immediately on next frames.
+      } else if ((isHomeOp || sess.routeKind === 'home') && /^\/home\/?$/i.test(location.pathname)) {
+        // After a tab switch on /home (For You / Following / pinned tabs), X may mount the new <section>
+        // right when the GraphQL query resolves; re-sync immediately on next frames.
         setTimeout(() => {
           if (/^\/home\/?$/i.test(location.pathname)) syncTimelinePage(null);
         }, 40);
@@ -40871,8 +46661,9 @@
 
     const syncLikes = ({ route, hostEl, tablist, anchorLink }) => {
       if (!hostEl) return;
+      clearTransitionState();
       if (activeMode === 'timeline') {
-        deactivate({ restoreWindowScroll: false });
+        deactivate({ restoreWindowScroll: false, preserveCanvas: true });
       }
       activeMode = 'likes';
       activeLikesCtx = { route, hostEl, tablist, anchorLink };
@@ -40922,19 +46713,161 @@
         });
       }
       if (needsMount) view.mount(hostEl);
+      setTransitioningClass(false);
+    };
+
+    const wantsRouteMasonry = (preRoute) => {
+      if (!state.config.enableMasonryFeed || !isSupportedFrontend()) return false;
+      if (isActiveForLikes()) return true;
+      const r = resolveTimelineRoute(preRoute);
+      return Boolean(r && isPageEnabled(r.pageKey));
+    };
+
+    const ensureHostMountedForTransition = (primary, nativeSec, tablist) => {
+      ensureMasonryStyles();
+      let hostEl = document.getElementById('xenh-masonry-host');
+      if (!hostEl) {
+        hostEl = markMasonryOwn(document.createElement('div'));
+        hostEl.id = 'xenh-masonry-host';
+        hostEl.setAttribute('role', 'region');
+      }
+      if (nativeSec && nativeSec.parentElement) {
+        if (hostEl.parentElement !== nativeSec.parentElement || hostEl.nextSibling !== nativeSec) {
+          nativeSec.parentElement.insertBefore(hostEl, nativeSec);
+        }
+      } else if (!hostEl.isConnected && primary) {
+        // React temporarily unmounted the old <section> while loading the next sub-tab;
+        // mount host right under the tablist row (or at end of primary) so the multi-column
+        // loading skeleton stays seamlessly in place with zero layout jump.
+        let anchor = tablist;
+        while (anchor && anchor.parentElement && anchor.parentElement !== primary && anchor.parentElement.getBoundingClientRect().height <= 120) {
+          anchor = anchor.parentElement;
+        }
+        if (anchor && anchor.parentElement) {
+          anchor.parentElement.insertBefore(hostEl, anchor.nextSibling);
+        } else {
+          primary.appendChild(hostEl);
+        }
+      }
+      return hostEl;
+    };
+
+    const beginFeedTransition = (tlRoute) => {
+      if (!tlRoute) return;
+      clearTransitionState({ keepClass: true });
+      setTransitioningClass(true);
+      saveCurrentAnchor();
+      detachRelayHomeWatcher();
+      invalidateRequests(tlRoute.feedKey);
+      if (view.isMounted()) {
+        view.setNewPostsNotice({ count: 0, showGeneric: false });
+      }
+      const primary = getPrimaryColumn() || document.querySelector('main');
+      const existingHost = document.getElementById('xenh-masonry-host');
+      if (primary && (!existingHost || !existingHost.isConnected || !view.isMounted())) {
+        const found = findMasonryTimelineSection(primary, tlRoute.kind);
+        const hostEl = ensureHostMountedForTransition(primary, found?.nativeSec || null, found?.tablist || null);
+        if (hostEl && (!view.isMounted() || view.getHostEl() !== hostEl)) {
+          view.mount(hostEl);
+        }
+      }
+      const cachedSess = timelineSessions.get(tlRoute.feedKey);
+      const targetKey = tlRoute.feedKey;
+      if (cachedSess && cachedSess.entries.length > 0 && view.isMounted()) {
+        // Instant zero-jump swap when returning to a cached tab (e.g. For You <-> Following
+        // or returning to a previously visited Profile tab). Keep transitionState active
+        // while React swaps the underlying native <section> so syncTimelinePageImpl never
+        // tears down Masonry during the transient DOM gap.
+        activeMode = 'timeline';
+        if (activeTimelineCtx) {
+          activeTimelineCtx.route = tlRoute;
+          activeTimelineCtx.feedKey = targetKey;
+        } else {
+          const curHost = document.getElementById('xenh-masonry-host');
+          activeTimelineCtx = {
+            route: tlRoute,
+            feedKey: targetKey,
+            hostEl: curHost,
+            nativeSec: null,
+            tablist: null,
+            anchorLink: null,
+          };
+        }
+        pushTimelineSessionToStore(cachedSess, { forceReplace: true });
+        syncNewPostsNotice(cachedSess);
+        if (tlRoute.kind === 'home' && cachedSess.relayId) attachRelayHomeWatcher();
+        if (cachedSess.savedAnchor) {
+          const saved = cachedSess.savedAnchor;
+          requestAnimationFrame(() => {
+            if (activeMode === 'timeline' && activeTimelineCtx?.feedKey === cachedSess.feedKey) {
+              view.reflowLayout({ force: false, preserveAnchor: false });
+              view.restoreAnchor(saved);
+            }
+          });
+        }
+        transitionState = {
+          feedKey: targetKey,
+          route: tlRoute,
+          cachedSwap: true,
+          startedAt: Date.now(),
+          timer: setTimeout(() => {
+            if (!transitionState || transitionState.feedKey !== targetKey) return;
+            clearTransitionState();
+          }, 4000),
+        };
+        return;
+      }
+
+      // Keep wide canvas + collapsed sidebar intact and show multi-column loading skeleton
+      // while the destination sub-tab or Masonry page fetches its posts.
+      if (activeMode === 'timeline' && activeTimelineCtx) {
+        activeTimelineCtx.route = tlRoute;
+        activeTimelineCtx.feedKey = targetKey;
+      }
+      store.syncSnapshot({
+        feedKey: targetKey,
+        accountUid: tlRoute.accountUid || String(getLoggedInUserId() || ''),
+        normalizedEntries: [],
+        tweets: [],
+        viewers: [],
+        bottomCursor: '',
+        reachedEnd: false,
+        loading: true,
+        error: '',
+        mode: 'replace',
+      });
+      const sc = resolveMasonryScrollerEl();
+      if (sc) sc.scrollTop = 0;
+
+      transitionState = {
+        feedKey: targetKey,
+        route: tlRoute,
+        cachedSwap: false,
+        startedAt: Date.now(),
+        timer: setTimeout(() => {
+          if (!transitionState || transitionState.feedKey !== targetKey) return;
+          clearTransitionState();
+          const s = timelineSessions.get(targetKey);
+          if (!s || s.entries.length === 0) {
+            deactivate({ restoreWindowScroll: false });
+          }
+        }, 6500),
+      };
     };
 
     const syncTimelinePage = (preRoute) => {
       try {
         syncTimelinePageImpl(preRoute);
       } catch (_) {
+        clearTransitionState();
         deactivate({ restoreWindowScroll: true });
         removeTimelineHost();
       }
     };
     const syncTimelinePageImpl = (preRoute) => {
-      if (!state.config.enableMasonryFeed && !activeMode) return;
+      if (!state.config.enableMasonryFeed && !activeMode && !transitionState) return;
       if (!isSupportedFrontend()) {
+        clearTransitionState();
         if (activeMode === 'timeline') deactivate();
         return;
       }
@@ -40942,6 +46875,7 @@
       if (!isHomePath) detachHomeTabWatcher();
       const tlRoute = resolveTimelineRoute(preRoute);
       if (!tlRoute) {
+        clearTransitionState();
         // Keep watching /home tablist even while a pinned custom list tab is active so switching back
         // to For You / Following re-activates Masonry immediately without a URL change.
         if (isHomePath && state.config.enableMasonryFeed && isPageEnabled('home')) {
@@ -40959,6 +46893,7 @@
       }
 
       if (!state.config.enableMasonryFeed || !isPageEnabled(tlRoute.pageKey)) {
+        clearTransitionState();
         detachHomeTabWatcher();
         if (activeMode === 'timeline') {
           deactivate({ restoreWindowScroll: true });
@@ -40970,7 +46905,7 @@
       }
 
       if (activeTimelineCtx && activeTimelineCtx.feedKey !== tlRoute.feedKey) {
-        deactivate({ restoreWindowScroll: false, nextFeedKey: tlRoute.feedKey });
+        beginFeedTransition(tlRoute);
       }
       invalidateRequests(tlRoute.feedKey);
       const primary = getPrimaryColumn() || document.querySelector('main');
@@ -40979,7 +46914,27 @@
       if (tlRoute.kind === 'home' && tablist) {
         attachHomeTabWatcher(tablist);
       }
-      if (bookmarkSearchActive || !nativeSec || !nativeSec.parentElement) {
+      const inTransition = Boolean(transitionState && transitionState.feedKey === tlRoute.feedKey);
+      if (bookmarkSearchActive) {
+        clearTransitionState();
+        if (activeMode === 'timeline') {
+          deactivate({ restoreWindowScroll: false });
+        } else {
+          removeTimelineHost();
+          sectionGuard.release();
+        }
+        return;
+      }
+      if (!nativeSec || !nativeSec.parentElement) {
+        if (inTransition) {
+          // React temporarily unmounted the old <section> during a sub-tab or route swap:
+          // keep Masonry wide canvas and loading skeleton visible with zero jump.
+          const hostEl = ensureHostMountedForTransition(primary, null, tablist);
+          if (hostEl && (!view.isMounted() || view.getHostEl() !== hostEl)) {
+            view.mount(hostEl);
+          }
+          return;
+        }
         if (activeMode === 'timeline') {
           deactivate({ restoreWindowScroll: false });
         } else {
@@ -40992,30 +46947,95 @@
       if (!tlRoute.accountUid || !resolveMasonryScrollerEl()) return;
       const relay = relayTimelineFor(nativeSec);
       let sess = getOrCreateTimelineSession(tlRoute.feedKey, tlRoute.accountUid, tlRoute);
+      let isEmptyTerminatedTab = false;
       if (nativeSec.querySelector('li[data-index]')) {
-        const matches = relay && pageKeyForGqlOp(relay.operation) === tlRoute.pageKey &&
-          (tlRoute.kind !== 'home' || /latest/i.test(relay.operation) === (tlRoute.homeTab === 'following'));
-        if (!matches || (!relay.controller && !relay.record.is_terminated_at_bottom)) {
+        const matches = relay && opMatchesRoute(relay.operation, tlRoute);
+        if (!matches || (!relay.controller && typeof relay.fetchPage !== 'function' && !relay.record.is_terminated_at_bottom)) {
+          if (inTransition) {
+            const hostEl = ensureHostMountedForTransition(primary, nativeSec, tablist);
+            sectionGuard.hide(nativeSec);
+            if (hostEl && (!view.isMounted() || view.getHostEl() !== hostEl)) view.mount(hostEl);
+            return;
+          }
           if (activeMode === 'timeline') deactivate();
+          return;
+        }
+        // Prevent transient cross-tab contamination when switching between tabs that share the same
+        // GraphQL operation (e.g. two pinned communities on /home) before React swaps the <section>.
+        let relayOwnedByOther = false;
+        for (const [otherKey, otherSess] of timelineSessions.entries()) {
+          if (otherKey !== sess.feedKey && otherSess && otherSess.relayId === relay.id) {
+            relayOwnedByOther = true;
+            break;
+          }
+        }
+        if (relayOwnedByOther) {
+          if (inTransition) {
+            const hostEl = ensureHostMountedForTransition(primary, nativeSec, tablist);
+            sectionGuard.hide(nativeSec);
+            if (hostEl && (!view.isMounted() || view.getHostEl() !== hostEl)) view.mount(hostEl);
+            return;
+          }
+          if (activeMode === 'timeline') deactivate({ restoreWindowScroll: false });
           return;
         }
         if (sess.relayId && sess.relayId !== relay.id) {
           timelineSessions.delete(sess.feedKey);
           sess = getOrCreateTimelineSession(tlRoute.feedKey, tlRoute.accountUid, tlRoute);
         }
-        if (!sess.loading && (sess.relayRefs?.size !== relay.record.entries.__refs.length ||
-            (relay.record.bottom_cursor !== sess.bottomCursor && !sess.reachedEnd) ||
-            (relay.record.top_cursor || '') !== sess.topCursor)) {
+        const relayContentCount = countRelayContentEntries(relay.source, relay.record.entries.__refs);
+        const shouldReadRelay =
+          !sess.loading &&
+          (sess.reachedEnd
+            ? relayContentCount > (sess.relayContentCount || 0)
+            : sess.relayRefs?.size !== relay.record.entries.__refs.length ||
+              relay.record.bottom_cursor !== sess.bottomCursor ||
+              (relay.record.top_cursor || '') !== sess.topCursor);
+        if (shouldReadRelay) {
           readRelayPage(sess, relay);
+        }
+        if (tlRoute.kind === 'home') {
+          syncRelayHeldEntries(sess, relay);
+        }
+        if (!sess.entries.length && relay.record.is_terminated_at_bottom === true && relay.record.entries.__refs.length === 0) {
+          isEmptyTerminatedTab = true;
         }
       } else if (!sess.entries.length) {
         hydrateSessionFromClassicRedux(sess, nativeSec, tlRoute.expectedTimelineId || '');
+        if (!sess.entries.length && tlRoute.expectedTimelineId) {
+          const reduxSt = getClassicReduxTimelineStatus(tlRoute.expectedTimelineId);
+          if (reduxSt && reduxSt.atBottom) isEmptyTerminatedTab = true;
+        }
       }
-      // Leave empty, restricted and unrecognized native timelines fully interactive.
+      // Leave empty, restricted and unrecognized native timelines fully interactive,
+      // while keeping Masonry loading skeleton smoothly mounted during active tab/route transitions.
       if (!sess.entries.length || sess.failedSection === nativeSec) {
-        if (activeMode === 'timeline') deactivate();
+        if (inTransition && !isEmptyTerminatedTab && sess.failedSection !== nativeSec) {
+          const hostEl = ensureHostMountedForTransition(primary, nativeSec, tablist);
+          sectionGuard.hide(nativeSec);
+          activeMode = 'timeline';
+          activeTimelineCtx = {
+            route: tlRoute,
+            feedKey: tlRoute.feedKey,
+            hostEl,
+            nativeSec,
+            tablist,
+            anchorLink: (tablist && tablist.querySelector('a[href]')) || primary.querySelector('a[href]') || null,
+          };
+          if (hostEl && (!view.isMounted() || view.getHostEl() !== hostEl)) view.mount(hostEl);
+          return;
+        }
+        clearTransitionState();
+        if (activeMode === 'timeline') deactivate({ restoreWindowScroll: false });
         return;
       }
+      // Hide nativeSec BEFORE clearing html.xenh-masonry-transitioning so a newly mounted
+      // native <section> never flashes visible for even a single frame during tab switches.
+      const wasTransitioning = inTransition || activeMode === 'timeline';
+      if (wasTransitioning) {
+        sectionGuard.hide(nativeSec);
+      }
+      clearTransitionState();
       ensureMasonryStyles();
       let hostEl = document.getElementById('xenh-masonry-host');
       if (!hostEl) {
@@ -41029,7 +47049,7 @@
       if (switchedFeed) {
         saveCurrentAnchor();
         if (activeMode === 'likes' && view.isMounted()) {
-          view.dispose({ restoreWindowScroll: false });
+          view.dispose({ restoreWindowScroll: false, preserveCanvas: true });
         }
       }
       if (hostEl.parentElement !== nativeSec.parentElement || hostEl.nextSibling !== nativeSec) {
@@ -41051,15 +47071,22 @@
       };
 
       const justMounted = !view.isMounted() || view.getHostEl() !== hostEl;
+      const wasLoadingPlaceholder = store.getFeedKey() === tlRoute.feedKey && store.getAllCount() === 0 && store.getMeta().loading;
       // Mount reads the store synchronously. Never paint the previous route's media.
-      pushTimelineSessionToStore(sess, { forceReplace: switchedFeed || justMounted });
+      pushTimelineSessionToStore(sess, { forceReplace: switchedFeed || justMounted || wasLoadingPlaceholder });
       if (justMounted) view.mount(hostEl);
+      if (tlRoute.kind === 'home' && sess.relayId) {
+        if (relay && relay.id === sess.relayId) syncRelayHeldEntries(sess, relay);
+        attachRelayHomeWatcher();
+      } else {
+        detachRelayHomeWatcher();
+      }
       syncNewPostsNotice(sess);
 
       // Level 1 (Hot) & Level 2 (Reflow) SPA Back Recovery:
       // Ensure wide canvas reflow settles first, then scroll directly back to the saved ReadingAnchor.
       // If switching feeds to an unvisited tab/route without a saved anchor, reset scroll to top.
-      if ((switchedFeed || justMounted) && sess.savedAnchor && sess.entries.length > 0) {
+      if ((switchedFeed || justMounted || wasLoadingPlaceholder) && sess.savedAnchor && sess.entries.length > 0) {
         const saved = sess.savedAnchor;
         requestAnimationFrame(() => {
           if (activeMode === 'timeline' && activeTimelineCtx && activeTimelineCtx.feedKey === sess.feedKey) {
@@ -41067,7 +47094,7 @@
             view.restoreAnchor(saved);
           }
         });
-      } else if (switchedFeed && !sess.savedAnchor) {
+      } else if ((switchedFeed || wasLoadingPlaceholder) && !sess.savedAnchor) {
         const sc = resolveMasonryScrollerEl();
         if (sc) sc.scrollTop = 0;
       }
@@ -41085,16 +47112,32 @@
           }
         };
         check(3);
+      } else if (wasTransitioning) {
+        const verify = (frames) => {
+          if (activeTimelineCtx?.nativeSec !== nativeSec || activeTimelineCtx.hostEl !== hostEl) return;
+          if (hostEl.querySelectorAll('.xenh-masonry-root').length === 1 &&
+              hostEl.querySelector('.xenh-masonry-card')?.offsetHeight && nativeSec.isConnected) {
+            return;
+          }
+          if (frames > 0) requestAnimationFrame(() => verify(frames - 1));
+          else {
+            sess.failedSection = nativeSec;
+            deactivate();
+          }
+        };
+        verify(3);
       }
     };
 
-    const deactivate = ({ restoreWindowScroll = true, nextFeedKey = '' } = {}) => {
+    const deactivate = ({ restoreWindowScroll = true, nextFeedKey = '', preserveCanvas = false } = {}) => {
+      clearTransitionState();
+      detachRelayHomeWatcher();
       if (activeMode === 'timeline') invalidateRequests(nextFeedKey);
       saveCurrentAnchor();
       if (!state.config.enableMasonryFeed || !isPageEnabled('home') || !/^\/home\/?$/i.test(location.pathname)) detachHomeTabWatcher();
       // Unconditionally call idempotent view.dispose() even if React already detached rootEl
       // so global scroll-lock, wide classes, and document listeners never leak on SPA unmount.
-      view.dispose({ restoreWindowScroll });
+      view.dispose({ restoreWindowScroll: preserveCanvas ? false : restoreWindowScroll, preserveCanvas });
       sectionGuard.release();
       media.dispose();
       if (activeMode === 'timeline') {
@@ -41120,6 +47163,7 @@
     const onAccountChange = () => {
       invalidateRequests();
       actions.queue.clear();
+      actions.clearUserRelationOverrides();
       revealedTweets.clear();
       releaseExploreOverlay();
       cachedRelayEnv = null;
@@ -41133,26 +47177,48 @@
     const onRouteChange = () => {
       revealedTweets.clear();
       if (!isExploreForYouRoute()) releaseExploreOverlay();
-      if (!activeMode && !state.config.enableMasonryFeed) return;
+      if (!activeMode && !transitionState && !state.config.enableMasonryFeed) return;
       const tlRoute = resolveTimelineRoute();
       invalidateRequests(tlRoute?.feedKey);
       if (activeMode === 'likes' && !isActiveForLikes()) {
-        deactivate({ restoreWindowScroll: false });
+        const nextWantsMasonry = Boolean(tlRoute && state.config.enableMasonryFeed && isPageEnabled(tlRoute.pageKey));
+        deactivate({ restoreWindowScroll: false, preserveCanvas: nextWantsMasonry, nextFeedKey: tlRoute?.feedKey || '' });
+        if (nextWantsMasonry) beginFeedTransition(tlRoute);
       } else if (activeMode === 'timeline') {
-        if (!tlRoute || !state.config.enableMasonryFeed || !isPageEnabled(tlRoute.pageKey)) {
+        if (isActiveForLikes()) {
+          deactivate({ restoreWindowScroll: false, preserveCanvas: true });
+          setTransitioningClass(true);
+        } else if (!tlRoute || !state.config.enableMasonryFeed || !isPageEnabled(tlRoute.pageKey)) {
           deactivate({ restoreWindowScroll: false });
         } else if (activeTimelineCtx && activeTimelineCtx.feedKey !== tlRoute.feedKey) {
-          deactivate({ restoreWindowScroll: false, nextFeedKey: tlRoute.feedKey });
+          beginFeedTransition(tlRoute);
+        }
+      } else if (transitionState) {
+        if (isActiveForLikes()) {
+          clearTransitionState({ keepClass: true });
+        } else if (!tlRoute || !state.config.enableMasonryFeed || !isPageEnabled(tlRoute.pageKey)) {
+          deactivate({ restoreWindowScroll: false });
+        } else if (transitionState.feedKey !== tlRoute.feedKey) {
+          beginFeedTransition(tlRoute);
         }
       } else if (!tlRoute) {
+        setTransitioningClass(false);
         removeTimelineHost();
         sectionGuard.release();
       }
     };
 
     const onConfigChange = (changedKey) => {
-      if (changedKey === 'autoShowSensitiveContent' || changedKey === 'language' || changedKey === 'all') {
-        if (changedKey !== 'language') revealedTweets.clear();
+      if (
+        changedKey === 'autoShowSensitiveContent' ||
+        changedKey === 'language' ||
+        changedKey === 'enableCopyBtn' ||
+        changedKey === 'enableMediaDownloadBtn' ||
+        changedKey === 'hiddenTweetButtons' ||
+        changedKey === 'forceMaxMediaQuality' ||
+        changedKey === 'all'
+      ) {
+        if (changedKey === 'autoShowSensitiveContent' || changedKey === 'all') revealedTweets.clear();
         if (view.isMounted()) deactivate({ restoreWindowScroll: true });
         if (isInlineLikesViewRequested()) {
           closeInlineLikesImageLightbox(true);
@@ -41170,7 +47236,7 @@
         for (const session of timelineSessions.values()) session.failedSection = null;
         if (!state.config.enableMasonryFeed) {
           deactivate({ restoreWindowScroll: true });
-        } else if (activeMode === 'likes' && !isPageEnabled('profileLikes')) {
+        } else if (activeMode === 'likes' && !isPageEnabled('profile')) {
           deactivate({ restoreWindowScroll: true });
         } else if (
           activeMode === 'timeline' &&
@@ -41194,6 +47260,13 @@
         if (view.isMounted()) {
           view.scheduleReflow();
         }
+      } else if (
+        changedKey === 'hiddenSidebarItems' ||
+        changedKey === 'hideNavControlPanelEntry'
+      ) {
+        if (view.isMounted()) {
+          view.syncNavExpandedWidth();
+        }
       } else if (changedKey === 'profileLikesAutoplayVideos') {
         if (view.isMounted()) media.scheduleEvaluate({ immediate: true });
       }
@@ -41201,6 +47274,7 @@
 
     return {
       isActiveForLikes,
+      wantsRouteMasonry,
       viewerRevision: store.revision,
       toggleLegacy: (model, kind, render) =>
         actions.queue.toggle(model.tweetId, kind === 'Like' ? 'favorited' : 'bookmarked', model, render),
@@ -45241,6 +51315,87 @@
     });
   }
 
+  // Settings preview of the masonry shell: mirrors computeShellAndGridGeometry with a full feed.
+  function estimateMasonryPanelPlan(canvasMode) {
+    const isXWeb = typeof isNewXWebFrontend === 'function' && isNewXWebFrontend();
+    const viewportW = document.documentElement.clientWidth || window.innerWidth || 1280;
+    const isMaximize = canvasMode === 'maximize';
+    let navW;
+    if (isXWeb) {
+      navW = isMaximize || viewportW < 1280 ? 72 : 256;
+    } else if (isMaximize) {
+      navW = 62;
+    } else {
+      navW = viewportW >= 1265 ? 275 : 88;
+      // The live nav is only trustworthy while masonry is not collapsing it into a rail.
+      if (!(state.config.enableMasonryFeed && state.config.masonryCanvasMode === 'maximize')) {
+        const hdrInner = document.querySelector('header[role="banner"] > div');
+        const w = hdrInner ? Math.round(hdrInner.getBoundingClientRect().width || 0) : 0;
+        if (w >= 56 && w <= 340) navW = w;
+      }
+    }
+    const sidebarW = isXWeb ? (viewportW >= 1280 ? 398 : 352) : viewportW >= 1100 ? 350 : 290;
+    const sidebarGap = isXWeb ? 0 : 30;
+    const fixedCols = Number(state.config.masonryColumns) || 0;
+    const plan = planMasonryColumns({
+      viewportW,
+      navW,
+      gutter: 18,
+      hasNativeSidebar: !isMaximize && viewportW >= (isXWeb ? 1024 : 1000),
+      sidebarTotal: sidebarW + sidebarGap,
+      cardPref: clampMasonryCardWidth(state.config.masonryCardWidth),
+      fixedCols,
+      itemCount: 0,
+    });
+    return { ...plan, fixedCols, clamped: fixedCols > 0 && plan.effectiveCols < fixedCols };
+  }
+
+  function buildMasonryLayoutWireframe(mode, plan) {
+    const mk = (cls) => {
+      const el = document.createElement('span');
+      el.className = cls;
+      return el;
+    };
+    const wf = mk('xenh-masonry-wf');
+    wf.setAttribute('aria-hidden', 'true');
+
+    const nav = mk(mode === 'maximize' ? 'xenh-masonry-wf-nav is-rail' : 'xenh-masonry-wf-nav');
+    for (const width of ['100%', '76%', '88%']) {
+      if (mode === 'maximize') {
+        nav.appendChild(mk('xenh-masonry-wf-dot'));
+      } else {
+        const bar = mk('xenh-masonry-wf-bar');
+        bar.style.width = width;
+        nav.appendChild(bar);
+      }
+    }
+    wf.appendChild(nav);
+
+    const feed = mk('xenh-masonry-wf-feed');
+    feed.style.gridTemplateColumns = `repeat(${plan.effectiveCols}, minmax(0, 1fr))`;
+    const heights = [[16, 12], [22, 8], [11, 18], [18, 11], [14, 15], [20, 9], [12, 17], [17, 13]];
+    for (let i = 0; i < plan.effectiveCols; i++) {
+      const col = mk('xenh-masonry-wf-col');
+      for (const h of heights[i % heights.length]) {
+        const post = mk('xenh-masonry-wf-post');
+        post.style.height = `${h}px`;
+        col.appendChild(post);
+      }
+      feed.appendChild(col);
+    }
+    wf.appendChild(feed);
+
+    if (plan.showSidebar) {
+      const side = mk('xenh-masonry-wf-side');
+      side.appendChild(mk(''));
+      const second = mk('');
+      second.style.flex = '0.7';
+      side.appendChild(second);
+      wf.appendChild(side);
+    }
+    return wf;
+  }
+
   function renderMasonryLayoutSection(container) {
     if (!state.config.enableMasonryFeed) {
       container.classList.add('is-masonry-dimmed');
@@ -45248,64 +51403,105 @@
     const card = document.createElement('div');
     card.className = 'xenh-card';
 
-    // 1. Canvas width (Standard / Maximize)
-    const canvasRow = document.createElement('div');
-    canvasRow.className = 'xenh-setting-row';
-    const canvasInfo = document.createElement('div');
-    canvasInfo.className = 'xenh-setting-info';
-    const canvasTitle = document.createElement('div');
-    canvasTitle.className = 'xenh-setting-title';
-    canvasTitle.textContent = t('set_masonryCanvasMode_t');
-    const canvasDesc = document.createElement('div');
-    canvasDesc.className = 'xenh-setting-desc';
-    canvasDesc.textContent = t('set_masonryCanvasMode_d');
-    canvasInfo.appendChild(canvasTitle);
-    canvasInfo.appendChild(canvasDesc);
+    const makeInfo = (titleKey, descKey, descId) => {
+      const info = document.createElement('div');
+      info.className = 'xenh-setting-info';
+      const title = document.createElement('div');
+      title.className = 'xenh-setting-title';
+      title.textContent = t(titleKey);
+      const desc = document.createElement('div');
+      desc.className = 'xenh-setting-desc';
+      desc.textContent = t(descKey);
+      desc.id = descId;
+      info.appendChild(title);
+      info.appendChild(desc);
+      return info;
+    };
 
-    const canvasSelect = document.createElement('select');
-    canvasSelect.className = 'xenh-select-pill';
-    canvasSelect.dataset.panelFocus = 'canvas';
-    canvasDesc.id = 'xenh-canvas-desc';
-    canvasSelect.setAttribute('aria-describedby', canvasDesc.id);
-    canvasSelect.setAttribute('aria-label', t('set_masonryCanvasMode_t'));
-    for (const optDef of [
-      { value: 'standard', label: t('masonry_canvas_std') },
-      { value: 'maximize', label: t('masonry_canvas_max') },
-    ]) {
-      const opt = document.createElement('option');
-      opt.value = optDef.value;
-      opt.textContent = optDef.label;
-      canvasSelect.appendChild(opt);
+    // 1. Page width: visual Standard / Full width cards
+    const canvasMode = state.config.masonryCanvasMode === 'maximize' ? 'maximize' : 'standard';
+    const canvasRow = document.createElement('div');
+    canvasRow.className = 'xenh-setting-row is-stack';
+    canvasRow.appendChild(makeInfo('set_masonryCanvasMode_t', 'set_masonryCanvasMode_d', 'xenh-canvas-desc'));
+
+    const layoutGrid = document.createElement('div');
+    layoutGrid.className = 'xenh-masonry-layout-grid';
+    layoutGrid.setAttribute('role', 'radiogroup');
+    layoutGrid.setAttribute('aria-label', t('set_masonryCanvasMode_t'));
+    layoutGrid.setAttribute('aria-describedby', 'xenh-canvas-desc');
+
+    const wireframeSlots = {};
+    const layoutModes = [
+      { value: 'standard', nameKey: 'masonry_canvas_std', subKey: 'masonry_canvas_std_d' },
+      { value: 'maximize', nameKey: 'masonry_canvas_max', subKey: 'masonry_canvas_max_d' },
+    ];
+    const selectMode = (value) => {
+      if (value !== canvasMode) updateConfigKey('masonryCanvasMode', value);
+    };
+    for (const mode of layoutModes) {
+      const selected = mode.value === canvasMode;
+      const opt = document.createElement('button');
+      opt.type = 'button';
+      opt.className = `xenh-masonry-layout-card${selected ? ' is-selected' : ''}`;
+      opt.setAttribute('role', 'radio');
+      opt.setAttribute('aria-checked', String(selected));
+      opt.tabIndex = selected ? 0 : -1;
+      opt.dataset.panelFocus = 'canvas-' + mode.value;
+
+      const slot = document.createElement('span');
+      slot.className = 'xenh-masonry-wf-slot';
+      wireframeSlots[mode.value] = slot;
+      opt.appendChild(slot);
+
+      const meta = document.createElement('span');
+      meta.className = 'xenh-masonry-layout-meta';
+      const name = document.createElement('span');
+      name.className = 'xenh-masonry-layout-name';
+      name.textContent = t(mode.nameKey);
+      const radio = document.createElement('span');
+      radio.className = 'xenh-masonry-layout-radio';
+      radio.setAttribute('aria-hidden', 'true');
+      if (selected) radio.appendChild(createSvgIcon(ICONS.check, '10px'));
+      meta.appendChild(name);
+      meta.appendChild(radio);
+      opt.appendChild(meta);
+
+      const sub = document.createElement('span');
+      sub.className = 'xenh-masonry-layout-sub';
+      sub.textContent = t(mode.subKey);
+      opt.appendChild(sub);
+
+      opt.addEventListener('click', () => selectMode(mode.value));
+      opt.addEventListener('keydown', (e) => {
+        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+        e.preventDefault();
+        const next = mode.value === 'standard' ? 'maximize' : 'standard';
+        layoutGrid.querySelector(`[data-panel-focus="canvas-${next}"]`)?.focus({ preventScroll: true });
+        selectMode(next);
+      });
+      layoutGrid.appendChild(opt);
     }
-    canvasSelect.value = state.config.masonryCanvasMode === 'maximize' ? 'maximize' : 'standard';
-    canvasSelect.addEventListener('change', () => {
-      updateConfigKey('masonryCanvasMode', canvasSelect.value);
-    });
-    canvasRow.appendChild(canvasInfo);
-    canvasRow.appendChild(canvasSelect);
+    canvasRow.appendChild(layoutGrid);
     card.appendChild(canvasRow);
 
-    // 2. Column count (Auto / 2..8 fixed)
+    // 2. Column count (Auto / 2..8 fixed) with a live column badge
+    const curCols = Number(state.config.masonryColumns) || 0;
     const colRow = document.createElement('div');
     colRow.className = 'xenh-setting-row';
-    const colInfo = document.createElement('div');
-    colInfo.className = 'xenh-setting-info';
-    const colTitle = document.createElement('div');
-    colTitle.className = 'xenh-setting-title';
-    colTitle.textContent = t('set_masonryColumns_t');
-    const colDesc = document.createElement('div');
-    colDesc.className = 'xenh-setting-desc';
-    colDesc.textContent = t('set_masonryColumns_d');
-    colInfo.appendChild(colTitle);
-    colInfo.appendChild(colDesc);
+    colRow.appendChild(makeInfo('set_masonryColumns_t', 'set_masonryColumns_d', 'xenh-columns-desc'));
+
+    const colCtl = document.createElement('div');
+    colCtl.className = 'xenh-masonry-col-ctl';
+    const colsBadge = document.createElement('span');
+    colsBadge.className = 'xenh-masonry-live-badge';
+    colsBadge.setAttribute('role', 'status');
+    colsBadge.setAttribute('aria-live', 'polite');
 
     const colSelect = document.createElement('select');
     colSelect.className = 'xenh-select-pill';
     colSelect.dataset.panelFocus = 'columns';
-    colDesc.id = 'xenh-columns-desc';
-    colSelect.setAttribute('aria-describedby', colDesc.id);
+    colSelect.setAttribute('aria-describedby', 'xenh-columns-desc');
     colSelect.setAttribute('aria-label', t('set_masonryColumns_t'));
-    const curCols = Number(state.config.masonryColumns) || 0;
     const colChoices = [0, 2, 3, 4, 5, 6, 7, 8];
     if (curCols > 0 && !colChoices.includes(curCols)) {
       colChoices.push(curCols);
@@ -45321,64 +51517,177 @@
     colSelect.addEventListener('change', () => {
       updateConfigKey('masonryColumns', Number(colSelect.value) || 0);
     });
-    colRow.appendChild(colInfo);
-    colRow.appendChild(colSelect);
+    colCtl.appendChild(colsBadge);
+    colCtl.appendChild(colSelect);
+    colRow.appendChild(colCtl);
     card.appendChild(colRow);
 
-    // 3. Per-column target width slider (only when Auto columns is active)
-    if (curCols === 0) {
-      const widthRow = document.createElement('div');
-      widthRow.className = 'xenh-setting-row';
-      const widthInfo = document.createElement('div');
-      widthInfo.className = 'xenh-setting-info';
-      const widthTitle = document.createElement('div');
-      widthTitle.className = 'xenh-setting-title';
-      widthTitle.textContent = t('set_masonryCardWidth_t');
-      const widthDesc = document.createElement('div');
-      widthDesc.className = 'xenh-setting-desc';
-      widthDesc.textContent = t('set_masonryCardWidth_d');
-      widthInfo.appendChild(widthTitle);
-      widthInfo.appendChild(widthDesc);
+    const syncLivePreview = () => {
+      const plan = estimateMasonryPanelPlan(state.config.masonryCanvasMode);
+      const badgeText = plan.fixedCols === 0
+        ? t('masonry_cols_live', { n: plan.effectiveCols })
+        : plan.clamped ? t('masonry_cols_clamped', { n: plan.effectiveCols }) : '';
+      if (colsBadge.textContent !== badgeText) colsBadge.textContent = badgeText;
+      colsBadge.classList.toggle('is-warn', plan.clamped);
+      colsBadge.hidden = !badgeText;
+      for (const mode of Object.keys(wireframeSlots)) {
+        const nextPlan = mode === state.config.masonryCanvasMode ? plan : estimateMasonryPanelPlan(mode);
+        const slot = wireframeSlots[mode];
+        const previewKey = `${nextPlan.effectiveCols}:${nextPlan.showSidebar}`;
+        if (slot.dataset.previewKey === previewKey) continue;
+        slot.dataset.previewKey = previewKey;
+        slot.replaceChildren(buildMasonryLayoutWireframe(mode, nextPlan));
+      }
+    };
+    syncLivePreview();
+    masonryPanelLiveSync = syncLivePreview;
 
-      const rangeCtl = document.createElement('div');
-      rangeCtl.className = 'xenh-panel-range-ctl';
+    // 3. Column width (Auto columns only): slider with X default marker + editable value
+    if (curCols === 0) {
+      const W_MIN = MASONRY_CARD_WIDTH_MIN;
+      const W_MAX = MASONRY_CARD_WIDTH_MAX;
+      const W_DEFAULT = MASONRY_CARD_WIDTH_DEFAULT;
+      const SNAP = 12;
+      const widthRow = document.createElement('div');
+      widthRow.className = 'xenh-setting-row xenh-masonry-width-row';
+      widthRow.appendChild(makeInfo('set_masonryCardWidth_t', 'set_masonryCardWidth_d', 'xenh-width-desc'));
+
+      const ctl = document.createElement('div');
+      ctl.className = 'xenh-masonry-width-ctl';
+      const endLo = document.createElement('span');
+      endLo.className = 'xenh-masonry-width-end';
+      endLo.textContent = t('masonry_width_compact');
+      endLo.setAttribute('aria-hidden', 'true');
+      const endHi = document.createElement('span');
+      endHi.className = 'xenh-masonry-width-end';
+      endHi.textContent = t('masonry_width_roomy');
+      endHi.setAttribute('aria-hidden', 'true');
+
+      const track = document.createElement('div');
+      track.className = 'xenh-masonry-track';
       const rangeInput = document.createElement('input');
       rangeInput.type = 'range';
-      rangeInput.min = '260';
-      rangeInput.max = '520';
-      rangeInput.step = '10';
-      rangeInput.value = String(Number(state.config.masonryCardWidth) || 360);
-      rangeInput.setAttribute('aria-label', t('set_masonryCardWidth_t'));
+      rangeInput.className = 'xenh-masonry-range';
+      rangeInput.min = String(W_MIN);
+      rangeInput.max = String(W_MAX);
+      rangeInput.step = '1';
       rangeInput.dataset.panelFocus = 'width';
-      widthDesc.id = 'xenh-width-desc';
-      rangeInput.setAttribute('aria-describedby', widthDesc.id);
-      rangeInput.setAttribute('aria-valuetext', rangeInput.value + 'px');
-      const rangeVal = document.createElement('span');
-      rangeVal.className = 'xenh-panel-range-val';
-      rangeVal.textContent = `${rangeInput.value}px`;
+      rangeInput.setAttribute('aria-label', t('set_masonryCardWidth_t'));
+      rangeInput.setAttribute('aria-describedby', 'xenh-width-desc');
+
+      const defaultPct = (W_DEFAULT - W_MIN) / (W_MAX - W_MIN);
+      const defaultLeft = `calc(7px + ${defaultPct} * (100% - 14px))`;
+      const defaultDot = document.createElement('span');
+      defaultDot.className = 'xenh-masonry-default-dot';
+      defaultDot.setAttribute('aria-hidden', 'true');
+      defaultDot.style.left = defaultLeft;
+      const defaultBtn = document.createElement('button');
+      defaultBtn.type = 'button';
+      defaultBtn.className = 'xenh-masonry-default-label';
+      defaultBtn.style.left = defaultLeft;
+      defaultBtn.textContent = t('masonry_width_default');
+      defaultBtn.dataset.panelFocus = 'width-default';
+      defaultBtn.setAttribute('data-xenh-tip', t('masonry_width_default_tip', { w: W_DEFAULT }));
+      defaultBtn.setAttribute('aria-label', t('masonry_width_default_tip', { w: W_DEFAULT }));
+      track.appendChild(rangeInput);
+      track.appendChild(defaultDot);
+      track.appendChild(defaultBtn);
+
+      const numField = document.createElement('label');
+      numField.className = 'xenh-masonry-num-field';
+      const numInput = document.createElement('input');
+      numInput.type = 'text';
+      numInput.className = 'xenh-masonry-num-input';
+      numInput.inputMode = 'numeric';
+      numInput.maxLength = 3;
+      numInput.autocomplete = 'off';
+      numInput.spellcheck = false;
+      numInput.dataset.panelFocus = 'width-num';
+      numInput.setAttribute('data-xenh-live-input', '1');
+      numInput.setAttribute('aria-label', t('masonry_width_input_aria'));
+      const numUnit = document.createElement('span');
+      numUnit.className = 'xenh-masonry-num-unit';
+      numUnit.textContent = 'px';
+      numUnit.setAttribute('aria-hidden', 'true');
+      numField.appendChild(numInput);
+      numField.appendChild(numUnit);
+
+      const paint = (w) => {
+        const pct = ((Math.max(W_MIN, Math.min(W_MAX, w)) - W_MIN) / (W_MAX - W_MIN)) * 100;
+        rangeInput.style.background = `linear-gradient(to right, rgb(29, 155, 240) 0%, rgb(29, 155, 240) ${pct}%, var(--xenh-border, rgb(47, 51, 54)) ${pct}%, var(--xenh-border, rgb(47, 51, 54)) 100%)`;
+        rangeInput.setAttribute('aria-valuetext', `${w}px`);
+        const atDefault = w === W_DEFAULT;
+        defaultDot.classList.toggle('is-at', atDefault);
+        defaultBtn.classList.toggle('is-at', atDefault);
+      };
+
+      const applyWidth = (value, persist = false) => {
+        const w = clampMasonryCardWidth(value, clampMasonryCardWidth(state.config.masonryCardWidth));
+        const changed = w !== state.config.masonryCardWidth;
+        state.config.masonryCardWidth = w;
+        if (Number(rangeInput.value) !== w) rangeInput.value = String(w);
+        numInput.value = String(w);
+        paint(w);
+        if (changed && typeof masonryFeature !== 'undefined' && masonryFeature) {
+          masonryFeature.onConfigChange('masonryCardWidth');
+        }
+        syncLivePreview();
+        if (persist) saveConfig(state.config);
+      };
+
+      const curW = clampMasonryCardWidth(state.config.masonryCardWidth);
+      rangeInput.value = String(curW);
+      numInput.value = String(curW);
+      paint(curW);
 
       rangeInput.addEventListener('input', () => {
-        const w = Math.max(260, Math.min(520, Math.round(Number(rangeInput.value) || 360)));
-        rangeVal.textContent = `${w}px`;
-        rangeInput.setAttribute('aria-valuetext', w + 'px');
-        state.config.masonryCardWidth = w;
-        if (typeof masonryFeature !== 'undefined' && masonryFeature) {
-          masonryFeature.onConfigChange('masonryCardWidth');
-        }
+        let v = Number(rangeInput.value);
+        if (rangeInput.matches(':active') && Math.abs(v - W_DEFAULT) <= SNAP) v = W_DEFAULT;
+        applyWidth(v);
       });
       rangeInput.addEventListener('change', () => {
-        const w = Math.max(260, Math.min(520, Math.round(Number(rangeInput.value) || 360)));
-        state.config.masonryCardWidth = w;
-        saveConfig(state.config);
-        if (typeof masonryFeature !== 'undefined' && masonryFeature) {
-          masonryFeature.onConfigChange('masonryCardWidth');
+        applyWidth(state.config.masonryCardWidth, true);
+      });
+      defaultBtn.addEventListener('click', () => applyWidth(W_DEFAULT, true));
+
+      const commitNum = () => {
+        numField.classList.remove('is-invalid');
+        if (numInput.value === String(state.config.masonryCardWidth)) return;
+        applyWidth(numInput.value || state.config.masonryCardWidth, true);
+      };
+      numInput.addEventListener('focus', () => numInput.select());
+      numInput.addEventListener('input', () => {
+        const digits = numInput.value.replace(/[^0-9]/g, '');
+        if (digits !== numInput.value) numInput.value = digits;
+        const n = Number(digits);
+        const valid = digits !== '' && n >= W_MIN && n <= W_MAX;
+        numField.classList.toggle('is-invalid', digits.length >= 3 && !valid);
+      });
+      numInput.addEventListener('blur', commitNum);
+      numInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitNum();
+          numInput.select();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          numField.classList.remove('is-invalid');
+          numInput.value = String(state.config.masonryCardWidth);
+          numInput.blur();
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const width = clampMasonryCardWidth(numInput.value || state.config.masonryCardWidth);
+          applyWidth(width + (e.key === 'ArrowUp' ? 10 : -10), true);
+          numInput.select();
         }
       });
 
-      rangeCtl.appendChild(rangeInput);
-      rangeCtl.appendChild(rangeVal);
-      widthRow.appendChild(widthInfo);
-      widthRow.appendChild(rangeCtl);
+      ctl.appendChild(endLo);
+      ctl.appendChild(track);
+      ctl.appendChild(endHi);
+      ctl.appendChild(numField);
+      widthRow.appendChild(ctl);
       card.appendChild(widthRow);
     }
 
@@ -45397,16 +51706,22 @@
         icon: ICONS.home,
       },
       {
-        key: 'profileMedia',
-        titleKey: 'masonry_page_profile_media_t',
-        descKey: 'masonry_page_profile_media_d',
-        icon: ICONS.mediaPhoto,
+        key: 'profile',
+        titleKey: 'masonry_page_profile_t',
+        descKey: 'masonry_page_profile_d',
+        icon: ICONS.profile,
       },
       {
-        key: 'profileLikes',
-        titleKey: 'masonry_page_profile_likes_t',
-        descKey: 'masonry_page_profile_likes_d',
-        icon: ICONS.heart,
+        key: 'communities',
+        titleKey: 'masonry_page_communities_t',
+        descKey: 'masonry_page_communities_d',
+        icon: ICONS.communities,
+      },
+      {
+        key: 'lists',
+        titleKey: 'masonry_page_lists_t',
+        descKey: 'masonry_page_lists_d',
+        icon: ICONS.lists,
       },
       {
         key: 'bookmarks',
@@ -45421,14 +51736,21 @@
         icon: ICONS.search,
       },
       {
-        key: 'lists',
-        titleKey: 'masonry_page_lists_t',
-        descKey: 'masonry_page_lists_d',
-        icon: ICONS.lists,
+        key: 'quotes',
+        titleKey: 'masonry_page_quotes_t',
+        descKey: 'masonry_page_quotes_d',
+        icon: ICONS.quotes,
+      },
+      {
+        key: 'notifications',
+        titleKey: 'masonry_page_notifications_t',
+        descKey: 'masonry_page_notifications_d',
+        icon: ICONS.notifications,
       },
     ];
     const pages = { ...DEFAULT_CONFIG.masonryPages, ...(state.config.masonryPages || {}) };
     const enabledCount = pageDefs.reduce((acc, p) => acc + (pages[p.key] !== false ? 1 : 0), 0);
+    const allEnabled = enabledCount === pageDefs.length;
 
     const card = document.createElement('div');
     card.className = 'xenh-card';
@@ -45441,17 +51763,17 @@
     sum.setAttribute('aria-live', 'polite');
     hdr.appendChild(sum);
 
-    const enableAllBtn = document.createElement('button');
-    enableAllBtn.type = 'button';
-    enableAllBtn.className = 'xenh-action-btn';
-    enableAllBtn.textContent = t('masonry_pages_enable_all');
-    enableAllBtn.disabled = enabledCount === pageDefs.length;
-    enableAllBtn.addEventListener('click', () => {
+    const toggleAllBtn = document.createElement('button');
+    toggleAllBtn.type = 'button';
+    toggleAllBtn.className = 'xenh-action-btn';
+    toggleAllBtn.dataset.panelFocus = 'pages-all';
+    toggleAllBtn.textContent = allEnabled ? t('masonry_pages_disable_all') : t('masonry_pages_enable_all');
+    toggleAllBtn.addEventListener('click', () => {
       const next = {};
-      for (const p of pageDefs) next[p.key] = true;
+      for (const p of pageDefs) next[p.key] = !allEnabled;
       updateConfigKey('masonryPages', next);
     });
-    hdr.appendChild(enableAllBtn);
+    hdr.appendChild(toggleAllBtn);
     card.appendChild(hdr);
 
     const grid = document.createElement('div');
@@ -45464,12 +51786,13 @@
       tile.className = `xenh-masonry-page-tile${isOn ? ' is-enabled' : ''}`;
       tile.setAttribute('data-xenh-masonry-page', def.key);
       tile.dataset.panelFocus = 'page-' + def.key;
+      tile.setAttribute('role', 'switch');
+      tile.setAttribute('aria-checked', String(isOn));
       tile.setAttribute('aria-label', t(def.titleKey));
       tile.setAttribute('aria-describedby', 'xenh-page-' + def.key);
-      tile.setAttribute('aria-pressed', String(isOn));
 
-      const left = document.createElement('div');
-      left.style.cssText = 'display:flex;align-items:center;gap:10px;min-width:0;flex:1;';
+      const left = document.createElement('span');
+      left.className = 'xenh-masonry-page-main';
 
       const ico = document.createElement('span');
       ico.className = 'xenh-tile-icon';
@@ -45477,12 +51800,12 @@
       ico.appendChild(createSvgIcon(def.icon, '18px'));
       left.appendChild(ico);
 
-      const info = document.createElement('div');
+      const info = document.createElement('span');
       info.className = 'xenh-sidebar-tile-info';
-      const titleEl = document.createElement('div');
+      const titleEl = document.createElement('span');
       titleEl.className = 'xenh-sidebar-tile-title';
       titleEl.textContent = t(def.titleKey);
-      const subEl = document.createElement('div');
+      const subEl = document.createElement('span');
       subEl.className = 'xenh-sidebar-tile-sub';
       subEl.textContent = t(def.descKey);
       subEl.id = 'xenh-page-' + def.key;
@@ -45490,12 +51813,12 @@
       info.appendChild(subEl);
       left.appendChild(info);
 
-      const statusEl = document.createElement('span');
-      statusEl.className = 'xenh-masonry-page-status';
-      statusEl.textContent = isOn ? t('masonry_page_enabled') : t('masonry_page_disabled');
+      const sw = document.createElement('span');
+      sw.className = isOn ? 'xenh-switch is-on' : 'xenh-switch';
+      sw.setAttribute('aria-hidden', 'true');
 
       tile.appendChild(left);
-      tile.appendChild(statusEl);
+      tile.appendChild(sw);
       tile.addEventListener('click', () => {
         const next = { ...DEFAULT_CONFIG.masonryPages, ...(state.config.masonryPages || {}) };
         next[def.key] = !(next[def.key] !== false);
@@ -46190,6 +52513,7 @@
   let lastPanelToggledKey = '';
   let lastPanelToggledAt = 0;
   let panelSidebarResizeHandler = null;
+  let masonryPanelLiveSync = null;
 
   function syncPanelTabIndicator(sidebarEl, { animate = true } = {}) {
     if (!sidebarEl || !sidebarEl.isConnected) return;
@@ -46399,6 +52723,7 @@
       if (el.value) preservedText.set(key, el.value);
     }
 
+    masonryPanelLiveSync = null;
     contentEl.replaceChildren();
     const tab = PANEL_TABS.find((tabItem) => tabItem.id === state.activePanelTab) || PANEL_TABS[0];
     const isTabSwitch = Boolean(prevTab && prevTab !== tab.id);
@@ -46547,6 +52872,7 @@
       window.removeEventListener('resize', panelSidebarResizeHandler);
       panelSidebarResizeHandler = null;
     }
+    masonryPanelLiveSync = null;
     stopRateLimitCountdownTicker();
     closeConfirmDialog(isImmediate);
     state.panelOpen = false;
@@ -46692,6 +53018,7 @@
     panelSidebarResizeHandler = () => {
       const sb = document.getElementById('xenh-panel-sidebar');
       if (sb) syncPanelTabIndicator(sb, { animate: false });
+      if (typeof masonryPanelLiveSync === 'function') masonryPanelLiveSync();
     };
     window.addEventListener('resize', panelSidebarResizeHandler, { passive: true });
 
@@ -48378,6 +54705,7 @@
             e.stopImmediatePropagation();
             closeStitchWorkbench();
           } else if (state.panelOpen) {
+            if (e.target instanceof HTMLInputElement && e.target.classList.contains('xenh-masonry-num-input')) return;
             e.preventDefault();
             e.stopImmediatePropagation();
             closeControlPanel();

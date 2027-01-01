@@ -13,6 +13,27 @@ const {createFeedStore,createMasonryLayoutEngine,insertBatch}=Function(
   region('    const appendNormTweetsAndViewers =','    const syncNewPostsNotice =')+
   'return {createFeedStore,createMasonryLayoutEngine,insertBatch}')();
 
+test('column thresholds drive author, body, quote, conversation and media estimates',()=>{
+  const engine=createMasonryLayoutEngine();
+  for(const [width,avatar,body,header] of [
+    [240,24,220,28],[349,28,329,32],[350,32,322,36],[439,32,411,36],[440,40,360,22]
+  ]) {
+    const m=engine.cardMetrics(width);
+    assert.deepEqual([m.avatar,m.body,m.header],[avatar,body,header]);
+    const post={id:'a',text:'one\ntwo',media:[{width:640,height:360}],quoted:{text:'short'}};
+    const media=engine.computeMediaBoxMetrics(post,width,'all');
+    const sub=engine.computeMediaBoxMetrics(post,width,'all',true);
+    assert.equal(media.width,body-2);
+    assert.equal(sub.width,width-2*m.pad-avatar-8-2);
+    const entries=[{key:'a',tweetId:'a'},{key:'b',tweetId:'a',kind:'thread',threadTweetIds:['a','b','c','d']}];
+    engine.layoutAll({entries,columnCount:1,containerWidth:width,colWidth:width,
+      getTweet:id=>id==='d'?{text:'last'}:post});
+    assert.equal(engine.getItem('a').height,25+header+32+40+media.height+10+76);
+    assert.equal(engine.getItem('b').top,engine.getItem('a').height);
+    assert.equal(engine.getItem('b').height,25+32+28+30+22+40+sub.height+10+10+22+20+2);
+  }
+});
+
 test('metadata, thread append, pinned batch, isolated viewer update and replacement',()=>{
   const store=createFeedStore(), events=[];
   store.subscribe(ev=>events.push(ev.type));

@@ -15197,9 +15197,9 @@
         align-items: flex-start !important;
         min-width: 0 !important;
       }
-      html.xenh-masonry-wide-std main[role="main"] > div,
-      html.xenh-masonry-wide-std main[role="main"] > div > div,
-      html.xenh-masonry-wide-std main[role="main"] > div > div > div {
+      html.xenh-masonry-wide-std main[role="main"] > div:has([data-testid="primaryColumn"]),
+      html.xenh-masonry-wide-std main[role="main"] > div > div:has([data-testid="primaryColumn"]),
+      html.xenh-masonry-wide-std main[role="main"] > div > div > div:has([data-testid="primaryColumn"]) {
         width: var(--xenh-masonry-shell-w, 100%) !important;
         max-width: var(--xenh-masonry-shell-w, none) !important;
         min-width: 0 !important;
@@ -15272,11 +15272,24 @@
 
       /* Masonry Root & Footer Button */
       .xenh-masonry-root {
+        --xenh-text: var(--mc-text);
+        --xenh-muted: var(--mc-muted);
+        --xenh-border: var(--mc-border);
+        font-size: 15px;
+        line-height: 20px;
         width: 100%;
         box-sizing: border-box;
         color: var(--xenh-text, rgb(231, 233, 234));
         font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         overflow-anchor: none;
+      }
+      .xenh-masonry-root.is-x-web {
+        font-family: XEmojiOverrides, TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      .xenh-masonry-root.is-x-web[data-theme="dark"] {
+        --xenh-text: #fff;
+        --xenh-muted: #999;
+        --xenh-border: rgba(255, 255, 255, .2);
       }
       .xenh-masonry-tb-btn {
         display: inline-flex;
@@ -15367,7 +15380,7 @@
         top: 0;
         left: 0;
         box-sizing: border-box;
-        padding: 12px 14px 10px;
+        padding: 12px var(--mc-pad);
         border: 0;
         border-bottom: 1px solid var(--xenh-border, rgb(47, 51, 54));
         border-radius: 0;
@@ -15375,6 +15388,20 @@
         overflow: hidden;
         cursor: pointer;
         transition: background-color 0.14s ease;
+        overflow-wrap: anywhere;
+        box-shadow: none;
+      }
+      .xenh-masonry-card.is-wide:not(.is-thread) {
+        padding-inline-start: calc(var(--mc-pad) + var(--mc-avatar) + 8px);
+      }
+      .xenh-masonry-card.is-wide .xenh-mc-header {
+        position: relative;
+        margin-bottom: 2px;
+      }
+      .xenh-masonry-card.is-wide .xenh-mc-header > .xenh-mc-avatar-link {
+        position: absolute;
+        inset-inline-end: calc(100% + 8px);
+        top: 0;
       }
       .xenh-masonry-card:hover {
         background: var(--xenh-masonry-hover-bg, rgba(255, 255, 255, 0.03));
@@ -15420,8 +15447,8 @@
         gap: 8px;
       }
       .xenh-mc-thread-rail {
-        flex: 0 0 24px;
-        width: 24px;
+        flex: 0 0 var(--mc-avatar);
+        width: var(--mc-avatar);
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -15463,7 +15490,7 @@
         text-decoration: underline;
       }
       .xenh-mc-thread-gap-dots {
-        flex: 0 0 24px;
+        flex: 0 0 var(--mc-avatar);
         display: flex;
         justify-content: center;
         color: var(--xenh-muted, rgb(113, 118, 123));
@@ -15495,9 +15522,9 @@
         min-width: 0;
       }
       .xenh-mc-avatar-link {
-        flex: 0 0 24px;
-        width: 24px;
-        height: 24px;
+        flex: 0 0 var(--mc-avatar, 24px);
+        width: var(--mc-avatar, 24px);
+        height: var(--mc-avatar, 24px);
         border-radius: 9999px;
         overflow: hidden;
         background: rgba(128, 128, 128, 0.2);
@@ -15611,8 +15638,8 @@
         margin-top: 2px;
       }
       .xenh-mc-text {
-        font-size: 14.5px;
-        line-height: 1.42;
+        font-size: 15px;
+        line-height: 20px;
         word-break: break-word;
         white-space: pre-wrap;
         color: var(--xenh-text, rgb(231, 233, 234));
@@ -15651,6 +15678,7 @@
 
       /* Media Box (Native 16px rounded hairline frame, aspect-locked before decode) */
       .xenh-mc-media {
+        box-sizing: border-box;
         position: relative;
         width: 100%;
         margin-top: 10px;
@@ -15858,8 +15886,8 @@
         padding: 10px 12px;
         border-radius: 16px;
         border: 1px solid var(--xenh-border, rgb(47, 51, 54));
-        font-size: 13.5px;
-        line-height: 1.38;
+        font-size: 15px;
+        line-height: 20px;
         cursor: pointer;
         background: transparent;
         transition: background-color 0.14s ease;
@@ -15937,6 +15965,39 @@
         overflow: hidden;
       }
 
+      .xenh-masonry-card :is(.xenh-mc-name, .xenh-mc-author-inline, .xenh-mc-time, .xenh-mc-handle) {
+        font-size: 15px;
+        line-height: 20px;
+      }
+      .xenh-masonry-root.is-x-web .xenh-mc-name { font-weight: 600; }
+      .xenh-mc-author-inline > svg { flex-shrink: 0; }
+      .xenh-mc-repost span {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .xenh-masonry-card .xenh-mc-actions {
+        column-gap: 4px;
+        margin-top: 12px;
+      }
+      .xenh-masonry-card .xenh-mc-act-slot { flex: 1 1 0; }
+      .xenh-masonry-card .xenh-mc-act.has-count { max-width: 100%; }
+      .xenh-masonry-card .xenh-mc-act-cnt {
+        font-size: 13px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .xenh-masonry-card .xenh-mc-act-right { gap: 12px; }
+      .xenh-masonry-card :is(.xenh-mc-act, .xenh-mc-more-btn) svg {
+        width: 18.75px !important;
+        height: 18.75px !important;
+      }
+      .xenh-masonry-card.is-narrow .xenh-mc-act svg {
+        width: 16px !important;
+        height: 16px !important;
+      }
+      .xenh-masonry-card.is-tiny .xenh-mc-act-cnt { display: none; }
+      .xenh-masonry-card.is-tiny .xenh-mc-handle { display: none; }
       /* Native X Bottom Action Bar (zero top divider, circular hover halos) */
       .xenh-mc-actions {
         display: flex;
@@ -16092,6 +16153,33 @@
       }
 
       /* Masonry Footer */
+      .xenh-masonry-footer:has(.xenh-mc-skeleton) { padding-inline: 0; }
+      .xenh-mc-skeleton {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(var(--mc-cols), minmax(0, 1fr));
+        opacity: .42;
+      }
+      .xenh-mc-skeleton > div {
+        padding: 12px var(--mc-pad);
+        border-bottom: 1px solid var(--xenh-border);
+        display: grid;
+        grid-template-columns: var(--mc-avatar) 1fr;
+        gap: 8px;
+        align-items: center;
+      }
+      .xenh-mc-skeleton > div + div { border-inline-start: 1px solid var(--xenh-border); }
+      .xenh-mc-skeleton > div::before, .xenh-mc-skeleton > div::after, .xenh-mc-skeleton i {
+        content: "";
+        background: var(--xenh-border);
+        border-radius: 999px;
+        height: 12px;
+      }
+      .xenh-mc-skeleton > div::before { width: var(--mc-avatar); height: var(--mc-avatar); }
+      .xenh-mc-skeleton i { width: 58%; }
+      .xenh-mc-skeleton > div::after { grid-column: 1 / -1; margin-bottom: 24px; }
+      .xenh-mc-skeleton.is-wide > div::before { grid-row: span 2; }
+      .xenh-mc-skeleton.is-wide > div::after { grid-column: 2; margin-bottom: 0; }
       .xenh-masonry-footer {
         display: flex;
         flex-direction: column;
@@ -35034,10 +35122,19 @@
       return Math.max(1, Math.min(maxAuto, raw));
     };
 
-    const computeMediaBoxMetrics = (tweet, cw, mode = contentMode) => {
+    const cardMetrics = (cw, thread = false) => {
+      const wide = cw >= 440;
+      const narrow = cw < 350;
+      const avatar = wide ? 40 : narrow ? (cw < 300 ? 24 : 28) : 32;
+      const pad = wide ? 16 : narrow ? 10 : 14;
+      const body = cw - 2 * pad - (wide || thread ? avatar + 8 : 0);
+      return { wide, narrow, avatar, pad, body, header: wide || thread ? 22 : avatar + 4 };
+    };
+
+    const computeMediaBoxMetrics = (tweet, cw, mode = contentMode, thread = false) => {
       const media = tweet && Array.isArray(tweet.media) ? tweet.media : [];
       if (media.length === 0) return { width: 0, height: 0, ratio: 0, isTall: false, isPortraitBox: false };
-      const innerW = mode === 'media' ? Math.max(120, cw - 2) : Math.max(120, cw - 30);
+      const innerW = Math.max(120, (mode === 'media' ? cw : cardMetrics(cw, thread).body) - 2);
       if (media.length === 1) {
         const m = media[0];
         const mw = Number(m.width) || 0;
@@ -35089,35 +35186,49 @@
       return { width: innerW, height: Math.min(460, Math.round(innerW * 0.9)), ratio: 0.9, isTall: false, isPortraitBox: false };
     };
 
-    const estimateCardHeight = (entry, tweet, cw, mode, expanded) => {
+    const textHeight = (tw, width, maxLines) => {
+      const len = tw.displayTextLength || tw.text?.length || 0;
+      if (!len) return 0;
+      const perLine = Math.max(1, Math.floor(width / 11.5));
+      let lines = Math.ceil(len / perLine);
+      if (tw.text?.includes('\n')) {
+        lines = 0;
+        for (const part of tw.text.split('\n')) {
+          lines += Math.max(1, Math.ceil(part.length / perLine));
+          if (lines >= maxLines) break;
+        }
+      }
+      return Math.min(maxLines, lines) * 20;
+    };
+    const estimateCardHeight = (entry, tweet, cw, mode, expanded, getTweet) => {
       if (!tweet) return 120;
       const mediaMetrics = computeMediaBoxMetrics(tweet, cw, mode);
       if (mode === 'media') {
         return Math.max(100, mediaMetrics.height + 28);
       }
       if (entry.kind === 'thread' && Array.isArray(entry.threadTweetIds) && entry.threadTweetIds.length >= 2) {
-        const shownCount = Math.min(3, entry.threadTweetIds.length);
-        let th = 22 + 30 + 24; // padding + action bar + show full thread link
-        if (entry.pinned) th += 20;
-        th += shownCount * 92;
-        if (entry.threadTweetIds.length > 3) th += 26;
-        if (mediaMetrics.height > 0) th += Math.round(mediaMetrics.height * 0.85) + 10;
-        return Math.max(180, Math.round(th));
+        const ids = entry.threadTweetIds;
+        const shown = ids.length > 3 ? [ids[0], ids[ids.length - 1]] : ids;
+        const m = cardMetrics(cw, true);
+        let th = 25 + 32 + 28 + (entry.pinned ? 25 : 0) + (ids.length > 3 ? 30 : 0);
+        for (const id of shown) {
+          const sub = getTweet?.(id);
+          if (!sub) continue;
+          const mediaH = computeMediaBoxMetrics(sub, cw, mode, true).height;
+          th += Math.max(m.avatar, m.header + textHeight(sub, m.body, 4)
+            + (mediaH ? mediaH + 10 : 0) + (sub.visibility?.softInterventionText ? 36 : 0)) + 10;
+        }
+        return th - 8;
       }
-      let h = 22 + 28 + 30; // vertical padding + compact header + native action bar
-      if (entry.pinned) h += 20;
-      if (entry.repostedBy) h += 20;
-      if (tweet.inReplyToScreenName) h += 18;
-      const textLen = tweet.displayTextLength || (tweet.text ? tweet.text.length : 0);
-      if (textLen > 0) {
-        const charsPerLine = Math.max(14, Math.floor((cw - 28) / 11.5));
-        const lines = Math.ceil(textLen / charsPerLine);
-        const clampedLines = expanded ? Math.min(28, lines) : Math.min(4, lines);
-        h += clampedLines * 20.5 + 8;
-      }
-      if (mediaMetrics.height > 0) h += mediaMetrics.height + 12;
-      if (tweet.quoted) h += 102;
-      else if (tweet.card) h += tweet.card.imgUrl ? Math.round((cw - 28) * 0.52) + 64 : 64;
+      const m = cardMetrics(cw);
+      let h = 25 + m.header + 32; // padding and border, author, actions
+      if (entry.pinned) h += 25;
+      if (entry.repostedBy) h += 25;
+      if (tweet.inReplyToScreenName) h += 20;
+      h += textHeight(tweet, m.body, expanded ? Infinity : 4);
+      if (mediaMetrics.height > 0) h += mediaMetrics.height + 10;
+      if (tweet.quoted) h += 56 + textHeight(tweet.quoted, m.body - 26, 3);
+      else if (tweet.card) h += tweet.card.imgUrl ? Math.round(m.body / 1.91) + 64 : 64;
       if (tweet.visibility && tweet.visibility.softInterventionText) h += 36;
       return Math.max(96, Math.round(h));
     };
@@ -35146,7 +35257,7 @@
       shortestColumnBottom = minB === Infinity ? 0 : minB;
     };
 
-    const placeOneEntry = (entry, tweet, expandedKeys) => {
+    const placeOneEntry = (entry, tweet, expandedKeys, getTweet) => {
       if (!entry || itemByKey.has(entry.key)) return null;
       const expanded = Boolean(expandedKeys && expandedKeys.has(entry.key));
       const revision = entry.layoutRevision || 0;
@@ -35155,7 +35266,7 @@
       const h =
         typeof cachedH === 'number' && cachedH > 40
           ? cachedH
-          : estimateCardHeight(entry, tweet, colWidth, contentMode, expanded);
+          : estimateCardHeight(entry, tweet, colWidth, contentMode, expanded, getTweet);
       const col = pickShortestColumn();
       const colArr = columns[col];
       const top = colArr.length > 0 ? colBottoms[col] + gap : 0;
@@ -35215,7 +35326,7 @@
       for (let i = 0; i < entries.length; i++) {
         const entry = entries[i];
         const tw = entry && entry.tweetId && getTweet ? getTweet(entry.tweetId) : null;
-        placeOneEntry(entry, tw, expandedKeys);
+        placeOneEntry(entry, tw, expandedKeys, getTweet);
       }
       recomputeBounds();
       return {
@@ -35235,7 +35346,7 @@
         const entry = entries[i];
         if (!entry || itemByKey.has(entry.key)) continue;
         const tw = entry.tweetId && getTweet ? getTweet(entry.tweetId) : null;
-        if (placeOneEntry(entry, tw, expandedKeys)) added++;
+        if (placeOneEntry(entry, tw, expandedKeys, getTweet)) added++;
       }
       if (added > 0) recomputeBounds();
       return { added, totalHeight, shortestColumnBottom };
@@ -35355,6 +35466,7 @@
 
     return {
       computeAutoColumns,
+      cardMetrics,
       computeMediaBoxMetrics,
       layoutAll,
       appendEntries,
@@ -36360,6 +36472,15 @@
     };
   }
 
+  function applyMasonryCardMetrics(el, layout, width) {
+    const { wide, narrow, avatar, pad } = layout.cardMetrics(width);
+    el.classList.toggle('is-narrow', narrow);
+    el.classList.toggle('is-wide', wide);
+    el.classList.toggle('is-tiny', width < 300);
+    el.style.setProperty('--mc-avatar', avatar + 'px');
+    el.style.setProperty('--mc-pad', pad + 'px');
+  }
+
   function createMasonryCardRenderer({
     store,
     layout,
@@ -36370,6 +36491,7 @@
     onToggleExpand,
     onPinChange,
   }) {
+    const icons = isNewXWebFrontend() ? NEW_X_TWEET_ICONS : CLASSIC_X_TWEET_ICONS;
     const syncActionButtons = (cardEl, tweetId) => {
       const v = store.getViewer(tweetId);
       const tw = store.getTweet(tweetId);
@@ -36397,7 +36519,7 @@
         likeBtn.setAttribute('aria-label', likeTip);
         likeBtn.setAttribute('data-xenh-tip', likeTip);
         const ico = likeBtn.querySelector('.xenh-mc-act-ico');
-        if (ico) ico.replaceChildren(createSvgIcon(liked ? ICONS.heartFilled : ICONS.heart, '16.5px'));
+        if (ico) ico.replaceChildren(createSvgIcon(liked ? ICONS.heartFilled : icons.like, '18.75px'));
         const cnt = likeBtn.querySelector('.xenh-mc-act-cnt');
         if (cnt) cnt.textContent = v && v.favoriteCount !== null ? formatCompactNumber(v.favoriteCount) : '';
       }
@@ -36409,7 +36531,7 @@
         bmBtn.setAttribute('aria-label', bmTip);
         bmBtn.setAttribute('data-xenh-tip', bmTip);
         const ico = bmBtn.querySelector('.xenh-mc-act-ico');
-        if (ico) ico.replaceChildren(createSvgIcon(bm ? ICONS.bookmarkFilled : ICONS.bookmark, '16.5px'));
+        if (ico) ico.replaceChildren(createSvgIcon(bm ? ICONS.bookmarkFilled : icons.bookmark, '18.75px'));
       }
     };
 
@@ -36469,7 +36591,8 @@
       const initCardImage = (img, src, fallback = '') => prepareImage(img, src, fallback, near);
       const isMediaOnly = contentMode === 'media';
       const card = markMasonryOwn(document.createElement('article'));
-      card.className = `xenh-masonry-card${colWidth < 350 ? ' is-narrow' : ''}`;
+      card.className = 'xenh-masonry-card';
+      applyMasonryCardMetrics(card, layout, colWidth);
       card.setAttribute('data-xenh-mc-key', entry.key);
       card.setAttribute('data-xenh-mc-tid', tweet.id);
       card.style.width = `${colWidth}px`;
@@ -36646,7 +36769,7 @@
 
       const threadMediaRefs = [];
       const buildMediaBoxForTweet = (targetTweet, targetColW, targetMode) => {
-        const metrics = layout.computeMediaBoxMetrics(targetTweet, targetColW, targetMode);
+        const metrics = layout.computeMediaBoxMetrics(targetTweet, targetColW, targetMode, isThreadCard);
         const mBox = document.createElement('div');
         mBox.className = 'xenh-mc-media';
         mBox.style.height = `${metrics.height}px`;
@@ -36729,6 +36852,7 @@
       }
 
       if (isThreadCard) {
+        card.classList.add('is-thread');
         const threadTweets = entry.threadTweetIds
           .map((id) => store.getTweet(id))
           .filter(Boolean);
@@ -36813,8 +36937,7 @@
               body.appendChild(txtEl);
             }
             if (subTw.media.length > 0) {
-              const subColW = Math.max(160, colWidth - 32);
-              const subMBox = buildMediaBoxForTweet(subTw, subColW, 'all');
+              const subMBox = buildMediaBoxForTweet(subTw, colWidth, 'all');
               threadMediaRefs.push({ el: subMBox, tweet: subTw });
               body.appendChild(subMBox);
             }
@@ -37111,7 +37234,7 @@
         replyBtn.setAttribute('data-xenh-tip', t('likes_view_replies'));
         const rIco = document.createElement('span');
         rIco.className = 'xenh-mc-act-ico';
-        rIco.appendChild(createSvgIcon(ICONS.reply, '16.5px'));
+        rIco.appendChild(createSvgIcon(icons.reply, '18.75px'));
         const rCnt = document.createElement('span');
         rCnt.className = 'xenh-mc-act-cnt';
         rCnt.textContent = formatCompactNumber(tweet.replyCount);
@@ -37133,7 +37256,7 @@
         rtBtn.setAttribute('aria-expanded', 'false');
         const rtIco = document.createElement('span');
         rtIco.className = 'xenh-mc-act-ico';
-        rtIco.appendChild(createSvgIcon(ICONS.retweet, '16.5px'));
+        rtIco.appendChild(createSvgIcon(icons.retweet, '18.75px'));
         const rtCnt = document.createElement('span');
         rtCnt.className = 'xenh-mc-act-cnt';
         rtBtn.appendChild(rtIco);
@@ -37187,7 +37310,7 @@
         viewsBtn.setAttribute('data-xenh-tip', t('likes_views_btn'));
         const vIco = document.createElement('span');
         vIco.className = 'xenh-mc-act-ico';
-        vIco.appendChild(createSvgIcon(ICONS.views, '16.5px'));
+        vIco.appendChild(createSvgIcon(icons.views, '18.75px'));
         const vCnt = document.createElement('span');
         vCnt.className = 'xenh-mc-act-cnt';
         vCnt.textContent = formatCompactNumber(tweet.viewsCount);
@@ -37225,7 +37348,7 @@
         shareBtn.setAttribute('aria-expanded', 'false');
         shareBtn.setAttribute('aria-label', t('tbtn_share'));
         shareBtn.setAttribute('data-xenh-tip', t('tbtn_share'));
-        shareBtn.appendChild(createSvgIcon(ICONS.share, '16.5px'));
+        shareBtn.appendChild(createSvgIcon(icons.share, '18.75px'));
         shareBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           hideHoverTooltip();
@@ -37317,7 +37440,7 @@
         syncViewer: () => syncActionButtons(card, tweet.id),
         updateWidth: (nextColW, nextMode) => {
           card.style.width = `${nextColW}px`;
-          card.classList.toggle('is-narrow', nextColW < 350);
+          applyMasonryCardMetrics(card, layout, nextColW);
           let mainMediaW = nextColW;
           if (mediaBoxEl && tweet.media.length > 0) {
             const m = layout.computeMediaBoxMetrics(tweet, nextColW, nextMode);
@@ -37335,10 +37458,9 @@
             if (v && v._xenhWrap) v._xenhWrap.classList.toggle('is-compact', mainMediaW < 310);
           }
           if (threadMediaRefs.length > 0) {
-            const subW = Math.max(160, nextColW - 32);
             for (let i = 0; i < threadMediaRefs.length; i++) {
               const ref = threadMediaRefs[i];
-              const m = layout.computeMediaBoxMetrics(ref.tweet, subW, 'all');
+              const m = layout.computeMediaBoxMetrics(ref.tweet, nextColW, 'all', true);
               ref.el.style.height = `${m.height}px`;
               if (m.isPortraitBox && m.width > 0) {
                 ref.el.style.width = `${m.width}px`;
@@ -38005,6 +38127,7 @@
     let lightbox = null;
     let scrollAdapter = null;
     let cardRo = null;
+    let themeObserver = null;
     let footerIo = null;
     let unsubStore = null;
     let selectionListener = null;
@@ -38138,6 +38261,10 @@
         rootEl.dataset.theme = theme.mode;
       }
       rootEl.classList.toggle('is-light', theme.mode === 'light');
+      rootEl.classList.toggle('is-x-web', isNewXWebFrontend());
+      for (const key of ['text', 'muted', 'border']) {
+        rootEl.style.setProperty('--mc-' + key, theme[key]);
+      }
       rootEl.style.setProperty(
         '--xenh-masonry-bar-bg',
         theme.mode === 'light'
@@ -38206,15 +38333,23 @@
       const meta = store.getMeta();
       const prefs = getPrefs();
       const list = store.getEntries(prefs.masonryContentMode);
-      const sig = `${meta.loading ? 1 : 0}|${meta.error}|${meta.reachedEnd ? 1 : 0}|${meta.bottomCursor}|${list.length}|${prefs.masonryContentMode}|${getActiveLocale()}`;
+      const sig = `${meta.loading ? lastLayoutCols + ':' + lastLayoutColWidth : 0}|${meta.error}|${meta.reachedEnd ? 1 : 0}|${meta.bottomCursor}|${list.length}|${prefs.masonryContentMode}|${getActiveLocale()}`;
       if (footerEl._xenhSig === sig) return;
       footerEl._xenhSig = sig;
       footerEl.replaceChildren();
 
       if (meta.loading) {
-        const sp = document.createElement('div');
-        sp.className = 'xenh-plikes-spinner';
-        footerEl.appendChild(sp);
+        const skeleton = document.createElement('div');
+        skeleton.className = 'xenh-mc-skeleton';
+        skeleton.setAttribute('aria-hidden', 'true');
+        applyMasonryCardMetrics(skeleton, layout, lastLayoutColWidth);
+        skeleton.style.setProperty('--mc-cols', String(lastLayoutCols));
+        for (let i = 0; i < lastLayoutCols; i++) {
+          const cell = document.createElement('div');
+          cell.appendChild(document.createElement('i'));
+          skeleton.appendChild(cell);
+        }
+        footerEl.appendChild(skeleton);
         const txt = document.createElement('div');
         txt.textContent = t('likes_loading');
         footerEl.appendChild(txt);
@@ -38411,7 +38546,7 @@
       const SIDEBAR_TOTAL = SIDEBAR_W + SIDEBAR_GAP;
       const MAX_COMFORT_COL_W = 560;
 
-      const maxCanvasW = Math.max(280, viewportW - navW - Math.max(SCROLLBAR_RESERVE, gutter + 2));
+      const maxCanvasW = Math.max(280, viewportW - navW - Math.max(SCROLLBAR_RESERVE, gutter));
       const hasNativeSidebar = Boolean(!isMaximize && document.querySelector('[data-testid="sidebarColumn"]'));
 
       const cardPref = Math.max(260, Math.min(520, Number(prefs.masonryCardWidth) || 360));
@@ -38475,7 +38610,8 @@
       const gridW = effectiveCols * colW;
       const isFullBleed = !showSidebar && maxCanvasW - gridW < 24;
       const borderOverhead = showSidebar || !isFullBleed ? 2 : 1;
-      const primaryOuterW = gridW + borderOverhead + gutter;
+      // offsetWidth - clientWidth already includes both borders on x-web.
+      const primaryOuterW = gridW + (mainScroller ? gutter : borderOverhead);
       const shellW = primaryOuterW + (showSidebar ? SIDEBAR_TOTAL : 0);
 
       return {
@@ -38615,9 +38751,16 @@
 
       footerEl = markMasonryOwn(document.createElement('div'));
       footerEl.className = 'xenh-masonry-footer';
+      footerEl.setAttribute('role', 'status');
       rootEl.appendChild(footerEl);
 
       hostEl.replaceChildren(rootEl);
+
+      themeObserver = new MutationObserver(() => {
+        if (rootEl && getThemePalette().mode !== rootEl.dataset.theme) syncThemeVars();
+      });
+      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+      themeObserver.observe(document.body, { attributes: true, attributeFilter: ['style', 'class'] });
 
       lightbox = createSplitLightbox({
         store,
@@ -38714,6 +38857,8 @@
     };
 
     const dispose = ({ restoreWindowScroll = true } = {}) => {
+      themeObserver?.disconnect();
+      themeObserver = null;
       if (renderRaf) {
         cancelAnimationFrame(renderRaf);
         renderRaf = 0;

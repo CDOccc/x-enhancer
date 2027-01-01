@@ -15225,6 +15225,13 @@
         margin-right: 0 !important;
         flex-shrink: 0 !important;
       }
+      /* x-web shares the photo's parent with the tabs and timeline. Only
+         constrain the photo and its static profile siblings before the feed. */
+      html.xenh-masonry-wide-std main:not([role])[data-xenh-masonry-scroller="1"] :is(
+        form:has(textarea, [contenteditable="true"]),
+        a[href$="/header_photo"],
+        a[href$="/header_photo"] ~ div:not(:has(section, [role="tablist"], #xenh-masonry-host, #xenh-profile-likes-feed))
+      ):not(article *, section *, #xenh-masonry-host *, #xenh-profile-likes-feed *),
       html.xenh-masonry-wide-std [data-testid="primaryColumn"] [data-xenh-masonry-profile-hdr="1"],
       html.xenh-masonry-wide-std [data-testid="primaryColumn"] [data-xenh-masonry-home-composer="1"] {
         max-width: 760px !important;
@@ -35934,16 +35941,16 @@
         }
       };
       const onCloseEvt = () => closePopover();
-      const mainEl = document.querySelector('main[role="main"]');
+      const scroller = document.querySelector('[data-xenh-masonry-scroller="1"]') || resolveMasonryScrollerEl();
       document.addEventListener('pointerdown', onOutside, true);
       window.addEventListener('keydown', onKey, true);
       window.addEventListener('resize', onCloseEvt);
-      if (mainEl) mainEl.addEventListener('scroll', onCloseEvt, { passive: true });
+      scroller?.addEventListener('scroll', onCloseEvt, { passive: true });
       activePopoverCleanup = () => {
         document.removeEventListener('pointerdown', onOutside, true);
         window.removeEventListener('keydown', onKey, true);
         window.removeEventListener('resize', onCloseEvt);
-        if (mainEl) mainEl.removeEventListener('scroll', onCloseEvt);
+        scroller?.removeEventListener('scroll', onCloseEvt);
       };
     };
 
@@ -38467,6 +38474,15 @@
     };
 
     const measureNativeNavWidth = (isMaximize) => {
+      // x-web has no Classic banner or icon-only controls. Preserve its
+      // complete rail even when maximizing instead of clipping the labels.
+      const main = hostEl?.closest('main:not([role])');
+      if (main) {
+        const shell = main.parentElement?.parentElement;
+        const nav = shell?.querySelector('nav:has(a[href="/home"])');
+        const width = nav && !main.contains(nav) && nav.getBoundingClientRect().width;
+        return width > 0 ? Math.ceil(width) : 275;
+      }
       if (isMaximize) return 62;
       try {
         const hdrInner = document.querySelector('header[role="banner"] > div');
@@ -40559,7 +40575,12 @@
 
     const tickets = new Map();
     let generation = 0;
-    const invalidateRequests = () => {
+    let requestFeedKey = '';
+    // X can start the destination request before the route or tab observer
+    // retires the previous view. Advance once per transition, in either order.
+    const invalidateRequests = (nextFeedKey = '') => {
+      if (nextFeedKey && nextFeedKey === requestFeedKey) return;
+      requestFeedKey = nextFeedKey;
       generation++;
       tickets.clear();
       for (const session of timelineSessions.values()) {
@@ -40576,6 +40597,7 @@
         const vars = parseGqlRequestVariables(url, body) || {};
         if (route.kind === 'lists' && vars.listId && String(vars.listId) !== route.listId) return null;
         if (route.kind === 'search' && vars.rawQuery && vars.rawQuery !== route.query) return null;
+        invalidateRequests(route.feedKey);
         const session = getOrCreateTimelineSession(route.feedKey, route.accountUid, route);
         const cursor = vars.cursor || '';
         const top = session.knownTopCursors.has(cursor) || /^(poll|ptr)$/i.test(vars.requestContext);
@@ -40947,6 +40969,10 @@
         return;
       }
 
+      if (activeTimelineCtx && activeTimelineCtx.feedKey !== tlRoute.feedKey) {
+        deactivate({ restoreWindowScroll: false, nextFeedKey: tlRoute.feedKey });
+      }
+      invalidateRequests(tlRoute.feedKey);
       const primary = getPrimaryColumn() || document.querySelector('main');
       if (!primary) return;
       const { nativeSec, tablist, bookmarkSearchActive } = findMasonryTimelineSection(primary, tlRoute.kind);
@@ -40963,10 +40989,6 @@
         return;
       }
 
-      if (activeTimelineCtx && activeTimelineCtx.feedKey !== tlRoute.feedKey) {
-        invalidateRequests();
-        deactivate({ restoreWindowScroll: false });
-      }
       if (!tlRoute.accountUid || !resolveMasonryScrollerEl()) return;
       const relay = relayTimelineFor(nativeSec);
       let sess = getOrCreateTimelineSession(tlRoute.feedKey, tlRoute.accountUid, tlRoute);
@@ -41066,8 +41088,8 @@
       }
     };
 
-    const deactivate = ({ restoreWindowScroll = true } = {}) => {
-      if (activeMode === 'timeline') invalidateRequests();
+    const deactivate = ({ restoreWindowScroll = true, nextFeedKey = '' } = {}) => {
+      if (activeMode === 'timeline') invalidateRequests(nextFeedKey);
       saveCurrentAnchor();
       if (!state.config.enableMasonryFeed || !isPageEnabled('home') || !/^\/home\/?$/i.test(location.pathname)) detachHomeTabWatcher();
       // Unconditionally call idempotent view.dispose() even if React already detached rootEl
@@ -41110,17 +41132,17 @@
 
     const onRouteChange = () => {
       revealedTweets.clear();
-      invalidateRequests();
       if (!isExploreForYouRoute()) releaseExploreOverlay();
       if (!activeMode && !state.config.enableMasonryFeed) return;
       const tlRoute = resolveTimelineRoute();
+      invalidateRequests(tlRoute?.feedKey);
       if (activeMode === 'likes' && !isActiveForLikes()) {
         deactivate({ restoreWindowScroll: false });
       } else if (activeMode === 'timeline') {
         if (!tlRoute || !state.config.enableMasonryFeed || !isPageEnabled(tlRoute.pageKey)) {
           deactivate({ restoreWindowScroll: false });
         } else if (activeTimelineCtx && activeTimelineCtx.feedKey !== tlRoute.feedKey) {
-          saveCurrentAnchor();
+          deactivate({ restoreWindowScroll: false, nextFeedKey: tlRoute.feedKey });
         }
       } else if (!tlRoute) {
         removeTimelineHost();

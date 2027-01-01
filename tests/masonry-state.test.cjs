@@ -127,6 +127,21 @@ test('search keys include raw text, product, user and canonical filters', () => 
   assert.equal(route(),null);
 });
 
+test('destination requests survive deferred teardown without reviving older visits',()=>{
+  const f=fixture();
+  const start=()=>f.beginRequest('/graphql/q/BookmarkTimeline');
+  const old=start();
+  f.location.href='https://x.com/search?q=NASA&f=live';
+  const search=f.beginRequest('/graphql/q/SearchTimeline',{rawQuery:'NASA'});
+  f.invalidateRequests(f.resolveTimelineRoute().feedKey);
+  assert.ok(f.validTicket(search));
+  f.location.href='https://x.com/i/history';
+  f.invalidateRequests(f.resolveTimelineRoute().feedKey);
+  assert.equal(f.validTicket(old),false);
+  assert.equal(f.validTicket(search),false);
+  assert.ok(f.validTicket(start()));
+});
+
 test('route changes, session epochs and cursor directions', () => {
   const f = fixture();
   const start = vars => f.beginRequest('/graphql/q/BookmarkTimeline',vars);

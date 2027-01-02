@@ -18,7 +18,7 @@ A practical all-in-one userscript for **X (Twitter)** with an in-page control pa
   Displays timelines in multiple columns so you can scan more posts at once while keeping X's native look and feel.
 
 - **Flexible Columns & Page Width**
-  Supports automatic window-fitted columns or a fixed column count with adjustable column width. Choose between **Standard** (keeps both sidebars) and **Full width** (hides the right sidebar and collapses the left into hover-expandable icons).
+  Supports automatic window-fitted columns (with adjustable column width) or a fixed column count. Choose between **Standard** (keeps both sidebars) and **Full width** (hides the right sidebar and collapses the left into hover-expandable icons).
 
 - **Per-Page Toggles**
   Independently enable for Home, Profile, Communities, Lists, Bookmarks, Search, Quotes, and Notification Mentions.

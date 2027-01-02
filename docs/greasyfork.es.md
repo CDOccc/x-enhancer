@@ -16,7 +16,7 @@ Una suite práctica para **X (Twitter)** con panel de control integrado — Vist
   Muestra los flujos en varias columnas para ver más publicaciones a la vez conservando el estilo nativo de X.
 
 - **Columnas y ancho flexibles**
-  Admite columnas automáticas según la ventana o un número fijo con ancho ajustable. Incluye modo **Estándar** (mantiene ambas barras) y **Ancho completo** (oculta la barra derecha y contrae la izquierda en iconos desplegables al pasar el cursor).
+  Admite columnas automáticas según la ventana (con ancho de columna ajustable) o un número fijo de columnas. Incluye modo **Estándar** (mantiene ambas barras) y **Ancho completo** (oculta la barra derecha y contrae la izquierda en iconos desplegables al pasar el cursor).
 
 - **Activación por página**
   Permite elegir de forma independiente Inicio, Perfil, Comunidades, Listas, Guardados, Buscar, Citas y Menciones en notificaciones.

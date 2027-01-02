@@ -30,14 +30,15 @@ function fixture() {
     const syncNewPostsNotice = () => {};
     ${region('    const ingestParsedPayload =', '    const ingestParsedTimelinePage =')}
     const pushTimelineSessionToStore = () => {};
-    ${region('    const pageKeyForGqlOp =', '    const observeGqlResponse =')}
+    ${region('    const isPageEnabled =', '    const observeGqlResponse =')}
     const activate = ticket => {
       activeMode = 'timeline';
       activeTimelineCtx = {feedKey:ticket.session.feedKey};
       ticket.session.loading = true;
     };
     return {store, createViewerQueue, canShowTweet, revealTweet, patchExplorePageJson,
-      syncExploreRelay, releaseExploreOverlay, resolveTimelineRoute, beginRequest,
+      syncExploreRelay, releaseExploreOverlay, resolveTimelineRoute, buildMasonryShellKey,
+      isSameShellSwitch, computeSubTabTargetScroll, beginRequest,
       validTicket, invalidateRequests, ingestParsedPayload, activate, getTimelineCooldownUntil,
       onTimelineNetworkStatus};
   `)(state, location);
@@ -252,4 +253,424 @@ test('Relay overlay stops pagination once and detaches', () => {
   assert.equal(values.is_terminated_at_bottom,true);
   f.releaseExploreOverlay();
   assert.deepEqual([installs,disposals],[1,1]);
+});
+
+test('logged-out revealTweet unlocks masked tweet and default config isolates masonryPages', () => {
+  const f = fixture();
+  f.state.uid = '';
+  const masked = { id: '99', visibility: { limited: true, sensitive: true } };
+  assert.equal(f.canShowTweet(masked), false);
+  f.revealTweet(masked);
+  assert.equal(f.canShowTweet(masked), true);
+});
+
+test('preserveLoading keeps loading true during Redux hydration so caller publishes once', () => {
+  const f = fixture();
+  const s = f.beginRequest('/graphql/q/Bookmarks').session;
+  s.loading = true;
+  const item = id => ({ tweet: { id }, entry: { tweetId: id, key: id } });
+  f.ingestParsedPayload(s, { items: [item('1')], bottomCursor: 'next' }, '', { preserveLoading: true });
+  assert.equal(s.loading, true);
+  f.ingestParsedPayload(s, { items: [item('2')], bottomCursor: 'next2' }, '', { preserveLoading: false });
+  assert.equal(s.loading, false);
+});
+
+test('buildMasonryShellKey and isSameShellSwitch isolate same-shell sub-tabs from cross-page switches', () => {
+  const { buildMasonryShellKey, isSameShellSwitch, resolveTimelineRoute, location, state } = fixture();
+  const profilePosts = buildMasonryShellKey({ kind: 'profile_posts', handle: 'Alice', accountUid: 'A' });
+  const profileReplies = buildMasonryShellKey({ kind: 'profile_replies', handle: 'alice', accountUid: 'A' });
+  const profileMedia = buildMasonryShellKey({ kind: 'profile_media', handle: 'Alice', accountUid: 'A' });
+  const profileNativeLikes = buildMasonryShellKey({ kind: 'history_likes', handle: 'Alice', accountUid: 'A' });
+  const profileInlineLikes = buildMasonryShellKey({ kind: 'likes', handle: 'Alice', accountUid: 'A' });
+  const otherProfile = buildMasonryShellKey({ kind: 'profile_posts', handle: 'Bob', accountUid: 'A' });
+  const globalHistoryLikes = buildMasonryShellKey({ kind: 'history_likes', handle: '', accountUid: 'A' });
+  const otherAccount = buildMasonryShellKey({ kind: 'profile_posts', handle: 'Alice', accountUid: 'B' });
+
+  assert.equal(profilePosts, profileReplies);
+  assert.equal(profilePosts, profileMedia);
+  assert.equal(profilePosts, profileNativeLikes);
+  assert.equal(profilePosts, profileInlineLikes);
+  assert.notEqual(profilePosts, otherProfile);
+  assert.notEqual(profilePosts, globalHistoryLikes);
+  assert.notEqual(profilePosts, otherAccount);
+
+  assert.equal(isSameShellSwitch(profilePosts, profileReplies, 'profile_posts:alice:posts:A', 'profile_replies:alice:A'), true);
+  assert.equal(isSameShellSwitch(profilePosts, otherProfile, 'profile_posts:alice:posts:A', 'profile_posts:bob:posts:A'), false);
+  assert.equal(isSameShellSwitch(profilePosts, profilePosts, 'profile_posts:alice:posts:A', 'profile_posts:alice:posts:A'), false);
+
+  // Search sub-tabs (top/live/media) share shellKey for same query+filters, but not different queries/filters
+  location.href = 'https://x.com/search?q=live2d&pf=on';
+  const sTop = resolveTimelineRoute();
+  location.href = 'https://x.com/search?q=live2d&f=media&pf=on';
+  const sMedia = resolveTimelineRoute();
+  location.href = 'https://x.com/search?q=live2d&f=live';
+  const sDiffFilter = resolveTimelineRoute();
+  assert.equal(sTop.shellKey, sMedia.shellKey);
+  assert.notEqual(sTop.feedKey, sMedia.feedKey);
+  assert.notEqual(sTop.shellKey, sDiffFilter.shellKey);
+
+  // Communities detail tabs share shellKey per communityId
+  const c1Top = buildMasonryShellKey({ kind: 'communities', communityId: '123', accountUid: 'A' });
+  const c1Media = buildMasonryShellKey({ kind: 'communities', communityId: '123', accountUid: 'A' });
+  const c2Top = buildMasonryShellKey({ kind: 'communities', communityId: '456', accountUid: 'A' });
+  assert.equal(c1Top, c1Media);
+  assert.notEqual(c1Top, c2Top);
+  state.uid = 'A';
+});
+
+test('computeSubTabTargetScroll preserves header position or aligns feed start on same-shell cold switches', () => {
+  const { computeSubTabTargetScroll } = fixture();
+  // Profile cold switch while user is halfway through header (scrollTop=350, stageOffsetTop=805, stickyInset=106 -> feedStart=699)
+  const inHeader = computeSubTabTargetScroll({
+    sameShell: true,
+    sourceScrollTop: 350,
+    sourceStageOffsetTop: 805,
+    sourceStickyInset: 106,
+    targetStageOffsetTop: 805,
+    targetStickyInset: 106,
+    hasSavedAnchor: false,
+  });
+  assert.deepEqual(inHeader, { mode: 'preserve_header', top: 350 });
+
+  // Profile cold switch while user is scrolled deep in feed (scrollTop=2800 -> aligns cleanly to feedStart=699, NOT 0)
+  const deepInFeed = computeSubTabTargetScroll({
+    sameShell: true,
+    sourceScrollTop: 2800,
+    sourceStageOffsetTop: 805,
+    sourceStickyInset: 106,
+    targetStageOffsetTop: 805,
+    targetStickyInset: 106,
+    hasSavedAnchor: false,
+  });
+  assert.deepEqual(deepInFeed, { mode: 'feed_start', top: 699 });
+
+  // Cached target with savedAnchor always takes priority
+  const cached = computeSubTabTargetScroll({
+    sameShell: true,
+    sourceScrollTop: 2800,
+    sourceStageOffsetTop: 805,
+    sourceStickyInset: 106,
+    targetStageOffsetTop: 805,
+    targetStickyInset: 106,
+    hasSavedAnchor: true,
+  });
+  assert.deepEqual(cached, { mode: 'anchor', top: null });
+
+  // Cross-page navigation without saved header resets to 0
+  const crossPage = computeSubTabTargetScroll({
+    sameShell: false,
+    sourceScrollTop: 2800,
+    sourceStageOffsetTop: 805,
+    sourceStickyInset: 106,
+    targetStageOffsetTop: 166,
+    targetStickyInset: 57,
+    hasSavedAnchor: false,
+  });
+  assert.deepEqual(crossPage, { mode: 'top', top: 0 });
+
+  // Explicit forceTop always returns 0
+  const forced = computeSubTabTargetScroll({
+    sameShell: true,
+    sourceScrollTop: 2800,
+    sourceStageOffsetTop: 805,
+    sourceStickyInset: 106,
+    targetStageOffsetTop: 805,
+    targetStickyInset: 106,
+    hasSavedAnchor: true,
+    forceTop: true,
+  });
+  assert.deepEqual(forced, { mode: 'top', top: 0 });
+});
+
+test('soft blurred_image_interstitial respects autoShowSensitiveContent and native display_sensitive_media while hard interstitials stay locked', () => {
+  const parseRegion = region('  function unwrapTweetResultObj(', '  function parseLikesTimelinePayload(');
+  const gateRegion = region('  const revealedTweets =', '  function normalizeLegacyTweetToMasonry(');
+  const makeHarness = ({ classic = false, nativeDisplaySensitive = false } = {}) => {
+    const state = { config: { autoShowSensitiveContent: false }, uid: 'A' };
+    const fakeEl = {};
+    const fakeDoc = { querySelector: () => fakeEl };
+    const fakeQueryClient = {
+      getQueryData: () => ({ display_sensitive_media: nativeDisplaySensitive }),
+      getQueryCache: () => ({
+        getAll: () => [
+          {
+            queryKey: ['account-settings'],
+            queryHash: '["account-settings"]',
+            state: { data: { display_sensitive_media: nativeDisplaySensitive } },
+          },
+        ],
+      }),
+    };
+    const fakeReduxStore = {
+      getState: () => ({ settings: { remote: { settings: { display_sensitive_media: nativeDisplaySensitive } } } }),
+    };
+    const api = new Function(
+      'state',
+      'document',
+      'fakeQueryClient',
+      'fakeReduxStore',
+      `
+      const ALLOWED_IMG_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif']);
+      const upgradeTwitterImageUrl = u => u;
+      const getLoggedInUserId = () => state.uid;
+      const t = s => s;
+      const isClassicXFrontend = () => ${classic ? 'true' : 'false'};
+      const findClassicReduxStore = () => (${classic ? 'fakeReduxStore' : 'null'});
+      const walkFiber = (_el, _max, visitor) => visitor({ memoizedProps: { client: fakeQueryClient } });
+      const getPrimaryColumn = () => document.querySelector('main');
+      ${parseRegion}
+      ${gateRegion}
+      return { parseSingleTweetModel, canShowTweet, revealTweet, isNativeDisplaySensitiveMediaEnabled };
+    `
+    );
+    return { state, ...api(state, fakeDoc, fakeQueryClient, fakeReduxStore) };
+  };
+
+  // Exact live payload shape from x.com/BxBrep (tweet 2138927763344265535)
+  const softBlurredRaw = {
+    __typename: 'TweetWithVisibilityResults',
+    tweet_interstitial: null,
+    media_visibility_results: {
+      __typename: 'MediaVisibilityResults',
+      blurred_image_interstitial: {
+        __typename: 'BlurredImageInterstitial',
+        interstitial_action: null,
+        title: { text: '内容警告：图片内容' },
+        text: { text: 'X 已将这个帖子标记为包含图片内容。' },
+      },
+    },
+    tweet: {
+      __typename: 'Tweet',
+      rest_id: '2138927763344265535',
+      legacy: { full_text: 'test', possibly_sensitive: true },
+      core: { user_results: { result: { __typename: 'User', rest_id: '1', legacy: { name: 'Shiron', screen_name: 'BxBrep' } } } },
+      media_entities2: [
+        {
+          type: 'photo',
+          media_url_https: 'https://pbs.twimg.com/media/sample.jpg',
+          sensitive_media_warning: { adult_content: true, graphic_violence: true, other: true },
+        },
+      ],
+    },
+  };
+
+  // Hard blurred_image_interstitial with an action must remain limited=true
+  const hardBlurredRaw = structuredClone(softBlurredRaw);
+  hardBlurredRaw.tweet.rest_id = '2138927763344265536';
+  hardBlurredRaw.media_visibility_results.blurred_image_interstitial.interstitial_action = { __typename: 'HardAction' };
+
+  // Tweet-level interstitial must remain limited=true
+  const tweetInterstitialRaw = {
+    __typename: 'TweetWithVisibilityResults',
+    tweet_interstitial: { title: { text: 'Post hidden' }, text: { text: 'Violated rules' } },
+    tweet: {
+      __typename: 'Tweet',
+      rest_id: '2138927763344265537',
+      legacy: { full_text: 'hidden', possibly_sensitive: false },
+      core: { user_results: { result: { __typename: 'User', rest_id: '1', legacy: { name: 'U', screen_name: 'u' } } } },
+    },
+  };
+
+  // 1. Native display_sensitive_media = false: masked by default, unmasked by autoShowSensitiveContent
+  const hOff = makeHarness({ classic: false, nativeDisplaySensitive: false });
+  const softModel = hOff.parseSingleTweetModel(softBlurredRaw);
+  assert.equal(softModel.visibility.limited, false);
+  assert.equal(softModel.visibility.sensitive, true);
+  assert.equal(softModel.visibility.interstitialText, '内容警告：图片内容');
+  assert.equal(hOff.canShowTweet(softModel), false);
+
+  const hardModel = hOff.parseSingleTweetModel(hardBlurredRaw);
+  assert.equal(hardModel.visibility.limited, true);
+  assert.equal(hOff.canShowTweet(hardModel), false);
+
+  const tiModel = hOff.parseSingleTweetModel(tweetInterstitialRaw);
+  assert.equal(tiModel.visibility.limited, true);
+  assert.equal(hOff.canShowTweet(tiModel), false);
+
+  hOff.state.config.autoShowSensitiveContent = true;
+  assert.equal(hOff.canShowTweet(softModel), true);
+  assert.equal(hOff.canShowTweet({ id: 'unknown-sens', visibility: { limited: false, sensitive: null } }), true);
+  assert.equal(hOff.canShowTweet(hardModel), false);
+  assert.equal(hOff.canShowTweet(tiModel), false);
+
+  // 2. Native x-web display_sensitive_media = true: unmasks soft blurred & sensitive even with autoShowSensitiveContent = false
+  const hXwebOn = makeHarness({ classic: false, nativeDisplaySensitive: true });
+  assert.equal(hXwebOn.isNativeDisplaySensitiveMediaEnabled(), true);
+  assert.equal(hXwebOn.canShowTweet(softModel), true);
+  assert.equal(hXwebOn.canShowTweet(hardModel), false);
+  assert.equal(hXwebOn.canShowTweet(tiModel), false);
+
+  // 3. Native Classic X display_sensitive_media = true: same parity
+  const hClassicOn = makeHarness({ classic: true, nativeDisplaySensitive: true });
+  assert.equal(hClassicOn.isNativeDisplaySensitiveMediaEnabled(), true);
+  assert.equal(hClassicOn.canShowTweet(softModel), true);
+  assert.equal(hClassicOn.canShowTweet(hardModel), false);
+});
+
+test('resolveMasonryEffectiveLocation preserves underlying route behind x-web @modal and Classic overlays without faking standalone routes', () => {
+  const makeOverlayHarness = ({ url, routerLoc = null, historyState = null, hasDialog = false }) => {
+    const location = new URL(url);
+    const history = { state: historyState };
+    const document = {
+      querySelectorAll: () => (hasDialog ? [{ closest: () => null }] : []),
+    };
+    const findTanStackRouterFast = () => (routerLoc ? { state: { location: routerLoc } } : null);
+    return new Function('location', 'history', 'document', 'findTanStackRouterFast', `
+      ${region('  const MASONRY_OVERLAY_ROUTE_RE =', '  function parseProfileRoute(')}
+      return { resolveMasonryEffectiveLocation, stripModalSearchParams, MASONRY_OVERLAY_ROUTE_RE };
+    `)(location, history, document, findTanStackRouterFast);
+  };
+
+  // 1. x-web TanStack Router @modal over /search preserves real search params and strips @modal.*
+  const xwebSearch = makeOverlayHarness({
+    url: 'https://x.com/compose/post?in_reply_to=123',
+    routerLoc: {
+      pathname: '/search',
+      searchStr: '?q=cats&f=live&%40modal=%2Fcompose%2Fpost&%40modal.in_reply_to=123',
+      search: { q: 'cats', f: 'live', '@modal': '/compose/post' },
+      state: { __routeSlotPush: { name: 'modal', depth: 1 } },
+    },
+  });
+  const eff1 = xwebSearch.resolveMasonryEffectiveLocation();
+  assert.equal(eff1.isOverlay, true);
+  assert.equal(eff1.strong, true);
+  assert.equal(eff1.pathname, '/search');
+  assert.equal(eff1.search, '?q=cats&f=live');
+
+  // 2. Classic X modal route with active Masonry preserves fallback location
+  const classicModal = makeOverlayHarness({
+    url: 'https://x.com/i/lists/add_member?user_id=42',
+    hasDialog: true,
+  });
+  const eff2 = classicModal.resolveMasonryEffectiveLocation({
+    fallbackLocation: { pathname: '/home', search: '' },
+    hasActiveMasonry: true,
+  });
+  assert.equal(eff2.isOverlay, true);
+  assert.equal(eff2.strong, true);
+  assert.equal(eff2.pathname, '/home');
+
+  // 3. Direct/standalone /compose/post with no active Masonry must NOT fabricate a background
+  const standalone = makeOverlayHarness({
+    url: 'https://x.com/compose/post',
+    hasDialog: true,
+  });
+  const eff3 = standalone.resolveMasonryEffectiveLocation({
+    fallbackLocation: null,
+    hasActiveMasonry: false,
+  });
+  assert.equal(eff3.isOverlay, false);
+  assert.equal(eff3.pathname, '/compose/post');
+});
+
+test('feedback action parser supports DontLike priority, encoded_feedback_request, and metadata merging', () => {
+  const api = new Function(`
+    const isPageArray = Array.isArray;
+    const clonePageDataToSandbox = x => x;
+    const getPageObjectKeys = Object.keys;
+    ${region('  function normalizeFeedbackAction(', '  let cachedClassicReduxRoot =')}
+    return { normalizeFeedbackAction, buildFeedbackActionMap, pickDismissFeedbackActionFromMap };
+  `)();
+
+  const map = api.buildFeedbackActionMap([
+    {
+      key: 'k_fewer',
+      value: {
+        feedback_type: 'SeeFewer',
+        feedback_url: '/2/timeline/feedback.json?feedback_type=SeeFewer&action_metadata=abc',
+        prompt: 'Show fewer',
+        has_undo_action: true,
+      },
+    },
+    {
+      key: 'k_dontlike',
+      value: {
+        feedback_type: 'DontLike',
+        feedback_url: '/2/timeline/feedback.json?feedback_type=DontLike&action_metadata=xyz',
+        encoded_feedback_request: 'ENC_REQ_1',
+        prompt: '对此帖子不感兴趣',
+        confirmation: '谢谢',
+        has_undo_action: true,
+      },
+    },
+  ]);
+
+  const picked = api.pickDismissFeedbackActionFromMap(
+    { feedback_keys: ['k_fewer', 'k_dontlike'], feedback_metadata: 'META_1' },
+    map
+  );
+  assert.equal(picked.feedbackType, 'DontLike');
+  assert.equal(picked.encodedFeedbackRequest, 'ENC_REQ_1');
+  assert.equal(picked.feedbackMetadata, 'META_1');
+  assert.equal(picked.hasUndoAction, true);
+
+  // Encoded-only action without feedback_url is still valid
+  const encMap = api.buildFeedbackActionMap([
+    { key: 'k_enc', value: { feedback_type: 'DontLike', encoded_feedback_request: 'ONLY_ENC', prompt: 'Not interested' } },
+  ]);
+  const encPicked = api.pickDismissFeedbackActionFromMap({ feedback_keys: ['k_enc'] }, encMap);
+  assert.equal(encPicked.encodedFeedbackRequest, 'ONLY_ENC');
+  assert.equal(encPicked.feedbackUrl, '');
+});
+
+test('dismissal tracking isolates feed feedback from delete, splits threads cleanly, and blocks growing-thread resurrection', () => {
+  const api = new Function(`
+    const state = { config: { enableMasonryFeed: true }, uid: 'A' };
+    const location = new URL('https://x.com/home');
+    const getLoggedInUserId = () => state.uid, t = s => s, showToast = () => {};
+    const isInlineLikesViewRequested = () => false, parseProfileRoute = () => null;
+    const getAccountCooldownUntil = () => 0;
+    const store = { getAccountUid: () => 'A', reconcile: () => {}, revision: () => 0 };
+    const MAX_CACHED_SESSIONS = 5;
+    const collectNormTweetIds = (norm) => norm?.entry?.threadTweetIds?.length ? norm.entry.threadTweetIds.map(String) : norm?.tweet?.id ? [String(norm.tweet.id)] : [];
+    const appendNormTweetsAndViewers = (sess, norm) => { sess.tweets.push(...(norm.extraTweets || [norm.tweet])); };
+    const insertBatch = () => {};
+    const syncNewPostsNotice = () => {};
+    const scheduleScan = () => {};
+    const syncTimelinePage = () => {};
+    ${region('    const timelineSessions = new Map()', '    const actions = createMasonryActions(')}
+    ${region('    const ingestParsedPayload =', '    const ingestParsedTimelinePage =')}
+    return {
+      timelineSessions, getOrCreateTimelineSession, markTweetDismissed, unmarkTweetDismissed,
+      isTweetDismissedForFeed, filterNormForDismissals, ingestParsedPayload,
+      isSectionTemporarilyFailed, recordSectionMountFailure, failedSections, clearOverlayRecheck,
+    };
+  `)();
+
+  // Feed-scoped feedback does not hide the tweet on profile/bookmarks, whereas delete hides globally
+  api.markTweetDismissed('home:for_you:A', '101', 'feedback');
+  assert.equal(api.isTweetDismissedForFeed('home:for_you:A', '101'), true);
+  assert.equal(api.isTweetDismissedForFeed('profile_posts:alice:posts:A', '101'), false);
+  api.markTweetDismissed('home:for_you:A', '202', 'delete');
+  assert.equal(api.isTweetDismissedForFeed('profile_posts:alice:posts:A', '202'), true);
+
+  // Thread splitting: dismissing 101 from [100, 101, 102] preserves [100, 102], and growing [100, 101, 102, 103] never resurrects 101
+  const mkTw = (id) => ({ id, media: [] });
+  const threadNorm = {
+    entry: { key: 'th:1', kind: 'thread', tweetId: '102', mediaTweetId: '102', threadTweetIds: ['100', '101', '102'] },
+    tweet: mkTw('102'),
+    viewer: { id: '102' },
+    extraTweets: [mkTw('100'), mkTw('101'), mkTw('102')],
+    extraViewers: [{ id: '100' }, { id: '101' }, { id: '102' }],
+  };
+  const split = api.filterNormForDismissals('home:for_you:A', threadNorm);
+  assert.deepEqual(split.entry.threadTweetIds, ['100', '102']);
+  assert.equal(split.entry.kind, 'thread');
+
+  // Dismissing 100 too downgrades [102] to a single-tweet entry
+  api.markTweetDismissed('home:for_you:A', '100', 'feedback');
+  const single = api.filterNormForDismissals('home:for_you:A', threadNorm);
+  assert.equal(single.entry.kind, 'tweet');
+  assert.equal(single.entry.tweetId, '102');
+
+  // Undo restores visibility
+  api.unmarkTweetDismissed('home:for_you:A', '100');
+  assert.equal(api.isTweetDismissedForFeed('home:for_you:A', '100'), false);
+
+  // failedSections WeakMap resets when feedKey changes and caps attempts at 3
+  const sec = {};
+  api.recordSectionMountFailure(sec, 'home:for_you:A');
+  assert.equal(api.isSectionTemporarilyFailed(sec, 'home:for_you:A'), true);
+  assert.equal(api.isSectionTemporarilyFailed(sec, 'home:following:A'), false);
+  api.clearOverlayRecheck();
 });

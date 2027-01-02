@@ -1,6 +1,6 @@
 ## X (Twitter) Enhancer Suite
 
-A practical all-in-one userscript for **X (Twitter)** with an in-page control panel — original-quality media downloads, custom naming & multi-photo stitching, ad blocking with multi-account sync, UI decluttering, profile enhancements, and follow-list search.
+A practical all-in-one userscript for **X (Twitter)** with an in-page control panel — multi-column Masonry View, original-quality media downloads & multi-photo stitching, ad blocking with multi-account sync, UI decluttering, profile enhancements, and follow-list search.
 
 > Compatible with both **new and classic X web interfaces** · Auto-detects **6 languages**
 >
@@ -9,6 +9,17 @@ A practical all-in-one userscript for **X (Twitter)** with an in-page control pa
 ---
 
 ### Key Features
+
+#### Masonry View
+
+- **Multi-Column Feed Browsing** *(off by default)*
+  Displays timelines in multiple columns so you can scan more posts at once while keeping X's native look and feel.
+
+- **Flexible Columns & Page Width**
+  Supports automatic window-fitted columns or a fixed column count with adjustable column width. Choose between **Standard** (keeps both sidebars) and **Full width** (hides the right sidebar and collapses the left into hover-expandable icons).
+
+- **Per-Page Toggles**
+  Independently enable for Home, Profile, Communities, Lists, Bookmarks, Search, Quotes, and Notification Mentions.
 
 #### Post Enhancements
 
@@ -35,6 +46,9 @@ A practical all-in-one userscript for **X (Twitter)** with an in-page control pa
 - Optionally hide inline *Who to follow* blocks in Home, Explore, and Profile timelines, the *What's happening* recommended posts stream below Explore trends, and *Discover more* recommended posts below replies.
 
 #### Profile & Follow Lists
+
+- **Compact Profile Header**
+  Organizes the profile intro into a compact horizontal layout with a right-feathered banner backdrop so more posts appear above the fold.
 
 - **Flatten Media Sub-Tabs**
   Promotes Videos, Photos, and Live into top-level profile tabs and automatically hides empty ones.
@@ -78,6 +92,10 @@ Modern Chrome and Edge block userscript injection by default. If the script togg
 ---
 
 ### Screenshots
+
+#### Masonry View (Full-Width Multi-Column)
+
+![Masonry View (Full-Width Multi-Column)](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/07-masonry-feed.png)
 
 #### Post Enhancements & Hover Capsule
 

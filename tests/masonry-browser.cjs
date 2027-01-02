@@ -252,7 +252,7 @@ async function checkReview(page, classic, home) {
       if(mode==='maximize') {
         await page.evaluate(()=>window.openFixturePanel());
         await page.locator('[data-tab-id=masonry]').click();
-        await page.locator('[data-panel-focus=canvas]').selectOption(mode);
+        await page.locator(`[data-panel-focus="canvas-${mode}"]`).click();
         await page.waitForTimeout(300);
         await page.locator('.xenh-panel-close').click();
       }
@@ -267,7 +267,8 @@ async function checkReview(page, classic, home) {
             Math.abs(el.getBoundingClientRect().left-main.getBoundingClientRect().left-(main.clientWidth-760)/2)<2),
           q('.xenh-masonry-stage').offsetWidth>760];
       });
-      assert.deepEqual(geometry,[256,true,true,home?1:3,true,true],mode+JSON.stringify(geometry));
+      const expectedNavW = mode === 'maximize' ? 72 : 256;
+      assert.deepEqual(geometry,[expectedNavW,true,true,home?1:3,true,true],mode+JSON.stringify(geometry));
     }
   }
   if(classic) {

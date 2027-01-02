@@ -7,11 +7,11 @@ function region(start,end) {
   assert.ok(i>=0 && i<j,start);
   return source.slice(i,j);
 }
-const {createFeedStore,createMasonryLayoutEngine,insertBatch}=Function(
+const {createFeedStore,createMasonryLayoutEngine,insertBatch,computeMasonryAutoColumns,planMasonryColumns}=Function(
   region('  function createFeedStore()', '  // ---- Adapter Layer')+
   region('  const viewerActions =','  function createMasonryActions(')+
   region('    const appendNormTweetsAndViewers =','    const syncNewPostsNotice =')+
-  'return {createFeedStore,createMasonryLayoutEngine,insertBatch}')();
+  'return {createFeedStore,createMasonryLayoutEngine,insertBatch,computeMasonryAutoColumns,planMasonryColumns}')();
 
 test('column thresholds drive author, body, quote, conversation and media estimates',()=>{
   const engine=createMasonryLayoutEngine();
@@ -119,10 +119,13 @@ test('manual priority, pause, throttling, offscreen eviction, background and cle
   media.pauseVideo(a,{byUser:true});
   settle();
   assert.equal(b.paused,false);
+  // Visible user-paused video stays warm (retains paused frame) instead of snapping back to poster
+  assert.equal(media.isAttached(a),true);
   media.scheduleEvaluate({velocity:5});
   assert.equal(b.paused,true);
   next();
-  b.top=1100;
+  a.top=2200;
+  b.top=2200;
   settle();
   assert.equal(media.getStats().warm,0);
   b.top=300;
@@ -148,6 +151,13 @@ test('manual priority, pause, throttling, offscreen eviction, background and cle
   assert.equal(media.getSavedTime(preview),8);
   preview.readyState=2;
   preview.currentTime=15;
+  // Tab switch while lightbox video plays pauses on hide and resumes on return
+  document.hidden=true;
+  listeners.get('visibilitychange')();
+  assert.equal(preview.paused,true);
+  document.hidden=false;
+  listeners.get('visibilitychange')();
+  assert.equal(preview.paused,false);
   media.releaseLightbox(preview,true);
   media.acquireLightbox(null);
   assert.equal(inline.currentTime,15);
@@ -161,10 +171,126 @@ test('manual priority, pause, throttling, offscreen eviction, background and cle
   assert.deepEqual(media.getStats(),{registered:0,warm:0,playing:0});
 });
 
-test('preview follows conversation order, skips masked rows and keeps the focal post once',()=>{
-  const sequence=Function('canShowTweet',region('  function masonryMediaSequence(', '  function bindPreviewZoom(')+';return masonryMediaSequence')(t=>!!t && !t.masked);
-  const entries=[{key:'a',tweetId:'3',threadTweetIds:['1','2','3']},{key:'b',tweetId:'4'}];
-  const result=sequence({getEntries:mode=>{assert.equal(mode,'media');return entries},
-    getTweet:id=>({id,masked:id==='2',media:[{},{}]})});
-  assert.deepEqual(result.map(r=>r.key+r.tweet.id),['a1','a3','b4']);
+test('measureRelayTimelineState tracks outer entries incrementally and detects in-place module growth', () => {
+  const measure = Function(
+    region('  function measureRelayTimelineState(', '  function countRelayContentEntries(') +
+    'return measureRelayTimelineState'
+  )();
+  const recs = {
+    e1: { content: { __ref: 'c1' } },
+    c1: { __typename: 'TimelineTimelineModule', items: { __refs: ['i1', 'i2'] } },
+    cur: { content: { __ref: 'cc' } },
+    cc: { __typename: 'TimelineTimelineCursor' },
+  };
+  let gets = 0;
+  const source = { get: (id) => { gets++; return recs[id]; } };
+  const m1 = measure(source, ['e1', 'cur']);
+  assert.equal(m1.contentCount, 1);
+  assert.equal(m1.moduleItemsCount, 2);
+  // In-place module growth (same outer refs, module grows from 2 -> 4 items)
+  recs.c1.items.__refs.push('i3', 'i4');
+  const beforeGets = gets;
+  const m2 = measure(source, ['e1', 'cur'], m1);
+  assert.equal(m2.contentCount, 1);
+  assert.equal(m2.moduleItemsCount, 4);
+  // Incremental path only re-reads the tracked module, not all outer refs
+  assert.ok(gets - beforeGets <= 2);
+  // Outer append adds 1 new entry without re-scanning old refs
+  recs.e2 = { content: { __ref: 'c2' } };
+  recs.c2 = { __typename: 'TimelineTimelineItem' };
+  const m3 = measure(source, ['e1', 'cur', 'e2'], m2);
+  assert.equal(m3.contentCount, 2);
+  assert.equal(m3.moduleItemsCount, 4);
+});
+
+test('planMasonryColumns preserves 600px native post width when wide and shrinks inner content with intact sidebars when narrow', () => {
+  // Standard 1280px (x-web bodyClientW=1265, nav=256, aside=398): both sidebars stay intact, 2 cols shrink cleanly
+  const xStd1280 = planMasonryColumns({
+    viewportW: 1265, navW: 256, sidebarTotal: 398, gutter: 18,
+    hasNativeSidebar: true, cardPref: 600, fixedCols: 2, itemCount: 20, canvasMode: 'standard',
+  });
+  assert.equal(xStd1280.showSidebar, true);
+  assert.equal(xStd1280.effectiveCols, 2);
+  assert.equal(xStd1280.colW, 296);
+  assert.equal(xStd1280.leftReserveW, 256);
+  assert.equal(xStd1280.rightReserveW, 398);
+
+  // Standard 1280px with 3 fixed cols still keeps both sidebars intact and adapts inner columns instead of hiding sidebar
+  const xStd1280Three = planMasonryColumns({
+    viewportW: 1265, navW: 256, sidebarTotal: 398, gutter: 18,
+    hasNativeSidebar: true, cardPref: 600, fixedCols: 3, itemCount: 20, canvasMode: 'standard',
+  });
+  assert.equal(xStd1280Three.showSidebar, true);
+  assert.equal(xStd1280Three.effectiveCols, 2);
+  assert.equal(xStd1280Three.colW, 296);
+
+  // When the left sidebar collapses (<1280px x-web: nav=72) or hides (mobile: nav=0),
+  // the right sidebar hides synchronously instead of staying open alone
+  const xStd1100Collapsed = planMasonryColumns({
+    viewportW: 1100, navW: 72, sidebarTotal: 352, gutter: 18,
+    hasNativeSidebar: true, cardPref: 600, fixedCols: 2, itemCount: 20, canvasMode: 'standard',
+  });
+  assert.equal(xStd1100Collapsed.showSidebar, false);
+  assert.equal(xStd1100Collapsed.leftReserveW, 72);
+  assert.equal(xStd1100Collapsed.rightReserveW, 72);
+  assert.equal(xStd1100Collapsed.effectiveCols, 2);
+  assert.equal(xStd1100Collapsed.colW, 469);
+
+  const xStd500Mobile = planMasonryColumns({
+    viewportW: 500, navW: 0, sidebarTotal: 352, gutter: 18,
+    hasNativeSidebar: false, cardPref: 600, fixedCols: 2, itemCount: 20, canvasMode: 'standard',
+  });
+  assert.equal(xStd500Mobile.showSidebar, false);
+  assert.equal(xStd500Mobile.leftReserveW, 0);
+  assert.equal(xStd500Mobile.rightReserveW, 0);
+  assert.equal(xStd500Mobile.effectiveCols, 2);
+  assert.equal(xStd500Mobile.colW, 241);
+
+  // Standard 1920px & 2560px use X native default 600px post width (1200px for 2 cols, 1800px for 3 cols at 2560px)
+  const std1920 = planMasonryColumns({
+    viewportW: 1920, navW: 256, sidebarTotal: 398, gutter: 18,
+    hasNativeSidebar: true, cardPref: 600, fixedCols: 2, itemCount: 20, canvasMode: 'standard',
+  });
+  assert.equal(std1920.colW, 600);
+  const std2560Three = planMasonryColumns({
+    viewportW: 2560, navW: 256, sidebarTotal: 398, gutter: 18,
+    hasNativeSidebar: true, cardPref: 600, fixedCols: 3, itemCount: 20, canvasMode: 'standard',
+  });
+  assert.equal(std2560Three.colW, 600);
+
+  // Full-width (maximize) keeps symmetric nav reserve so content stays centered at native 600px when wide,
+  // and shrinks smoothly when narrower
+  const max2560Two = planMasonryColumns({
+    viewportW: 2560, navW: 72, sidebarTotal: 398, gutter: 18,
+    hasNativeSidebar: false, cardPref: 600, fixedCols: 2, itemCount: 20, canvasMode: 'maximize',
+  });
+  assert.equal(max2560Two.showSidebar, false);
+  assert.equal(max2560Two.leftReserveW, 72);
+  assert.equal(max2560Two.rightReserveW, 72);
+  assert.equal(max2560Two.colW, 600);
+
+  const max1100Two = planMasonryColumns({
+    viewportW: 1100, navW: 72, sidebarTotal: 398, gutter: 18,
+    hasNativeSidebar: false, cardPref: 600, fixedCols: 2, itemCount: 20, canvasMode: 'maximize',
+  });
+  assert.equal(max1100Two.effectiveCols, 2);
+  assert.equal(max1100Two.colW, 469);
+
+  // Auto columns add more 600px columns as viewport widens without squeezing below 600px
+  assert.equal(computeMasonryAutoColumns(1200, 600), 2);
+  assert.equal(computeMasonryAutoColumns(1800, 600), 3);
+  assert.equal(computeMasonryAutoColumns(1150, 600), 1);
+
+  // Layout geometry stays strictly invariant across [0, 1, 2, 3, 4, 20, 100] items (zero single-column collapse jump)
+  for (const cfg of [
+    { viewportW: 2560, navW: 72, sidebarTotal: 398, gutter: 18, hasNativeSidebar: false, cardPref: 600, fixedCols: 4, canvasMode: 'maximize' },
+    { viewportW: 1920, navW: 256, sidebarTotal: 398, gutter: 18, hasNativeSidebar: true, cardPref: 600, fixedCols: 2, canvasMode: 'standard' },
+    { viewportW: 2560, navW: 256, sidebarTotal: 398, gutter: 18, hasNativeSidebar: true, cardPref: 600, fixedCols: 0, canvasMode: 'standard' },
+  ]) {
+    const baseline = planMasonryColumns({ ...cfg, itemCount: 20 });
+    for (const count of [0, 1, 2, 3, 4, 20, 100]) {
+      const cur = planMasonryColumns({ ...cfg, itemCount: count });
+      assert.deepEqual(cur, baseline, `itemCount=${count} must preserve exact shell geometry`);
+    }
+  }
 });

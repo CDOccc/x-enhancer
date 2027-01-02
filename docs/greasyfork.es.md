@@ -1,6 +1,6 @@
 ## X (Twitter) Suite de Mejoras
 
-Una suite práctica para **X (Twitter)** con panel de control integrado — descarga de medios en calidad original, nombres personalizados y unión de varias fotos, bloqueo de anuncios con sincronización multicuenta, interfaz limpia, mejoras de perfil y búsqueda en listas.
+Una suite práctica para **X (Twitter)** con panel de control integrado — Vista Masonry en varias columnas, descarga de medios en calidad original y unión de varias fotos, bloqueo de anuncios con sincronización multicuenta, interfaz limpia, mejoras de perfil y búsqueda en listas.
 
 > Compatible con la **interfaz nueva y clásica de X** · Cambio automático en **6 idiomas**
 >
@@ -9,6 +9,17 @@ Una suite práctica para **X (Twitter)** con panel de control integrado — desc
 ---
 
 ### Funciones principales
+
+#### Vista Masonry
+
+- **Navegación en varias columnas** *(desactivado por defecto)*
+  Muestra los flujos en varias columnas para ver más publicaciones a la vez conservando el estilo nativo de X.
+
+- **Columnas y ancho flexibles**
+  Admite columnas automáticas según la ventana o un número fijo con ancho ajustable. Incluye modo **Estándar** (mantiene ambas barras) y **Ancho completo** (oculta la barra derecha y contrae la izquierda en iconos desplegables al pasar el cursor).
+
+- **Activación por página**
+  Permite elegir de forma independiente Inicio, Perfil, Comunidades, Listas, Guardados, Buscar, Citas y Menciones en notificaciones.
 
 #### Publicaciones
 
@@ -35,6 +46,9 @@ Una suite práctica para **X (Twitter)** con panel de control integrado — desc
 - Oculta opcionalmente las sugerencias de «A quién seguir» en Inicio, Explorar y Perfil, el flujo recomendado de «Qué está pasando» debajo de las tendencias en Explorar y «Descubrir más» debajo de las respuestas.
 
 #### Perfil y listas de seguimiento
+
+- **Encabezado de perfil compacto**
+  Organiza la presentación del perfil en un diseño horizontal compacto con el banner difuminado hacia la derecha para mostrar más publicaciones de inmediato.
 
 - **Expandir subpestañas de medios**
   Muestra Videos, Fotos y En directo como pestañas principales y oculta automáticamente las vacías.
@@ -78,6 +92,10 @@ Chrome y Edge bloquean por defecto los scripts de usuario. Si en Tampermonkey el
 ---
 
 ### Capturas de pantalla
+
+#### Vista Masonry (Ancho completo en varias columnas)
+
+![Vista Masonry (Ancho completo en varias columnas)](https://raw.githubusercontent.com/CDOccc/x-enhancer/main/screenshots/07-masonry-feed.png)
 
 #### Mejoras de publicaciones y cápsula flotante
 

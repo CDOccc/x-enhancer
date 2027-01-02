@@ -674,3 +674,276 @@ test('dismissal tracking isolates feed feedback from delete, splits threads clea
   assert.equal(api.isSectionTemporarilyFailed(sec, 'home:following:A'), false);
   api.clearOverlayRecheck();
 });
+
+test('postInlineReplyTweet blocks cross-account retry after 404 heal and blocks duplicate HTTP POST after Relay timeout', async () => {
+  const api = new Function(`
+    const state = {
+      uid: 'A',
+      accountSwitchGeneration: 0,
+      likesQueryMeta: { CreateTweet: { isXweb: true, queryId: 'OLD_QID', base: 'https://api.x.com/graphql' } },
+      likesActionQueryIds: {},
+      capturedGqlBase: 'https://api.x.com/graphql',
+    };
+    const location = new URL('https://x.com/home');
+    const DEFAULT_XWEB_CREATE_TWEET_GQL_ID = 'DEF_XWEB';
+    const DEFAULT_LIKES_GQL_IDS = { CreateTweet: 'DEF_CLASSIC' };
+    const t = (k) => k;
+    const getLoggedInUserId = () => state.uid;
+    const isNewXWebFrontend = () => true;
+    const getRelayPvVars = () => ({});
+    const clonePageDataToSandbox = (d) => d;
+    const hasGraphqlErrors = (d) => Boolean(d && Array.isArray(d.errors) && d.errors.length);
+    const convertRawDetailTweet = (r) => r;
+    const extractMissingRelayVarsFrom422 = () => null;
+    const captureRelayPvVarsFromObject = () => {};
+    const scanWebpackForLikesQueryIds = () => {};
+    const buildLikesTimelineFeaturesJson = () => '{}';
+    const calls = [];
+    let relayMode = '404_switch';
+    let healSwitchAccount = true;
+    const findLiveRelayEnvForAction = () => ({
+      getNetwork: () => ({
+        execute: (params, vars) => ({
+          subscribe: ({ next, error }) => {
+            calls.push({ transport: 'relay', uid: state.uid, qid: params.id, text: vars.tweet_text });
+            if (relayMode === '404_switch') {
+              queueMicrotask(() => error({ status: 404 }));
+            } else if (relayMode === 'timeout') {
+              // Never emits -> triggers executeXwebRelayMutation timeout
+            }
+            return { unsubscribe: () => {} };
+          },
+        }),
+      }),
+    });
+    const scanXWebScriptsForQueryIds = async () => {
+      if (healSwitchAccount) {
+        state.uid = 'B';
+        state.accountSwitchGeneration++;
+      }
+      state.likesQueryMeta.CreateTweet = { isXweb: true, queryId: 'HEALED_QID', base: 'https://api.x.com/graphql' };
+      return { CreateTweet: 'HEALED_QID' };
+    };
+    const xApi = async (url, opts) => {
+      calls.push({ transport: 'http', uid: state.uid, url, expectedAccountUid: opts.expectedAccountUid });
+      return { ok: true, status: 200, data: { data: { create_tweet: { tweet_results: { result: { id: '999' } } } } } };
+    };
+    ${region('  function isWriteAccountStillActive(', '  /**\n   * Authenticated request to x.com')}
+    ${region('  function executeXwebRelayMutation(', '  function isIdempotentViewerError(')}
+    ${region('  async function postInlineReplyTweet(', '  function formatNativePostTimestamp(')}
+    return {
+      state, calls,
+      setRelayMode: (m) => { relayMode = m; },
+      setHealSwitch: (b) => { healSwitchAccount = b; },
+      postInlineReplyTweet,
+      executeXwebRelayMutation,
+    };
+  `)();
+
+  // P0-01: 404 heal during account switch A -> B MUST NOT post as B (neither Relay nor HTTP)
+  const r1 = await api.postInlineReplyTweet({ replyToTweetId: '101', text: 'hello from A', expectedAccountUid: 'A', expectedAccountGen: 0 });
+  assert.equal(r1.ok, false);
+  assert.equal(r1.accountMismatch, true);
+  assert.equal(api.calls.some((c) => c.uid === 'B'), false);
+  assert.equal(api.calls.filter((c) => c.transport === 'http').length, 0);
+
+  // A -> B -> A generation mismatch also blocks stale post
+  api.state.uid = 'A';
+  const rAba = await api.postInlineReplyTweet({ replyToTweetId: '101', text: 'stale A', expectedAccountUid: 'A', expectedAccountGen: 0 });
+  assert.equal(rAba.ok, false);
+  assert.equal(rAba.accountMismatch, true);
+
+  // P1-01: Relay mutation timeout (dispatched: true, status: 0) MUST NOT fall back to HTTP POST
+  api.calls.length = 0;
+  api.setRelayMode('timeout');
+  const origSetTimeout = global.setTimeout;
+  global.setTimeout = (fn) => origSetTimeout(fn, 10);
+  try {
+    const r2 = await api.postInlineReplyTweet({
+      replyToTweetId: '101',
+      text: 'timeout reply',
+      expectedAccountUid: 'A',
+      expectedAccountGen: api.state.accountSwitchGeneration,
+    });
+    assert.equal(r2.ok, false);
+    assert.equal(r2.timeout, true);
+    assert.equal(api.calls.filter((c) => c.transport === 'relay').length, 1);
+    assert.equal(api.calls.filter((c) => c.transport === 'http').length, 0);
+  } finally {
+    global.setTimeout = origSetTimeout;
+  }
+});
+
+test('blocked user filter hides and restores Masonry store entries, and growing threads update in-place without losing tweets', () => {
+  const api = new Function(`
+    const state = {
+      config: { hideBlockedTweetsInDom: true },
+      blockedUserIds: new Set(),
+      unblockedInSession: new Set(),
+    };
+    const viewerActions = {
+      favorited: ['favoriteCount', 'FavoriteTweet', 'UnfavoriteTweet'],
+      bookmarked: ['bookmarkCount', 'CreateBookmark', 'DeleteBookmark'],
+      retweeted: ['retweetCount', 'CreateRetweet', 'DeleteRetweet'],
+    };
+    ${region('  function createFeedStore(', '  function computeMasonryAutoColumns(')}
+    const store = createFeedStore();
+    const events = [];
+    store.subscribe((ev) => events.push(ev));
+    return { state, store, events };
+  `)();
+
+  const tw1 = { id: '1', authorId: 'u1', media: [] };
+  const tw2 = { id: '2', authorId: 'u2', media: [] };
+  const tw3 = { id: '3', authorId: 'u2', media: [] };
+
+  // Initial thread [2] + post [1]
+  api.store.syncSnapshot({
+    feedKey: 'home:for_you:A',
+    accountUid: 'A',
+    normalizedEntries: [
+      { key: 'e:1', kind: 'tweet', tweetId: '1', mediaTweetId: '1' },
+      { key: 'th:M', kind: 'thread', tweetId: '2', mediaTweetId: '2', threadTweetIds: ['2'] },
+    ],
+    tweets: [tw1, tw2],
+    viewers: [],
+    mode: 'replace',
+  });
+  assert.deepEqual(api.store.getEntries().map((e) => e.key), ['e:1', 'th:M']);
+
+  // P1-02: Blocking author u1 hides e:1 immediately; unblocking restores it in original order
+  api.state.blockedUserIds.add('u1');
+  assert.equal(api.store.refreshBlockedFilter(), true);
+  assert.deepEqual(api.store.getEntries().map((e) => e.key), ['th:M']);
+  api.state.blockedUserIds.delete('u1');
+  assert.equal(api.store.refreshBlockedFilter(), true);
+  assert.deepEqual(api.store.getEntries().map((e) => e.key), ['e:1', 'th:M']);
+
+  // P1-03: Thread th:M grows in-place from ['2'] -> ['2', '3'] and emits updatedKeys with bumped layoutRevision
+  const res = api.store.syncSnapshot({
+    feedKey: 'home:for_you:A',
+    accountUid: 'A',
+    normalizedEntries: [
+      { key: 'th:M', kind: 'thread', tweetId: '3', mediaTweetId: '3', threadTweetIds: ['2', '3'] },
+    ],
+    tweets: [tw3],
+    viewers: [],
+    mode: 'append',
+  });
+  assert.equal(res.updatedCount, 1);
+  const updated = api.store.getEntry('th:M');
+  assert.deepEqual(updated.threadTweetIds, ['2', '3']);
+  assert.equal(updated.tweetId, '3');
+  assert.ok((updated.layoutRevision || 0) >= 1);
+  const lastEv = api.events[api.events.length - 1];
+  assert.deepEqual(lastEv.updatedKeys, ['th:M']);
+});
+
+test('inlineLikes active state preserves Classic Likes overlay, t() preserves empty-string i18n values, and heal ops include feedback/delete', () => {
+  const api = new Function(`
+    const PROFILE_LIKES_QUERY_PARAM = 'xenh_tab';
+    const PROFILE_LIKES_QUERY_VALUE = 'likes';
+    let wasInlineLikesActive = true;
+    const state = {
+      uid: 'A',
+      inlineLikes: { active: true, accountUid: 'A', handle: 'alice', loading: false },
+    };
+    const location = new URL('https://x.com/i/lists/add_member?user_id=42');
+    const history = { state: null };
+    const document = {
+      getElementById: (id) => (id === 'xenh-profile-likes-feed' ? { isConnected: true } : null),
+      querySelectorAll: (sel) => (sel.includes('dialog') ? [{ closest: () => null, offsetParent: {}, getBoundingClientRect: () => ({ width: 400, height: 300 }) }] : []),
+    };
+    const getComputedStyle = () => ({ display: 'block', visibility: 'visible' });
+    const getLoggedInUserId = () => state.uid;
+    const isNewXWebFrontend = () => false;
+    const findTanStackRouterFast = () => null;
+    const I18N_MESSAGES = { rl_retry_in_suffix: { 'zh-CN': ' 后重试', en: '', es: '' } };
+    let locale = 'en';
+    const getActiveLocale = () => locale;
+    ${region('  let cachedLocaleTable = null;', '  function getSidebarFallbackLabel(')}
+    ${region('  const MASONRY_OVERLAY_ROUTE_RE =', '  function parseProfileRoute(')}
+    ${region('  function isInlineLikesCurrentlyActive(', '  function buildUrlWithInlineLikes(')}
+    const ALL_OPS_SRC = ${JSON.stringify(region('  const ALL_XWEB_HEAL_OPS =', '  const lastXWebBundleScanAtByOp ='))};
+    return {
+      isInlineLikesViewRequested,
+      isInlineLikesCurrentlyActive,
+      t,
+      setLocale: (l) => { locale = l; },
+      ALL_OPS_SRC,
+    };
+  `)();
+
+  // P1-05: Classic Likes overlay keeps inline likes requested when active + mounted
+  assert.equal(api.isInlineLikesCurrentlyActive(), true);
+  assert.equal(api.isInlineLikesViewRequested(), true);
+
+  // P2-07: Intentional empty string i18n translations never fall back to key name
+  assert.equal(api.t('rl_retry_in_suffix'), '');
+  api.setLocale('es');
+  assert.equal(api.t('rl_retry_in_suffix'), '');
+  api.setLocale('zh-CN');
+  assert.equal(api.t('rl_retry_in_suffix'), ' 后重试');
+
+  // P2-04: feedbackContextApplyMutation and deleteTweetMutation are registered in ALL_XWEB_HEAL_OPS
+  assert.ok(api.ALL_OPS_SRC.includes("'feedbackContextApplyMutation'"));
+  assert.ok(api.ALL_OPS_SRC.includes("'deleteTweetMutation'"));
+});
+
+test('injectDownloadButton preserves data-only/card media while skipping pure text tweets, and share menu honors live mediaIndex', () => {
+  const api = new Function(`
+    const state = { config: { enableMediaDownloadBtn: true }, downloadedMediaEpoch: 1 };
+    let createdBundles = [];
+    const findActionGroup = () => ({ appendChild: (el) => { createdBundles.push(el); } });
+    const findDirectChildByAttr = () => null;
+    const extractTweetMediaItems = (_art, info) => (info && info.media ? info.media : []);
+    const getTweetUrl = () => 'https://x.com/u/status/1';
+    const getActionBarMetrics = () => ({ iconColor: '#fff', svgWidth: '18.75px' });
+    const createDownloadButtonWrap = ({ initialBundle }) => ({ initialBundle, querySelector: () => null });
+    const getDownloadBundleTweetId = () => '1';
+    const ensureActionBarButtonOrder = () => {};
+    const getThemePalette = () => ({ mode: 'dark' });
+    const getRootFontSizeKey = () => '15';
+    ${region('  function hasTweetMediaInDom(', '  function gmFetchRaw(')}
+    ${region('  function injectDownloadButton(', '  function isUserBlockedNow(')}
+    return { hasTweetMediaInDom, injectDownloadButton, createdBundles };
+  `)();
+
+  // P1-06: Data-only card media (domHasMedia=false, hasMediaHint=true) MUST check fiberInfo.media and create button
+  let cardMediaReads = 0;
+  const fakeGroup = { appendChild: (el) => api.createdBundles.push(el) };
+  const fakeArticle = { querySelector: () => null };
+  const cardFiber = {
+    tweetId: '10',
+    screenName: 'alice',
+    hasMediaHint: true,
+    get media() {
+      cardMediaReads++;
+      return [{ kind: 'photo', url: 'https://pbs.twimg.com/card_img/123', ext: 'jpg' }];
+    },
+  };
+  api.injectDownloadButton(fakeArticle, cardFiber, fakeGroup, false, false);
+  assert.ok(cardMediaReads >= 1);
+  assert.equal(api.createdBundles.length, 1);
+
+  // Pure text-only tweet (domHasMedia=false, hasMediaHint=false) still skips lazy media getter completely
+  let textMediaReads = 0;
+  const textFiber = {
+    tweetId: '11',
+    screenName: 'bob',
+    hasMediaHint: false,
+    get media() {
+      textMediaReads++;
+      return [];
+    },
+  };
+  api.injectDownloadButton(fakeArticle, textFiber, fakeGroup, false, false);
+  assert.equal(textMediaReads, 0);
+  assert.equal(api.createdBundles.length, 1);
+
+  // hasTweetMediaInDom also matches card_img
+  assert.equal(
+    api.hasTweetMediaInDom({ querySelector: (sel) => (sel.includes('pbs.twimg.com/card_img/') ? {} : null) }),
+    true
+  );
+});

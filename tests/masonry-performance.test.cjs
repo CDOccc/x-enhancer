@@ -167,6 +167,34 @@ test('manual priority, pause, throttling, offscreen eviction, background and cle
   settle();
   assert.equal(inline.paused,false);
   media.unregister(inline);
+
+  // P1-04: Video just outside viewport (within nearby warm zone) pauses immediately,
+  // offscreen manual video releases manual priority so next visible video autoplays,
+  // and disabling autoplay pauses currently playing video immediately.
+  auto=true;
+  const nearA=video(200,false), nearB=video(1200,false);
+  media.playVideo(nearA,{source:'manual'});
+  assert.equal(nearA.paused,false);
+  nearA.top=-210; // bottom=-10px: just offscreen, still within nearby warm zone (-450px)
+  nearB.top=200;
+  settle();
+  assert.equal(nearA.paused,true);
+  assert.equal(media.isAttached(nearA),true);
+  assert.equal(nearB.paused,false);
+  // Move nearB just offscreen with no other visible video: must pause immediately
+  nearB.top=-210;
+  settle();
+  assert.equal(nearB.paused,true);
+  // Move nearB back onscreen, autoplay starts, then toggle autoplay off: must pause immediately
+  nearB.top=200;
+  settle();
+  assert.equal(nearB.paused,false);
+  auto=false;
+  settle();
+  assert.equal(nearB.paused,true);
+  media.unregister(nearA);
+  media.unregister(nearB);
+
   assert.equal(listeners.size,0);
   assert.deepEqual(media.getStats(),{registered:0,warm:0,playing:0});
 });

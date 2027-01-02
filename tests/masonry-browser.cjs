@@ -216,7 +216,7 @@ async function interactions(page, classic) {
   await cols.selectOption('0');
   const width=page.locator('[data-panel-focus=width]');
   await width.press('ArrowRight');
-  assert.equal(await width.getAttribute('aria-valuetext'),'370px');
+  assert.equal(await width.getAttribute('aria-valuetext'),'601px');
   const label = await card.locator('[data-xenh-mc-act=reply]').getAttribute('aria-label');
   await page.locator('[data-tab-id=general]').click();
   await page.locator('.xenh-lang-select').selectOption(label==='Reply'?'zh-CN':'en');
@@ -229,9 +229,14 @@ async function interactions(page, classic) {
     row.querySelector('a').href='/fixture/status/555';
   });
   await card.locator('[data-xenh-mc-act=reply]').click();
-  await page.waitForURL(/\/status\/101(?:\?|$)/);
-  await page.goBack();
-  await card.waitFor();
+  if (classic) {
+    await page.waitForTimeout(300);
+    assert.ok(await page.locator('.xenh-toast').count() > 0);
+  } else {
+    await page.waitForURL(/\/compose\/post(?:\?|$)/);
+    await page.goBack();
+    await card.waitFor();
+  }
 }
 
 async function checkReview(page, classic, home) {

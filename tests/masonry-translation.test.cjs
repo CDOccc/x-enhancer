@@ -151,6 +151,14 @@ test('parseGrokTranslationNdjson concatenates streaming delta tokens and merges 
   );
   assert.equal(err.ok, false);
   assert.equal(err.errorCode, 60);
+
+  // P2-05: Partial text followed by explicit stream error MUST return ok: false (never cache truncated translation)
+  const partialErr = parseGrokTranslationNdjson([
+    JSON.stringify({ result: { content_type: 'POST', text: 'Partial ' } }),
+    JSON.stringify({ error: { code: 500, message: 'Stream interrupted' } }),
+  ].join('\n'));
+  assert.equal(partialErr.ok, false);
+  assert.equal(partialErr.errorCode, 500);
 });
 
 test('translation controller deduplicates, respects masks, toggles locally, and isolates account A-B-A switches', async () => {
@@ -295,6 +303,34 @@ test('translation controller enforces target-language matching (incl. zh-CN vs z
   assert.equal(await p3, false);
   finishFirst({ ok: true, text: 'late' });
   assert.equal(await p1, false);
+
+  // Hung requests abort via signal and do not starve new requests after reset()
+  let abortedCount = 0;
+  let newAccountCalls = 0;
+  const ctrlHung = createMasonryTranslationController({
+    getAccountUid: () => state.uid,
+    getTargetLang: () => state.targetLang,
+    maxConcurrency: 2,
+    requestTranslation: ({ expectedAccountUid, signal }) => {
+      if (expectedAccountUid === 'A') {
+        return new Promise(() => {
+          if (signal) signal.addEventListener('abort', () => { abortedCount++; }, { once: true });
+        });
+      }
+      newAccountCalls++;
+      return Promise.resolve({ ok: true, text: 'Account B translation' });
+    },
+  });
+  state.uid = 'A';
+  ctrlHung.fetchTranslation({ id: 'h1', text: 'hang 1', lang: 'en', isTranslatable: true });
+  ctrlHung.fetchTranslation({ id: 'h2', text: 'hang 2', lang: 'en', isTranslatable: true });
+  await Promise.resolve();
+  state.uid = 'B';
+  ctrlHung.reset();
+  assert.equal(abortedCount, 2);
+  const okB = await ctrlHung.fetchTranslation({ id: 'b1', text: 'fresh B', lang: 'en', isTranslatable: true });
+  assert.equal(okB, true);
+  assert.equal(newAccountCalls, 1);
 });
 
 test('isTweetArticle rejects articles inside masonry root or lightbox even with data-testid="tweet"', () => {

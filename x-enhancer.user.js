@@ -1276,6 +1276,7 @@
     likesQueryMeta: {},
     webpackLikesScannedCount: 0,
     inlineLikes: {
+      active: false,
       accountUid: '',
       handle: '',
       items: [],
@@ -1291,6 +1292,7 @@
       generation: 0,
       needsScrollRestore: false,
     },
+    accountSwitchGeneration: 0,
   };
   stateInitialized = true;
 
@@ -1635,6 +1637,7 @@
       changedKey === 'hideNavControlPanelEntry' ||
       changedKey === 'autoShowSensitiveContent' ||
       changedKey === 'profileLikesAutoplayVideos' ||
+      changedKey === 'hideBlockedTweetsInDom' ||
       changedKey === 'enableCopyBtn' ||
       changedKey === 'enableMediaDownloadBtn' ||
       changedKey === 'hiddenTweetButtons' ||
@@ -3920,7 +3923,7 @@
       cachedLocaleTable = tbl;
       cachedLocaleTableFor = locale;
     }
-    let str = cachedLocaleTable[key] || key;
+    let str = cachedLocaleTable[key] ?? key;
     if (vars && typeof vars === 'object') {
       str = str.replace(/\{([A-Za-z0-9_]+)\}/g, (m, k) =>
         Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m
@@ -7092,9 +7095,26 @@
     return Date.now() + fallbackMs;
   }
 
+  function isWriteAccountStillActive(expectedUid, expectedAccountGen) {
+    const targetUid = String(expectedUid || '');
+    if (!targetUid) return false;
+    const curUid = String(getLoggedInUserId() || '');
+    if (!curUid || curUid !== targetUid) return false;
+    if (
+      typeof expectedAccountGen === 'number' &&
+      typeof state !== 'undefined' &&
+      state &&
+      typeof state.accountSwitchGeneration === 'number' &&
+      state.accountSwitchGeneration !== expectedAccountGen
+    ) {
+      return false;
+    }
+    return true;
+  }
+
   /**
    * Authenticated request to x.com's internal API.
-   * Resolves { ok, status, res, data, rawErrorText, error, rateLimitedUntil, accountMismatch }. Never throws.
+   * Resolves { ok, status, res, data, rawText, rawErrorText, error, rateLimitedUntil, accountMismatch }. Never throws.
    */
   async function xApi(url, options = {}) {
     const {
@@ -7104,11 +7124,13 @@
       extraHeaders,
       timeoutMs = 20_000,
       parseJson = true,
+      readText = false,
+      signal = null,
       expectedAccountUid = '',
+      expectedAccountGen,
     } = options;
     if (expectedAccountUid) {
-      const liveUid = getLoggedInUserId();
-      if (!liveUid || liveUid !== String(expectedAccountUid)) {
+      if (!isWriteAccountStillActive(expectedAccountUid, expectedAccountGen)) {
         return {
           ok: false,
           status: 0,
@@ -7116,6 +7138,9 @@
           error: t('err_acct_switched'),
         };
       }
+    }
+    if (signal && signal.aborted) {
+      return { ok: false, status: 0, aborted: true, error: t('err_timeout') };
     }
     const ct0 = getCookie('ct0');
     if (!ct0) return { ok: false, status: 0, error: t('err_no_ct0') };
@@ -7181,6 +7206,33 @@
       } catch (_) {
         ctrl = null;
       }
+      let onExternalAbort = null;
+      if (ctrl && signal) {
+        if (signal.aborted) {
+          try {
+            ctrl.abort();
+          } catch (_) {}
+        } else if (typeof signal.addEventListener === 'function') {
+          onExternalAbort = () => {
+            try {
+              ctrl.abort();
+            } catch (_) {}
+          };
+          try {
+            signal.addEventListener('abort', onExternalAbort, { once: true });
+          } catch (_) {
+            onExternalAbort = null;
+          }
+        }
+      }
+      const detachExternalAbort = () => {
+        if (onExternalAbort && signal && typeof signal.removeEventListener === 'function') {
+          try {
+            signal.removeEventListener('abort', onExternalAbort);
+          } catch (_) {}
+        }
+        onExternalAbort = null;
+      };
       const timerId = ctrl
         ? setTimeout(() => {
             try {
@@ -7226,14 +7278,22 @@
         } finally {
           internalFetchDepth = Math.max(0, internalFetchDepth - 1);
         }
-        return { promise, timerId, mode: useContent ? 'content' : fWin ? 'page' : 'sandbox' };
+        return {
+          promise,
+          timerId,
+          ctrl,
+          detachExternalAbort,
+          mode: useContent ? 'content' : fWin ? 'page' : 'sandbox',
+        };
       } catch (syncErr) {
         if (timerId) clearTimeout(timerId);
+        detachExternalAbort();
         throw syncErr;
       }
     };
 
     let timer = 0;
+    let detachAbort = null;
     try {
       let req;
       if (contentGlobal) {
@@ -7257,6 +7317,7 @@
         }
       }
       timer = req.timerId;
+      detachAbort = req.detachExternalAbort;
       let res;
       try {
         res = await req.promise;
@@ -7269,8 +7330,14 @@
             clearTimeout(timer);
             timer = 0;
           }
+          if (detachAbort) {
+            detachAbort();
+            detachAbort = null;
+          }
           const fallbackReq = startFetch('sandbox');
+          req = fallbackReq;
           timer = fallbackReq.timerId;
+          detachAbort = fallbackReq.detachExternalAbort;
           res = await fallbackReq.promise;
         } else {
           throw firstErr;
@@ -7300,6 +7367,7 @@
         return { ok: false, status: res.status || 404, res, error: 'Unexpected HTML response' };
       }
       let data = null;
+      let rawText = '';
       if (parseJson) {
         // Parse via res.text() -> JSON.parse so Firefox/Zen pageWin.fetch responses always yield
         // pure sandbox-realm Objects/Arrays (avoiding Xray wrapper Symbol.iterator / property issues).
@@ -7317,10 +7385,59 @@
             data = null;
           }
         }
+      } else if (readText) {
+        // Read streaming/NDJSON response body while the timeout timer and external abort signal are still active.
+        if (typeof res.text === 'function') {
+          rawText = await new Promise((resolve, reject) => {
+            let settled = false;
+            const onBodyAbort = () => {
+              if (settled) return;
+              settled = true;
+              const err = new Error('Aborted');
+              err.name = 'AbortError';
+              reject(err);
+            };
+            const sig = req && req.ctrl ? req.ctrl.signal : null;
+            if (sig && sig.aborted) {
+              onBodyAbort();
+              return;
+            }
+            if (sig && typeof sig.addEventListener === 'function') {
+              try {
+                sig.addEventListener('abort', onBodyAbort, { once: true });
+              } catch (_) {}
+            }
+            Promise.resolve()
+              .then(() => res.text())
+              .then(
+                (txt) => {
+                  if (sig && typeof sig.removeEventListener === 'function') {
+                    try {
+                      sig.removeEventListener('abort', onBodyAbort);
+                    } catch (_) {}
+                  }
+                  if (!settled) {
+                    settled = true;
+                    resolve(typeof txt === 'string' ? txt : '');
+                  }
+                },
+                (err) => {
+                  if (sig && typeof sig.removeEventListener === 'function') {
+                    try {
+                      sig.removeEventListener('abort', onBodyAbort);
+                    } catch (_) {}
+                  }
+                  if (!settled) {
+                    settled = true;
+                    reject(err);
+                  }
+                }
+              );
+          });
+        }
       }
       if (expectedAccountUid) {
-        const postUid = getLoggedInUserId();
-        if (!postUid || postUid !== String(expectedAccountUid)) {
+        if (!isWriteAccountStillActive(expectedAccountUid, expectedAccountGen)) {
           return {
             ok: false,
             status: 0,
@@ -7329,12 +7446,13 @@
           };
         }
       }
-      return { ok: true, status: res.status, res, data };
+      return { ok: true, status: res.status, res, data, rawText };
     } catch (err) {
       const aborted = Boolean(err && err.name === 'AbortError');
       return { ok: false, status: 0, aborted, error: aborted ? t('err_timeout') : String(err) };
     } finally {
       if (timer) clearTimeout(timer);
+      if (detachAbort) detachAbort();
     }
   }
 
@@ -9209,6 +9327,13 @@
 
   function hideTweetsByUserIdsInDom(uidSet) {
     if (!state.config.hideBlockedTweetsInDom || !uidSet || uidSet.size === 0) return;
+    if (
+      typeof masonryFeature !== 'undefined' &&
+      masonryFeature &&
+      typeof masonryFeature.refreshBlockedFilter === 'function'
+    ) {
+      masonryFeature.refreshBlockedFilter();
+    }
     const isDetailPage = STATUS_PATH_RE.test(location.pathname);
 
     document.querySelectorAll(ARTICLE_SEL).forEach((article) => {
@@ -9231,6 +9356,13 @@
 
   function restoreTweetsByUserIdInDom(userId) {
     const uid = String(userId);
+    if (
+      typeof masonryFeature !== 'undefined' &&
+      masonryFeature &&
+      typeof masonryFeature.refreshBlockedFilter === 'function'
+    ) {
+      masonryFeature.refreshBlockedFilter();
+    }
     document.querySelectorAll('.xenh-blocked-tweet-cell').forEach((cell) => {
       const taggedUid = cell.getAttribute('data-xenh-blocked-uid');
       if (taggedUid) {
@@ -9792,6 +9924,7 @@
     if (!myUid) {
       if (state.currentAccountUid) {
         state.currentAccountUid = '';
+        state.accountSwitchGeneration = (state.accountSwitchGeneration || 0) + 1;
         state.adQueue.length = 0;
         state.adQueuedIds.clear();
         state.adQueueGeneration++;
@@ -9809,6 +9942,9 @@
     if (myUid !== state.currentAccountUid) {
       const switchedAccount = Boolean(state.currentAccountUid);
       state.currentAccountUid = myUid;
+      if (switchedAccount) {
+        state.accountSwitchGeneration = (state.accountSwitchGeneration || 0) + 1;
+      }
       // Jobs queued under the previous account must never run with the new account's cookies.
       state.adQueue.length = 0;
       state.adQueuedIds.clear();
@@ -19857,6 +19993,18 @@
       tweet.note_tweet.note_tweet_results.result.text;
     const createdAt = legacy.created_at || tweet.created_at || '';
     const text = String(noteText || legacy.full_text || tweet.full_text || tweet.text || '');
+    const hasMediaHint = Boolean(
+      (legacy.extended_entities && legacy.extended_entities.media && legacy.extended_entities.media.length) ||
+        (legacy.entities && legacy.entities.media && legacy.entities.media.length) ||
+        tweet.card ||
+        tweet.quoted_status ||
+        tweet.quoted_status_result ||
+        tweet.quoted_tweet_results ||
+        legacy.retweeted_status ||
+        legacy.retweeted_status_result ||
+        legacy.retweeted_status_results ||
+        tweet.media
+    );
     return {
       tweetId,
       userId,
@@ -19867,6 +20015,7 @@
       following,
       blocking,
       isPromoted: Boolean(p.promotedContent || p.promotedMetadata || tweet.promotedMetadata),
+      hasMediaHint,
       get media() {
         return getMediaForTweetObject(tweet);
       },
@@ -20173,6 +20322,20 @@
       const noteInner = noteRes ? getRelayRecord(src, noteRes.result) : null;
       const text = String((noteInner && noteInner.text) || recLegacy.full_text || rec.full_text || rec.text || '');
       const srcMeta = { tweetId, screenName, name: displayName, createdAt, text };
+      const recMediaRefs =
+        (rec.media_entities2 && rec.media_entities2.__refs) ||
+        (rec.media_entities && rec.media_entities.__refs);
+      const recLegacyEnt = recLegacy.entities ? getRelayRecord(src, recLegacy.entities) : null;
+      const hasMediaHint = Boolean(
+        (Array.isArray(recMediaRefs) && recMediaRefs.length > 0) ||
+          rec.card ||
+          rec.quoted_tweet_results ||
+          rec.quoted_status_result ||
+          recLegacy.extended_entities ||
+          recLegacy.retweeted_status_results ||
+          recLegacy.retweeted_status_result ||
+          (recLegacyEnt && recLegacyEnt.media)
+      );
       let mediaMemo = null;
       return {
         tweetId,
@@ -20184,6 +20347,7 @@
         following,
         blocking,
         isPromoted: Boolean(promotionHint),
+        hasMediaHint,
         get media() {
           if (!mediaMemo) mediaMemo = extractMediaFromRelayTweet(src, rec, srcMeta, true);
           return mediaMemo;
@@ -20431,7 +20595,7 @@
   function hasTweetMediaInDom(article) {
     return Boolean(
       article.querySelector(
-        '[data-testid="tweetPhoto"], [data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="playButton"], video, img[src*="pbs.twimg.com/media/"], img[srcset*="pbs.twimg.com/media/"], img[src*="pbs.twimg.com/ext_tw_video_thumb/"], img[src*="pbs.twimg.com/amplify_video_thumb/"], img[src*="pbs.twimg.com/tweet_video_thumb/"], div[style*="pbs.twimg.com/media/"]'
+        '[data-testid="tweetPhoto"], [data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="playButton"], video, img[src*="pbs.twimg.com/media/"], img[srcset*="pbs.twimg.com/media/"], img[src*="pbs.twimg.com/card_img/"], img[src*="pbs.twimg.com/ext_tw_video_thumb/"], img[src*="pbs.twimg.com/amplify_video_thumb/"], img[src*="pbs.twimg.com/tweet_video_thumb/"], div[style*="pbs.twimg.com/media/"], div[style*="pbs.twimg.com/card_img/"]'
       )
     );
   }
@@ -24950,9 +25114,11 @@
     if (!group) return;
     const domHasMedia = typeof domHasMediaHint === 'boolean' ? domHasMediaHint : hasTweetMediaInDom(article);
     const existingWrap = findDirectChildByAttr(group, 'data-xenh-dl-wrap', '1');
-    // Cheap DOM check first: text-only tweets without an existing download button never pay for lazy fiberInfo.media extraction.
-    if (!domHasMedia && !existingWrap) return;
-    const hasMedia = domHasMedia || Boolean(fiberInfo && fiberInfo.media && fiberInfo.media.length);
+    // Cheap O(1) check first: pure text tweets (neither DOM media nor fiber media/card/quote/RT hint)
+    // never pay for lazy fiberInfo.media extraction, while card_img & data-only media still work.
+    const canHaveFiberMedia = Boolean(fiberInfo && fiberInfo.hasMediaHint !== false);
+    if (!domHasMedia && !existingWrap && !canHaveFiberMedia) return;
+    const hasMedia = domHasMedia || Boolean(canHaveFiberMedia && fiberInfo.media && fiberInfo.media.length);
     if (existingWrap) {
       if (!hasMedia) {
         existingWrap.remove();
@@ -29724,6 +29890,8 @@
     'retweetButtonUnretweetMutation',
     'BookmarkAdd',
     'BookmarkDelete',
+    'feedbackContextApplyMutation',
+    'deleteTweetMutation',
   ];
   const lastXWebBundleScanAtByOp = new Map(); // opName -> ts
   let xwebBundleScanInFlight = null;
@@ -29842,13 +30010,13 @@
           return 2;
         };
         const maxUrls = eligibleOps.some(
-          (op) => op === 'TweetDetail' || op === 'CreateTweet' || op in XWEB_ENGAGEMENT_OP_TO_CANONICAL
+          (op) => !(op in MEDIA_OP_TO_KIND) && op !== 'likesQuery'
         )
           ? 160
           : 24;
         const urls = Array.from(urlSet).sort((a, b) => scoreUrl(a) - scoreUrl(b)).slice(0, maxUrls);
         const remaining = new Set(eligibleOps);
-        const opportunistic = new Set(ALL_XWEB_HEAL_OPS);
+        const opportunistic = new Set([...ALL_XWEB_HEAL_OPS, ...eligibleOps]);
         const deadline = Date.now() + 4000;
 
         for (let i = 0; i < urls.length && remaining.size > 0 && Date.now() < deadline; i += 4) {
@@ -29934,7 +30102,12 @@
             };
             state.likesGqlCache = next;
             saveLikesGqlCache(next);
-          } else if (op === 'TweetDetail' || op === 'CreateTweet') {
+          } else if (
+            op === 'TweetDetail' ||
+            op === 'CreateTweet' ||
+            op === 'feedbackContextApplyMutation' ||
+            op === 'deleteTweetMutation'
+          ) {
             if (!state.likesQueryMeta) state.likesQueryMeta = {};
             state.likesQueryMeta[op] = {
               ...(state.likesQueryMeta[op] || {}),
@@ -33284,6 +33457,15 @@
     }
   }
 
+  function isInlineLikesCurrentlyActive() {
+    const il = state && state.inlineLikes;
+    if (!il || !il.active || !wasInlineLikesActive || !il.handle) return false;
+    const liveUid = getLoggedInUserId();
+    if (il.accountUid && liveUid && String(il.accountUid) !== String(liveUid)) return false;
+    const feedEl = typeof document !== 'undefined' ? document.getElementById('xenh-profile-likes-feed') : null;
+    return Boolean((feedEl && feedEl.isConnected) || il.loading);
+  }
+
   function isInlineLikesViewRequested() {
     try {
       const rawSearch = location.search || '';
@@ -33292,13 +33474,14 @@
           return true;
         }
       }
+      const likesActive = isInlineLikesCurrentlyActive();
       const fallbackLoc =
-        state.inlineLikes && state.inlineLikes.active && state.inlineLikes.handle
+        likesActive && state.inlineLikes && state.inlineLikes.handle
           ? { pathname: `/${state.inlineLikes.handle}`, search: `?${PROFILE_LIKES_QUERY_PARAM}=${PROFILE_LIKES_QUERY_VALUE}` }
           : null;
       const eff = resolveMasonryEffectiveLocation({
         fallbackLocation: fallbackLoc,
-        hasActiveMasonry: Boolean(state.inlineLikes && state.inlineLikes.active),
+        hasActiveMasonry: likesActive,
       });
       if (!eff.isOverlay || !eff.search || !eff.search.includes(`${PROFILE_LIKES_QUERY_PARAM}=`)) return false;
       return new URLSearchParams(eff.search).get(PROFILE_LIKES_QUERY_PARAM) === PROFILE_LIKES_QUERY_VALUE;
@@ -33349,6 +33532,7 @@
 
   function resetInlineLikesState() {
     const il = state.inlineLikes;
+    il.active = false;
     il.accountUid = '';
     il.handle = '';
     il.items = [];
@@ -36984,6 +37168,7 @@
       state.inlineLikes.loading = false;
     }
     wasInlineLikesActive = false;
+    if (state && state.inlineLikes) state.inlineLikes.active = false;
     if (typeof masonryFeature !== 'undefined' && masonryFeature && masonryFeature.isMountedForLikes()) {
       const keepShell = Boolean(masonryFeature.wantsRouteMasonry && masonryFeature.wantsRouteMasonry());
       if (keepShell && typeof masonryFeature.captureShellHandoff === 'function') {
@@ -37533,7 +37718,7 @@
 
     const route = parseProfileRoute();
     if (!route) {
-      if (isInlineLikesViewRequested() && state.inlineLikes && state.inlineLikes.active) {
+      if (isInlineLikesViewRequested() && isInlineLikesCurrentlyActive()) {
         return;
       }
       restoreAllProfileLikesTab();
@@ -37779,6 +37964,9 @@
         }
       }
 
+      il.active = true;
+      il.handle = route.handle;
+      if (myUid) il.accountUid = myUid;
       wasInlineLikesActive = true;
       inlineLikesViewMounted = true;
       tablist.classList.add('xenh-likes-view-active');
@@ -37831,6 +38019,8 @@
     let feedKey = '';
     let accountUid = '';
     let version = 0;
+    let rawEntries = [];
+    const rawEntryByKey = new Map();
     let entries = [];
     let mediaEntries = [];
     const entryByKey = new Map();
@@ -37848,6 +38038,92 @@
       homeRefresh: '',
     };
 
+    const isEntryBlockedAuthor = (entry) => {
+      if (
+        typeof state === 'undefined' ||
+        !state ||
+        !state.config ||
+        !state.config.hideBlockedTweetsInDom ||
+        !state.blockedUserIds ||
+        state.blockedUserIds.size === 0 ||
+        !entry
+      ) {
+        return false;
+      }
+      const isUidBlocked = (uid) => {
+        if (!uid) return false;
+        const s = String(uid);
+        if (state.unblockedInSession && state.unblockedInSession.has(s)) return false;
+        return state.blockedUserIds.has(s);
+      };
+      const tw = entry.tweetId ? tweetsById.get(entry.tweetId) : null;
+      if (tw && isUidBlocked(tw.authorId)) return true;
+      if (entry.kind === 'thread' && Array.isArray(entry.threadTweetIds)) {
+        for (let ti = 0; ti < entry.threadTweetIds.length; ti++) {
+          const sub = tweetsById.get(entry.threadTweetIds[ti]);
+          if (sub && isUidBlocked(sub.authorId)) return true;
+        }
+      }
+      return false;
+    };
+
+    const entryHasMedia = (entry) => {
+      const tw = entry && entry.tweetId ? tweetsById.get(entry.tweetId) : null;
+      if (tw && Array.isArray(tw.media) && tw.media.length > 0) return true;
+      if (entry && entry.kind === 'thread' && Array.isArray(entry.threadTweetIds)) {
+        for (let ti = 0; ti < entry.threadTweetIds.length; ti++) {
+          const subTw = tweetsById.get(entry.threadTweetIds[ti]);
+          if (subTw && Array.isArray(subTw.media) && subTw.media.length > 0) {
+            if (!entry.mediaTweetId) entry.mediaTweetId = subTw.id;
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    const isSameEntryShape = (prev, next) => {
+      if (prev === next) return true;
+      if (!prev || !next) return false;
+      if (
+        prev.kind !== next.kind ||
+        prev.tweetId !== next.tweetId ||
+        prev.mediaTweetId !== next.mediaTweetId ||
+        prev.pinned !== next.pinned ||
+        (Number(prev.layoutRevision) || 0) !== (Number(next.layoutRevision) || 0)
+      ) {
+        return false;
+      }
+      const a = Array.isArray(prev.threadTweetIds) ? prev.threadTweetIds : null;
+      const b = Array.isArray(next.threadTweetIds) ? next.threadTweetIds : null;
+      if (!a && !b) return true;
+      if (!a || !b || a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) return false;
+      }
+      return true;
+    };
+
+    const rebuildVisibleProjections = () => {
+      entries = [];
+      mediaEntries = [];
+      entryByKey.clear();
+      entryOrderByKey.clear();
+      mediaOrderByKey.clear();
+      for (let i = 0; i < rawEntries.length; i++) {
+        const entry = rawEntries[i];
+        if (!entry || !entry.key || entry.promoted) continue;
+        if (isEntryBlockedAuthor(entry)) continue;
+        entryByKey.set(entry.key, entry);
+        entryOrderByKey.set(entry.key, entries.length);
+        entries.push(entry);
+        if (entryHasMedia(entry)) {
+          mediaOrderByKey.set(entry.key, mediaEntries.length);
+          mediaEntries.push(entry);
+        }
+      }
+    };
+
     const emit = (ev) => {
       for (const fn of listeners) {
         try {
@@ -37860,6 +38136,8 @@
       cursor = null;
       feedKey = String(nextKey || '');
       accountUid = String(nextUid || '');
+      rawEntries = [];
+      rawEntryByKey.clear();
       entries = [];
       mediaEntries = [];
       entryByKey.clear();
@@ -37870,6 +38148,31 @@
       meta = { bottomCursor: '', reachedEnd: false, loading: false, error: '', errorKind: '', homeRefresh: '' };
       version++;
       emit({ type: 'reset', version, feedKey, accountUid });
+    };
+
+    const refreshBlockedFilter = () => {
+      if (rawEntries.length === 0) return false;
+      const prevKeys = entries.map((e) => e.key);
+      rebuildVisibleProjections();
+      let changed = prevKeys.length !== entries.length;
+      if (!changed) {
+        for (let i = 0; i < prevKeys.length; i++) {
+          if (prevKeys[i] !== entries[i].key) {
+            changed = true;
+            break;
+          }
+        }
+      }
+      if (!changed) return false;
+      version++;
+      emit({
+        type: 'replace',
+        version,
+        appendedKeys: [],
+        updatedKeys: [],
+        meta,
+      });
+      return true;
     };
 
     // Entries and normalized records grow independently (a thread has several tweets).
@@ -37914,11 +38217,16 @@
       const acctChanged = u !== accountUid;
       const switched = k !== feedKey || acctChanged || mode === 'replace';
       let structuralChange = false;
-      let appendedKeys = [];
+      let needsRebuild = false;
+      const appendedKeys = [];
+      const updatedKeys = [];
+      const prevByKeyForPrepend = !switched && mode === 'prepend' ? new Map(rawEntryByKey) : null;
 
       if (switched) {
         feedKey = k;
         accountUid = u;
+        rawEntries = [];
+        rawEntryByKey.clear();
         entries = [];
         mediaEntries = [];
         entryByKey.clear();
@@ -37938,6 +38246,8 @@
       // A batch inserted after pins changes both order indexes, but the tweet
       // and action maps are still valid. Rebuild only the ordered projections.
       if (!switched && mode === 'prepend') {
+        rawEntries = [];
+        rawEntryByKey.clear();
         entries = [];
         mediaEntries = [];
         entryByKey.clear();
@@ -37973,28 +38283,61 @@
 
       for (const entry of normalizedEntries) {
         if (!entry || !entry.key || entry.promoted) continue;
-        if (entryByKey.has(entry.key)) continue;
-        entryByKey.set(entry.key, entry);
-        entryOrderByKey.set(entry.key, entries.length);
-        entries.push(entry);
-        appendedKeys.push(entry.key);
-        const tw = entry.tweetId ? tweetsById.get(entry.tweetId) : null;
-        let hasMedia = Boolean(tw && Array.isArray(tw.media) && tw.media.length > 0);
-        if (!hasMedia && entry.kind === 'thread' && Array.isArray(entry.threadTweetIds)) {
-          for (let ti = 0; ti < entry.threadTweetIds.length; ti++) {
-            const subTw = tweetsById.get(entry.threadTweetIds[ti]);
-            if (subTw && Array.isArray(subTw.media) && subTw.media.length > 0) {
-              hasMedia = true;
-              if (!entry.mediaTweetId) entry.mediaTweetId = subTw.id;
-              break;
+        const existingRaw = rawEntryByKey.get(entry.key);
+        if (existingRaw) {
+          if (isSameEntryShape(existingRaw, entry)) continue;
+          const nextEntry =
+            (Number(entry.layoutRevision) || 0) <= (Number(existingRaw.layoutRevision) || 0)
+              ? { ...entry, layoutRevision: (Number(existingRaw.layoutRevision) || 0) + 1 }
+              : entry;
+          const rawIdx = rawEntries.indexOf(existingRaw);
+          if (rawIdx !== -1) rawEntries[rawIdx] = nextEntry;
+          rawEntryByKey.set(nextEntry.key, nextEntry);
+          updatedKeys.push(nextEntry.key);
+          needsRebuild = true;
+          structuralChange = true;
+          continue;
+        }
+        if (prevByKeyForPrepend && prevByKeyForPrepend.has(entry.key)) {
+          const prevEntry = prevByKeyForPrepend.get(entry.key);
+          if (!isSameEntryShape(prevEntry, entry)) {
+            const bumped =
+              (Number(entry.layoutRevision) || 0) <= (Number(prevEntry.layoutRevision) || 0)
+                ? { ...entry, layoutRevision: (Number(prevEntry.layoutRevision) || 0) + 1 }
+                : entry;
+            rawEntryByKey.set(bumped.key, bumped);
+            rawEntries.push(bumped);
+            updatedKeys.push(bumped.key);
+            if (!isEntryBlockedAuthor(bumped)) {
+              entryByKey.set(bumped.key, bumped);
+              entryOrderByKey.set(bumped.key, entries.length);
+              entries.push(bumped);
+              if (entryHasMedia(bumped)) {
+                mediaOrderByKey.set(bumped.key, mediaEntries.length);
+                mediaEntries.push(bumped);
+              }
             }
+            structuralChange = true;
+            continue;
           }
         }
-        if (hasMedia) {
-          mediaOrderByKey.set(entry.key, mediaEntries.length);
-          mediaEntries.push(entry);
+        rawEntryByKey.set(entry.key, entry);
+        rawEntries.push(entry);
+        if (!isEntryBlockedAuthor(entry)) {
+          entryByKey.set(entry.key, entry);
+          entryOrderByKey.set(entry.key, entries.length);
+          entries.push(entry);
+          appendedKeys.push(entry.key);
+          if (entryHasMedia(entry)) {
+            mediaOrderByKey.set(entry.key, mediaEntries.length);
+            mediaEntries.push(entry);
+          }
+          structuralChange = true;
         }
-        structuralChange = true;
+      }
+
+      if (needsRebuild) {
+        rebuildVisibleProjections();
       }
 
       const nextMeta = {
@@ -38020,10 +38363,11 @@
           type: switched ? 'replace' : structuralChange ? mode : 'meta',
           version,
           appendedKeys,
+          updatedKeys,
           meta,
         });
       }
-      return { version, switched, appendedCount: appendedKeys.length, metaChanged };
+      return { version, switched, appendedCount: appendedKeys.length, updatedCount: updatedKeys.length, metaChanged };
     };
 
     const setViewerState = (tweetId, patch, { expectedVersion, busy = false } = {}) => {
@@ -38073,6 +38417,7 @@
 
     return {
       reset,
+      refreshBlockedFilter,
       syncSession,
       syncSnapshot,
       setViewerState,
@@ -38096,6 +38441,8 @@
       },
       dispose: () => {
         listeners.clear();
+        rawEntries = [];
+        rawEntryByKey.clear();
         entries = [];
         mediaEntries = [];
         entryByKey.clear();
@@ -39340,8 +39687,21 @@
     return null;
   }
 
-  function executeXwebRelayMutation(env, params, variables, timeoutMs = 15_000) {
+  function executeXwebRelayMutation(env, params, variables, timeoutMs = 15_000, opts = null) {
     return new Promise((resolve) => {
+      if (opts && opts.expectedAccountUid) {
+        if (!isWriteAccountStillActive(opts.expectedAccountUid, opts.expectedAccountGen)) {
+          resolve({
+            ok: false,
+            status: 0,
+            data: null,
+            dispatched: false,
+            accountMismatch: true,
+            error: t('err_acct_switched'),
+          });
+          return;
+        }
+      }
       if (!env || typeof env.getNetwork !== 'function') {
         resolve({ ok: false, status: 0, data: null, dispatched: false });
         return;
@@ -39363,7 +39723,7 @@
         } catch (_) {}
         resolve({ dispatched, ...res });
       };
-      const timer = setTimeout(() => done({ ok: false, status: 0, data: null, timeout: true }), timeoutMs);
+      const timer = setTimeout(() => done({ ok: false, status: 0, data: null, timeout: true, error: t('err_timeout') }), timeoutMs);
       try {
         const obs = net.execute(params, variables, {});
         if (!obs || typeof obs.subscribe !== 'function') {
@@ -39438,7 +39798,11 @@
   }
 
   async function sendViewerIntent(uid, id, field, wanted) {
-    if (String(getLoggedInUserId()) !== uid) return false;
+    const expectedAccountGen =
+      typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+        ? state.accountSwitchGeneration
+        : 0;
+    if (!isWriteAccountStillActive(uid, expectedAccountGen)) return false;
     const op = viewerActions[field][wanted ? 1 : 2];
     const xwebDef = DEFAULT_XWEB_ENGAGEMENT_OPS[op];
     const isOkPayload = (data) =>
@@ -39453,7 +39817,9 @@
           executeXwebRelayMutation(
             env,
             { id: queryId, name: opName, operationKind: 'mutation', metadata: {}, text: null },
-            { tweetId: id }
+            { tweetId: id },
+            15_000,
+            { expectedAccountUid: uid, expectedAccountGen }
           );
         const meta = state.likesQueryMeta?.[op];
         let queryId = (meta?.isXweb && meta.queryId) || xwebDef.queryId;
@@ -39462,7 +39828,7 @@
         if (!res.ok && res.status === 404) {
           if (state.likesQueryMeta?.[op]?.isXweb) delete state.likesQueryMeta[op];
           const healed = await scanXWebScriptsForQueryIds([xwebDef.opName], true);
-          if (String(getLoggedInUserId()) !== uid) return false;
+          if (!isWriteAccountStillActive(uid, expectedAccountGen)) return false;
           const nextQid = healed && healed[xwebDef.opName];
           if (nextQid && nextQid !== queryId) {
             queryId = nextQid;
@@ -39470,7 +39836,7 @@
             res = await runRelay(queryId, opName);
           }
         }
-        if (String(getLoggedInUserId()) !== uid) return false;
+        if (!isWriteAccountStillActive(uid, expectedAccountGen)) return false;
         if (res.ok && isOkPayload(res.data)) {
           syncRelayViewerStore(env, id, field, wanted);
           return true;
@@ -39480,6 +39846,7 @@
       }
     }
 
+    if (!isWriteAccountStillActive(uid, expectedAccountGen)) return false;
     // 2. Classic X (and fallback when Relay env is unavailable)
     const meta = state.likesQueryMeta?.[op];
     const captured = Boolean(meta?.queryId && meta.base);
@@ -39492,7 +39859,7 @@
       : field === 'retweeted'
         ? { [wanted ? 'tweet_id' : 'source_tweet_id']: id, dark_request: false }
         : { tweet_id: id };
-    const options = { method: 'POST', expectedAccountUid: uid };
+    const options = { method: 'POST', expectedAccountUid: uid, expectedAccountGen };
     if (queryId) {
       const result = await xApi(base + '/' + queryId + '/' + opName, {
         ...options, contentType: 'application/json', body: JSON.stringify({ variables, queryId }),
@@ -39893,29 +40260,48 @@
     const callTimelineFeedbackApi = async (fbAction, { undo = false } = {}) => {
       if (!fbAction) return { ok: false };
       const ownerUid = getLoggedInUserId();
+      const expectedAccountGen =
+        typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+          ? state.accountSwitchGeneration
+          : 0;
       const encodedReq = String(fbAction.encodedFeedbackRequest || '').trim();
       const rawUrl = String(fbAction.feedbackUrl || '').trim();
 
       if (encodedReq && isNewXWebFrontend()) {
+        if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+          return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
+        }
         const env = findLiveRelayEnvForAction();
         if (env) {
           const runFbMut = async (qid) =>
             executeXwebRelayMutation(
               env,
               { id: qid, name: 'feedbackContextApplyMutation', operationKind: 'mutation', metadata: {}, text: null },
-              { encodedFeedbackRequest: encodedReq, undo: Boolean(undo) }
+              { encodedFeedbackRequest: encodedReq, undo: Boolean(undo) },
+              15_000,
+              ownerUid ? { expectedAccountUid: ownerUid, expectedAccountGen } : null
             );
-          let qid = '_RwW3rlRHIrKcaLlyDQJTw';
+          const fbMeta = state.likesQueryMeta?.feedbackContextApplyMutation;
+          let qid = (fbMeta && fbMeta.isXweb && fbMeta.queryId) || '_RwW3rlRHIrKcaLlyDQJTw';
           let res = await runFbMut(qid);
           if (!res.ok && res.status === 404) {
+            if (state.likesQueryMeta?.feedbackContextApplyMutation?.isXweb) {
+              delete state.likesQueryMeta.feedbackContextApplyMutation;
+            }
             const healed = await scanXWebScriptsForQueryIds(['feedbackContextApplyMutation'], true);
+            if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+              return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
+            }
             if (healed && healed.feedbackContextApplyMutation && healed.feedbackContextApplyMutation !== qid) {
               qid = healed.feedbackContextApplyMutation;
               res = await runFbMut(qid);
             }
           }
-          if (ownerUid && getLoggedInUserId() !== ownerUid) {
+          if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
             return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
+          }
+          if (res.accountMismatch) {
+            return { ok: false, accountMismatch: true, error: res.error || t('err_acct_switched') };
           }
           if (res.ok && !hasGraphqlErrors(res.data)) return { ok: true, transport: 'graphql' };
           if (res.dispatched && res.status !== 404) {
@@ -39924,6 +40310,9 @@
         }
       }
 
+      if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+        return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
+      }
       if (!rawUrl) return { ok: false };
       const isXweb = isNewXWebFrontend();
       let endpoint = '';
@@ -39943,6 +40332,7 @@
         contentType: 'application/x-www-form-urlencoded;charset=UTF-8',
         body: params.toString(),
         expectedAccountUid: ownerUid,
+        expectedAccountGen,
       });
       if (r.accountMismatch) return { ok: false, accountMismatch: true, error: r.error };
       const bizErr =
@@ -39954,10 +40344,17 @@
       }
       return { ok: true, status: r.status, transport: 'rest' };
     };
-    const callDeleteTweetApi = async (tweetId) => {
+    const callDeleteTweetApi = async (tweetId, expectedAccountUid = '') => {
       const id = String(tweetId || '');
-      const ownerUid = getLoggedInUserId();
+      const ownerUid = String(expectedAccountUid || getLoggedInUserId() || '');
+      const expectedAccountGen =
+        typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+          ? state.accountSwitchGeneration
+          : 0;
       if (!/^\d+$/.test(id)) return { ok: false };
+      if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+        return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
+      }
       if (isNewXWebFrontend()) {
         const env = findLiveRelayEnvForAction();
         if (env) {
@@ -39965,26 +40362,45 @@
             executeXwebRelayMutation(
               env,
               { id: qid, name: 'deleteTweetMutation', operationKind: 'mutation', metadata: {}, text: null },
-              { tweetId: id }
+              { tweetId: id },
+              15_000,
+              ownerUid ? { expectedAccountUid: ownerUid, expectedAccountGen } : null
             );
-          let qid = '6DqoQrCrai4VWFRVzm9pDg';
+          const delMeta = state.likesQueryMeta?.deleteTweetMutation;
+          let qid = (delMeta && delMeta.isXweb && delMeta.queryId) || '6DqoQrCrai4VWFRVzm9pDg';
           let res = await runDel(qid);
           if (!res.ok && res.status === 404) {
+            if (state.likesQueryMeta?.deleteTweetMutation?.isXweb) {
+              delete state.likesQueryMeta.deleteTweetMutation;
+            }
             const healed = await scanXWebScriptsForQueryIds(['deleteTweetMutation'], true);
+            if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+              return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
+            }
             if (healed && healed.deleteTweetMutation && healed.deleteTweetMutation !== qid) {
               qid = healed.deleteTweetMutation;
               res = await runDel(qid);
             }
           }
+          if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+            return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
+          }
+          if (res.accountMismatch) {
+            return { ok: false, accountMismatch: true, error: res.error || t('err_acct_switched') };
+          }
           if (res.ok && !hasGraphqlErrors(res.data)) return { ok: true };
-          if (res.dispatched && res.status !== 404) return { ok: false, status: res.status };
+          if (res.dispatched && res.status !== 404) return { ok: false, status: res.status, error: res.error || '' };
         }
+      }
+      if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+        return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
       }
       const r = await xApi(`${location.origin}/i/api/1.1/statuses/destroy/${encodeURIComponent(id)}.json`, {
         method: 'POST',
         contentType: 'application/x-www-form-urlencoded',
         body: `id=${encodeURIComponent(id)}`,
         expectedAccountUid: ownerUid,
+        expectedAccountGen,
       });
       if (r.accountMismatch) return { ok: false, accountMismatch: true, error: r.error };
       return { ok: Boolean(r.ok), status: r.status, error: r.error || '' };
@@ -40026,7 +40442,7 @@
                 if (inFlightFeedbackKeys.has(delKey)) return;
                 inFlightFeedbackKeys.add(delKey);
                 try {
-                  const res = await callDeleteTweetApi(targetTweet.id);
+                  const res = await callDeleteTweetApi(targetTweet.id, actCtx.accountUid);
                   if (res && res.ok) {
                     if (actCtx.accountUid && getLoggedInUserId() !== actCtx.accountUid) return;
                     try {
@@ -40329,19 +40745,33 @@
         const mediaList = targetTweet.media;
         const preferred =
           mediaIndex >= 0 && mediaIndex < mediaList.length ? mediaList[mediaIndex] : null;
-        let videoIdx = preferred && preferred.type === 'video' ? mediaIndex : -1;
-        if (videoIdx < 0) videoIdx = mediaList.findIndex((m) => m && m.type === 'video');
-        let photoIdx = preferred && preferred.type === 'photo' ? mediaIndex : -1;
-        if (photoIdx < 0) photoIdx = mediaList.findIndex((m) => m && m.type === 'photo');
+        let selectedType = '';
+        let selectedIdx = -1;
+        if (preferred && (preferred.type === 'video' || preferred.type === 'photo')) {
+          selectedType = preferred.type;
+          selectedIdx = mediaIndex;
+        } else {
+          const videoIdx = mediaList.findIndex((m) => m && m.type === 'video');
+          if (videoIdx >= 0) {
+            selectedType = 'video';
+            selectedIdx = videoIdx;
+          } else {
+            const photoIdx = mediaList.findIndex((m) => m && m.type === 'photo');
+            if (photoIdx >= 0) {
+              selectedType = 'photo';
+              selectedIdx = photoIdx;
+            }
+          }
+        }
 
-        if (videoIdx >= 0) {
-          const mediaUrl = `${cleanUrl}/video/${videoIdx + 1}`;
+        if (selectedType === 'video' && selectedIdx >= 0) {
+          const mediaUrl = `${cleanUrl}/video/${selectedIdx + 1}`;
           items.push({
             icon: ICONS.xwebEditPlus,
             label: t('masonry_post_video'),
             onSelect: () => navigate(`/compose/post?${new URLSearchParams({ media_url: mediaUrl }).toString()}`),
           });
-          const dlBundle = buildDownloadBundle(targetTweet, videoIdx);
+          const dlBundle = buildDownloadBundle(targetTweet, selectedIdx);
           if (dlBundle) {
             items.push({
               icon: isXweb ? ICONS.xwebDownload : ICONS.download,
@@ -40349,8 +40779,8 @@
               onSelect: () => runMediaDownload(null, dlBundle, '16.5px'),
             });
           }
-        } else if (photoIdx >= 0) {
-          const mediaUrl = `${cleanUrl}/photo/${photoIdx + 1}`;
+        } else if (selectedType === 'photo' && selectedIdx >= 0) {
+          const mediaUrl = `${cleanUrl}/photo/${selectedIdx + 1}`;
           items.push({
             icon: ICONS.xwebEditPlus,
             label: t('masonry_post_photo'),
@@ -40529,8 +40959,12 @@
         pauseVideo(v, { byUser: false });
       }
       if (playingVideo && playingVideo !== except) {
-        playSeq++;
-        playingVideo = null;
+        if (!isVideoProtectedFromRelease(playingVideo)) {
+          pauseVideo(playingVideo, { byUser: false });
+        } else {
+          playSeq++;
+          playingVideo = null;
+        }
       }
     };
 
@@ -40628,6 +41062,17 @@
         }
       }
       const auto = canAutoplay();
+      if (manualVideo) {
+        const mSt = registered.get(manualVideo);
+        if (!mSt || !manualVideo.isConnected) {
+          manualVideo = null;
+        } else if (!isVideoProtectedFromRelease(manualVideo)) {
+          const mScore = computeInlineLikesVideoViewportScore(manualVideo, { activeVideo: playingVideo, manualVideo });
+          if (!(mScore.ratio > 0)) {
+            manualVideo = null;
+          }
+        }
+      }
       const manager = { activeVideo: playingVideo, manualVideo };
       const visible = [];
       const visibleWarm = new Set();
@@ -40669,8 +41114,14 @@
         if (farOffscreen) detachSource(v);
       }
       const candidate = visible[0]?.v;
-      if (candidate && candidate !== playingVideo) {
-        playVideo(candidate, { source: candidate === manualVideo ? 'manual' : 'auto' });
+      if (candidate) {
+        if (candidate !== playingVideo) {
+          playVideo(candidate, { source: candidate === manualVideo ? 'manual' : 'auto' });
+        } else {
+          pauseAll({ except: candidate });
+        }
+      } else {
+        pauseAll();
       }
       for (const v of prewarmTargets) if (v !== candidate) attachSource(v, { preload: 'metadata' });
       evictIfOverBudget(candidate || playingVideo);
@@ -40965,6 +41416,7 @@
     let assembled = '';
     const mergedEntities = { urls: [], hashtags: [], symbols: [], user_mentions: [], timestamps: [] };
     let hasEntities = false;
+    let hasError = false;
     let errCode = 0;
     let errMsg = '';
     for (let i = 0; i < lines.length; i++) {
@@ -40978,6 +41430,7 @@
       }
       if (!obj || typeof obj !== 'object') continue;
       if (obj.error && typeof obj.error === 'object') {
+        hasError = true;
         errCode = Number(obj.error.code) || errCode;
         errMsg = String(obj.error.message || errMsg || '');
         continue;
@@ -40994,6 +41447,9 @@
           }
         }
       }
+    }
+    if (hasError) {
+      return { ok: false, errorCode: errCode, errorMessage: errMsg || 'Translation error' };
     }
     const clean = assembled.trim();
     if (!clean) {
@@ -41014,6 +41470,7 @@
     const entries = new Map(); // tweetId -> state
     const inflight = new Map(); // reqKey -> Promise
     const listeners = new Map(); // tweetId -> Set<fn>
+    const activeControllers = new Set();
     const waitQueue = [];
     let activeCount = 0;
     let generation = 0;
@@ -41187,6 +41644,7 @@
         const entry = {
           exec: () => {
             if (settled) return;
+            const slotGen = generation;
             activeCount++;
             Promise.resolve()
               .then(task)
@@ -41201,9 +41659,11 @@
                 }
               )
               .finally(() => {
-                activeCount = Math.max(0, activeCount - 1);
-                const next = waitQueue.shift();
-                if (next) next.exec();
+                if (slotGen === generation) {
+                  activeCount = Math.max(0, activeCount - 1);
+                  const next = waitQueue.shift();
+                  if (next) next.exec();
+                }
               });
           },
           cancel: () => {
@@ -41216,13 +41676,15 @@
         else waitQueue.push(entry);
       });
 
-    const defaultRequestTranslation = async ({ tweetId, dstLang, expectedAccountUid }) => {
+    const defaultRequestTranslation = async ({ tweetId, dstLang, expectedAccountUid, signal }) => {
       const result = await xApi('https://api.x.com/2/grok/translation.json', {
         method: 'POST',
         contentType: 'application/json',
         body: JSON.stringify({ content_type: 'POST', id: String(tweetId), dst_lang: String(dstLang) }),
         parseJson: false,
+        readText: true,
         timeoutMs: 15_000,
+        signal,
         expectedAccountUid,
       });
       if (!result.ok) {
@@ -41234,7 +41696,12 @@
           error: result.error || 'Request failed',
         };
       }
-      const rawText = result.res && typeof result.res.text === 'function' ? await result.res.text() : '';
+      const rawText =
+        typeof result.rawText === 'string'
+          ? result.rawText
+          : result.res && typeof result.res.text === 'function'
+            ? await result.res.text()
+            : '';
       const parsed = parseGrokTranslationNdjson(rawText);
       if (!parsed.ok) {
         return { ok: false, status: result.status || 200, error: parsed.errorMessage || 'Empty translation' };
@@ -41307,10 +41774,20 @@
           return false;
         }
         let res = null;
+        const reqCtrl = typeof AbortController === 'function' ? new AbortController() : null;
+        if (reqCtrl) activeControllers.add(reqCtrl);
         try {
-          res = await reqFn({ tweetId: tid, dstLang: targetLang, expectedAccountUid: uid, tweet });
+          res = await reqFn({
+            tweetId: tid,
+            dstLang: targetLang,
+            expectedAccountUid: uid,
+            tweet,
+            signal: reqCtrl ? reqCtrl.signal : undefined,
+          });
         } catch (err) {
           res = { ok: false, error: String(err || '') };
+        } finally {
+          if (reqCtrl) activeControllers.delete(reqCtrl);
         }
         if (gen !== generation || String(getAccountUid() || '') !== uid) return false;
         if (res && res.rateLimitedUntil && res.rateLimitedUntil > Date.now()) {
@@ -41412,6 +41889,13 @@
 
     const reset = () => {
       generation++;
+      activeCount = 0;
+      for (const ctrl of Array.from(activeControllers)) {
+        try {
+          ctrl.abort();
+        } catch (_) {}
+      }
+      activeControllers.clear();
       entries.clear();
       inflight.clear();
       const pending = waitQueue.splice(0, waitQueue.length);
@@ -43110,14 +43594,26 @@
     return { ok: true, parsed };
   }
 
-  async function postInlineReplyTweet({ replyToTweetId, text, expectedAccountUid = '' }) {
+  async function postInlineReplyTweet({ replyToTweetId, text, expectedAccountUid = '', expectedAccountGen }) {
     const bodyText = String(text || '').trim();
     const targetId = String(replyToTweetId || '').trim();
     if (!bodyText || !targetId) return { ok: false };
-    const uid = expectedAccountUid || getLoggedInUserId() || '';
+    const uid = String(expectedAccountUid || getLoggedInUserId() || '');
     if (!uid) return { ok: false };
+    const acctGen =
+      typeof expectedAccountGen === 'number'
+        ? expectedAccountGen
+        : typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+          ? state.accountSwitchGeneration
+          : 0;
+    if (!isWriteAccountStillActive(uid, acctGen)) {
+      return { ok: false, status: 0, accountMismatch: true, error: t('err_acct_switched') };
+    }
 
-    const sendXweb = async () => {
+    const sendXweb = async ({ allowHttpOn404 = false } = {}) => {
+      if (!isWriteAccountStillActive(uid, acctGen)) {
+        return { ok: false, status: 0, accountMismatch: true, error: t('err_acct_switched') };
+      }
       const meta = state.likesQueryMeta && state.likesQueryMeta.CreateTweet;
       const queryId =
         (meta && meta.isXweb && meta.queryId) || DEFAULT_XWEB_CREATE_TWEET_GQL_ID;
@@ -43138,23 +43634,41 @@
       // (direct xApi without them is rejected by X with fake code 344 daily-limit error).
       const env = findLiveRelayEnvForAction();
       if (env) {
+        if (!isWriteAccountStillActive(uid, acctGen)) {
+          return { ok: false, status: 0, accountMismatch: true, error: t('err_acct_switched') };
+        }
         const relayRes = await executeXwebRelayMutation(
           env,
           { id: queryId, name: 'CreateTweet', operationKind: 'mutation', metadata: {}, text: null },
-          variables
+          variables,
+          15_000,
+          { expectedAccountUid: uid, expectedAccountGen: acctGen }
         );
-        if (relayRes.ok || (relayRes.status && relayRes.status !== 404)) return relayRes;
+        if (relayRes.accountMismatch) return relayRes;
+        if (relayRes.ok) return relayRes;
+        // Never replay an already-dispatched ambiguous/timed-out/rejected write over HTTP fallback.
+        if (
+          (relayRes.dispatched && relayRes.status !== 404) ||
+          (relayRes.status && relayRes.status !== 404) ||
+          (relayRes.status === 404 && !allowHttpOn404)
+        ) {
+          return relayRes;
+        }
       }
       let res = null;
       for (let attempt = 0; attempt < 4; attempt++) {
+        if (!isWriteAccountStillActive(uid, acctGen)) {
+          return { ok: false, status: 0, accountMismatch: true, error: t('err_acct_switched') };
+        }
         res = await xApi(`${base}/${queryId}/CreateTweet`, {
           method: 'POST',
           contentType: 'application/json',
           body: JSON.stringify({ variables, queryId }),
           timeoutMs: 15_000,
           expectedAccountUid: uid,
+          expectedAccountGen: acctGen,
         });
-        if (res.ok || res.status !== 422) break;
+        if (res.accountMismatch || res.ok || res.status !== 422) break;
         const missing = extractMissingRelayVarsFrom422(res, variables, { allowGenericVars: true });
         if (!missing) break;
         Object.assign(variables, missing);
@@ -43164,6 +43678,9 @@
     };
 
     const sendClassic = async (forceRescan) => {
+      if (!isWriteAccountStillActive(uid, acctGen)) {
+        return { ok: false, status: 0, accountMismatch: true, error: t('err_acct_switched') };
+      }
       if (forceRescan) scanWebpackForLikesQueryIds(true);
       const meta = state.likesQueryMeta && state.likesQueryMeta.CreateTweet;
       const queryId =
@@ -43190,23 +43707,40 @@
         body: JSON.stringify({ variables, features: featuresObj, queryId }),
         timeoutMs: 15_000,
         expectedAccountUid: uid,
+        expectedAccountGen: acctGen,
       });
     };
 
     const preferXweb =
       isNewXWebFrontend() || Boolean(state.likesQueryMeta?.CreateTweet?.isXweb);
-    let r = preferXweb ? await sendXweb() : await sendClassic(false);
-    if (!r.ok && r.status === 404) {
+    let r = preferXweb ? await sendXweb({ allowHttpOn404: false }) : await sendClassic(false);
+    if (r && !r.ok && r.status === 404 && !r.accountMismatch) {
+      if (!isWriteAccountStillActive(uid, acctGen)) {
+        return { ok: false, status: 0, accountMismatch: true, error: t('err_acct_switched') };
+      }
       if (preferXweb) {
         if (state.likesQueryMeta?.CreateTweet?.isXweb) delete state.likesQueryMeta.CreateTweet;
         const healed = await scanXWebScriptsForQueryIds(['CreateTweet'], true);
-        if (healed && healed.CreateTweet) r = await sendXweb();
+        if (!isWriteAccountStillActive(uid, acctGen)) {
+          return { ok: false, status: 0, accountMismatch: true, error: t('err_acct_switched') };
+        }
+        if (healed && healed.CreateTweet) r = await sendXweb({ allowHttpOn404: true });
       } else {
         r = await sendClassic(true);
       }
     }
     if (!r || !r.ok || !r.data || hasGraphqlErrors(r.data)) {
-      return { ok: false, status: (r && r.status) || 0 };
+      return {
+        ok: false,
+        status: (r && r.status) || 0,
+        accountMismatch: Boolean(r && r.accountMismatch),
+        timeout: Boolean(r && r.timeout),
+        dispatched: Boolean(r && r.dispatched),
+        error:
+          (r && r.accountMismatch && (r.error || t('err_acct_switched'))) ||
+          (r && r.timeout && (r.error || t('err_timeout'))) ||
+          '',
+      };
     }
     const rawCreated = r.data?.data?.create_tweet?.tweet_results?.result || null;
     const created = rawCreated ? convertRawDetailTweet(rawCreated, { trimReplyPrefix: true }) : null;
@@ -43669,7 +44203,7 @@
           hideHoverTooltip();
           actions.openPopover(
             shareBtn,
-            actions.buildShareMenuItems(tweet, { navigate: navigateAndClose, mediaIndex }),
+            actions.buildShareMenuItems(tweet, { navigate: navigateAndClose, mediaIndex: currentMediaIdx }),
             { align: 'end' }
           );
         });
@@ -44473,7 +45007,7 @@
         composer.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       };
 
-      const buildReplyItemEl = (item, hasConnectorBelow) => {
+      const buildReplyItemEl = (item, hasConnectorBelow, registerCleanup = null) => {
         const rTw = item.tweet;
         const rV = item.viewer || {
           favorited: false,
@@ -44558,7 +45092,7 @@
           showBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             revealTweet(rTw);
-            const nextRow = buildReplyItemEl(item, hasConnectorBelow);
+            const nextRow = buildReplyItemEl(item, hasConnectorBelow, registerCleanup);
             row.replaceWith(nextRow);
           });
           mask.append(msg, showBtn);
@@ -44572,7 +45106,8 @@
               navigate: navigateAndClose,
             });
             if (rTb) {
-              sessionCleanups.push(rTb.destroy);
+              if (registerCleanup) registerCleanup(rTb.destroy);
+              else sessionCleanups.push(rTb.destroy);
               mainCol.appendChild(rTb.el);
             }
           }
@@ -44603,7 +45138,11 @@
             mainCol.appendChild(
               cardRenderer.buildQuote(rTw, navigateAndClose, true, {
                 entryKey: currentEntryKey,
-                registerTextBlock: (tb) => tb && sessionCleanups.push(tb.destroy),
+                registerTextBlock: (tb) => {
+                  if (!tb) return;
+                  if (registerCleanup) registerCleanup(tb.destroy);
+                  else sessionCleanups.push(tb.destroy);
+                },
               })
             );
           }
@@ -44793,14 +45332,39 @@
       };
 
       const mountedReplyThreads = new Map(); // threadId -> el
+      const replyThreadCleanups = new Map(); // threadId -> Array<fn>
       let repliesStatusEl = null;
 
+      const flushReplyThreadCleanups = (threadId) => {
+        const fns = replyThreadCleanups.get(threadId);
+        if (!fns) return;
+        replyThreadCleanups.delete(threadId);
+        for (let i = 0; i < fns.length; i++) {
+          try {
+            fns[i]();
+          } catch (_) {}
+        }
+      };
+
+      const flushAllReplyCleanups = () => {
+        for (const id of Array.from(replyThreadCleanups.keys())) {
+          flushReplyThreadCleanups(id);
+        }
+      };
+      sessionCleanups.push(flushAllReplyCleanups);
+
       const buildReplyThreadEl = (th) => {
+        flushReplyThreadCleanups(th.id);
+        const cleanups = [];
+        replyThreadCleanups.set(th.id, cleanups);
+        const registerCleanup = (fn) => {
+          if (typeof fn === 'function') cleanups.push(fn);
+        };
         const thEl = document.createElement('div');
         thEl.className = 'xenh-mlb-reply-thread';
         for (let ii = 0; ii < th.items.length; ii++) {
           const hasMoreBelow = ii < th.items.length - 1 || Boolean(th.moreCursor);
-          thEl.appendChild(buildReplyItemEl(th.items[ii], hasMoreBelow));
+          thEl.appendChild(buildReplyItemEl(th.items[ii], hasMoreBelow, registerCleanup));
         }
         if (th.moreCursor && th.moreCursor.value) {
           const subBtn = document.createElement('button');
@@ -44862,6 +45426,7 @@
       const renderRepliesDom = ({ fullReset = false, prependedThread = null } = {}) => {
         if (!overlay || !repliesBox.isConnected) return;
         if (fullReset) {
+          flushAllReplyCleanups();
           mountedReplyThreads.clear();
           repliesBox.replaceChildren();
           repliesStatusEl = null;
@@ -45051,6 +45616,10 @@
         const textVal = compInput.value.trim();
         if (!textVal) return;
         const submittedUid = getLoggedInUserId() || '';
+        const submittedAccountGen =
+          typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+            ? state.accountSwitchGeneration
+            : 0;
         const submittedTargetId = replyTarget.id || tweet.id;
         replySending = true;
         syncComposerUi();
@@ -45058,6 +45627,7 @@
           replyToTweetId: submittedTargetId,
           text: textVal,
           expectedAccountUid: submittedUid,
+          expectedAccountGen: submittedAccountGen,
         });
         if (res && res.ok) {
           // Always bust cached TweetDetail even if the user closed the lightbox mid-request
@@ -45094,7 +45664,7 @@
           showToast(t('masonry_lb_reply_sent'));
         } else {
           syncComposerUi();
-          showToast(t('masonry_lb_reply_fail'));
+          showToast((res && res.error) || t('masonry_lb_reply_fail'));
         }
       };
 
@@ -47153,11 +47723,32 @@
           }
           reflowLayout({ reason: 'replace', force: true, preserveAnchor: false, paintNow: true });
         } else if (ev.type === 'prepend') {
+          if (Array.isArray(ev.updatedKeys) && ev.updatedKeys.length > 0) {
+            for (let ui = 0; ui < ev.updatedKeys.length; ui++) {
+              const uk = ev.updatedKeys[ui];
+              pendingMeasures.delete(uk);
+              const uEntry = store.getEntry(uk);
+              if (uEntry) layout.invalidate(uEntry);
+              const curCard = mountedCards.get(uk);
+              if (curCard) destroyCard(uk, curCard);
+            }
+          }
           lastRenderedStoreVersion = store.getVersion();
           reflowLayout({ reason: 'prepend', force: true, preserveAnchor: true });
         } else if (ev.type === 'append') {
+          const hasUpdates = Array.isArray(ev.updatedKeys) && ev.updatedKeys.length > 0;
+          if (hasUpdates) {
+            for (let ui = 0; ui < ev.updatedKeys.length; ui++) {
+              const uk = ev.updatedKeys[ui];
+              pendingMeasures.delete(uk);
+              const uEntry = store.getEntry(uk);
+              if (uEntry) layout.invalidate(uEntry);
+              const curCard = mountedCards.get(uk);
+              if (curCard) destroyCard(uk, curCard);
+            }
+          }
           lastRenderedStoreVersion = store.getVersion();
-          reflowLayout({ reason: 'append', force: false, preserveAnchor: false });
+          reflowLayout({ reason: 'append', force: hasUpdates, preserveAnchor: hasUpdates });
         } else if (ev.type === 'meta') {
           lastRenderedStoreVersion = store.getVersion();
           syncFooter();
@@ -49597,14 +50188,15 @@
           }
         } else if (targetFeedKey && timelineSessions.has(targetFeedKey)) {
           undoSnap = removeFromSession(timelineSessions.get(targetFeedKey));
-        } else if (activeMode === 'timeline' && activeTimelineCtx) {
+        } else if (!ctx.mode && activeMode === 'timeline' && activeTimelineCtx) {
           undoSnap = removeFromSession(timelineSessions.get(activeTimelineCtx.feedKey));
         }
 
-        if (
-          (actionKind === 'delete' || ctx.mode === 'likes' || activeMode === 'likes') &&
-          Array.isArray(state.inlineLikes.items)
-        ) {
+        const shouldUpdateInlineLikes =
+          actionKind === 'delete' ||
+          ctx.mode === 'likes' ||
+          (!ctx.mode && !ctx.feedKey && activeMode === 'likes');
+        if (shouldUpdateInlineLikes && Array.isArray(state.inlineLikes.items)) {
           const before = state.inlineLikes.items.length;
           state.inlineLikes.items = state.inlineLikes.items.filter(
             (it) => it && String(it.tweetId || '') !== tid
@@ -49999,16 +50591,47 @@
       const newPinned = [];
       for (let i = 0; i < parsed.items.length; i++) {
         const norm = filterNormForDismissals(sess.feedKey, parsed.items[i]);
-        if (!norm) continue;
+        if (!norm || !norm.entry || !norm.entry.key) continue;
         const ids = collectNormTweetIds(norm);
         if (ids.length === 0 || ids.every((id) => sess.seenIds.has(id))) continue;
-        for (let k = 0; k < ids.length; k++) sess.seenIds.add(ids[k]);
-        if (norm.entry && norm.entry.pinned && sess.entries.length > 0) {
+        const existingIdx = sess.entries.findIndex((e) => e && e.key === norm.entry.key);
+        if (existingIdx !== -1) {
+          const prevEntry = sess.entries[existingIdx];
+          let mergedEntry = norm.entry;
+          if (
+            prevEntry.kind === 'thread' &&
+            norm.entry.kind === 'thread' &&
+            Array.isArray(prevEntry.threadTweetIds) &&
+            Array.isArray(norm.entry.threadTweetIds)
+          ) {
+            const normSet = new Set(norm.entry.threadTweetIds);
+            const missingPrev = prevEntry.threadTweetIds.filter((tid) => !normSet.has(tid));
+            if (missingPrev.length > 0) {
+              mergedEntry = {
+                ...norm.entry,
+                threadTweetIds: [...missingPrev, ...norm.entry.threadTweetIds],
+              };
+            }
+          }
+          mergedEntry = {
+            ...mergedEntry,
+            pinned: Boolean(prevEntry.pinned || mergedEntry.pinned),
+            layoutRevision: (Number(prevEntry.layoutRevision) || 0) + 1,
+          };
+          sess.entries[existingIdx] = mergedEntry;
+          appendNormTweetsAndViewers(sess, norm);
+          sess.orderVersion = (sess.orderVersion || 0) + 1;
+          for (let k = 0; k < ids.length; k++) sess.seenIds.add(ids[k]);
+          added++;
+          continue;
+        }
+        if (norm.entry.pinned && sess.entries.length > 0) {
           newPinned.push(norm);
         } else {
           sess.entries.push(norm.entry);
           appendNormTweetsAndViewers(sess, norm);
         }
+        for (let k = 0; k < ids.length; k++) sess.seenIds.add(ids[k]);
         added++;
       }
       if (added > 0) {
@@ -50243,7 +50866,22 @@
         for (let i = 0; i < 80; i++) {
           await new Promise(resolve => setTimeout(resolve, i === 0 ? 60 : 150));
           if (!owns(sess, epoch) || !sess.loading) return;
-          const next = relayTimelineFor(section);
+          let next = relayTimelineFor(liveSection);
+          if (!next || next.id !== adapter.id) {
+            const primary = getPrimaryColumn() || document.querySelector('main');
+            const refound =
+              primary && activeTimelineCtx?.route
+                ? findMasonryTimelineSection(primary, activeTimelineCtx.route.kind)
+                : null;
+            if (refound?.nativeSec) {
+              const nextAdapter = relayTimelineFor(refound.nativeSec);
+              if (nextAdapter && nextAdapter.id === adapter.id) {
+                liveSection = refound.nativeSec;
+                if (activeTimelineCtx) activeTimelineCtx.nativeSec = liveSection;
+                next = nextAdapter;
+              }
+            }
+          }
           if (!next || next.id !== adapter.id) break;
           const nextMeasure = measureRelayTimelineState(next.source, next.record.entries.__refs, sess.relayMeasure);
           const rawContentAdded = Math.max(
@@ -52745,6 +53383,8 @@
         }
       } else if (changedKey === 'profileLikesAutoplayVideos') {
         if (view.isMounted()) media.scheduleEvaluate({ immediate: true });
+      } else if (changedKey === 'hideBlockedTweetsInDom' || changedKey === 'all') {
+        store.refreshBlockedFilter();
       }
     };
 
@@ -52752,6 +53392,7 @@
       isActiveForLikes,
       wantsRouteMasonry,
       viewerRevision: store.revision,
+      refreshBlockedFilter: () => store.refreshBlockedFilter(),
       syncAllMuteState: (muted) => media.syncAllMuteState(muted),
       toggleLegacy: (model, kind, render) =>
         actions.queue.toggle(model.tweetId, kind === 'Like' ? 'favorited' : 'bookmarked', model, render),

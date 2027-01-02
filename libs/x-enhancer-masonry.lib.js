@@ -6,7 +6,7 @@
 // @name:ko            X (Twitter) 실용 확장 스위트 — 메이슨리 보기 라이브러리
 // @name:es            X (Twitter) Suite de Mejoras — Biblioteca Vista Masonry
 // @namespace          https://greasyfork.org/users/1672847
-// @version            3.5.1
+// @version            3.5.2
 // @description        Companion Masonry View module for X (Twitter) Enhancer Suite. Loaded via @require and not meant to be installed standalone.
 // @description:zh-CN  X (Twitter) 实用增强套件配套的瀑布视图模块，通过 @require 加载，无需单独安装。
 // @description:zh-TW  X (Twitter) 實用增強套件配套的瀑布檢視模組，透過 @require 載入，無需單獨安裝。
@@ -23,7 +23,7 @@ const __XENH_MASONRY_LIB_PRIVATE__ = (function () {
 'use strict';
 
 const LIB_API_VERSION = 1;
-const LIB_VERSION = '3.5.1';
+const LIB_VERSION = '3.5.2';
 
 function buildMasonryCss() {
     return `

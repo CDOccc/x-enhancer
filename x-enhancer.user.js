@@ -16631,6 +16631,7 @@
         flex: 1 0 auto !important;
       }
       html.xenh-masonry-scroll-lock div[data-xenh-masonry-scroller="1"] main:not([role]) {
+        align-items: stretch !important;
         min-height: 100vh !important;
         height: auto !important;
         max-height: none !important;
@@ -16707,10 +16708,12 @@
       }
       html.xenh-masonry-wide-std main:not([role]) div[data-xenh-masonry-ancestor="1"],
       html.xenh-masonry-wide-std main:not([role]) div:has(#xenh-masonry-host),
-      html.xenh-masonry-wide-std main:not([role]) div:has(> #xenh-profile-likes-feed) {
+      html.xenh-masonry-wide-std main:not([role]) div:has(> #xenh-profile-likes-feed),
+      html.xenh-masonry-wide-std main:not([role]) #xenh-masonry-host {
         width: 100% !important;
         max-width: none !important;
         min-width: 0 !important;
+        align-self: stretch !important;
       }
       html.xenh-masonry-wide-std:not(.xenh-masonry-stacked) header[role="banner"] {
         flex: 1 0 var(--xenh-masonry-left-w, 275px) !important;
@@ -16768,7 +16771,7 @@
       html.xenh-masonry-wide-std main:not([role]) :is(
         form:has(textarea, [contenteditable="true"]),
         a[href$="/header_photo"]:not([data-xenh-cp-banner="1"]),
-        a[href$="/header_photo"]:not([data-xenh-cp-banner="1"]) ~ div:not(:has(section, [role="tablist"], #xenh-masonry-host, #xenh-profile-likes-feed)):not([data-xenh-cp-info-outer="1"]):not([data-xenh-cp-cta="1"])
+        a[href$="/header_photo"]:not([data-xenh-cp-banner="1"]) ~ div:not(#xenh-masonry-host):not(#xenh-profile-likes-feed):not(:has(section, [role="tablist"], #xenh-masonry-host, #xenh-profile-likes-feed)):not([data-xenh-cp-info-outer="1"]):not([data-xenh-cp-cta="1"])
       ):not(article *, section *, #xenh-masonry-host *, #xenh-profile-likes-feed *),
       html.xenh-masonry-wide-std main:not([role]) [data-xenh-masonry-profile-hdr="1"]:not([data-xenh-cp-classic="1"]):not([data-xenh-cp-container="1"]),
       html.xenh-masonry-wide-std [data-testid="primaryColumn"] [data-xenh-masonry-profile-hdr="1"]:not([data-xenh-cp-classic="1"]):not([data-xenh-cp-container="1"]),
@@ -17444,7 +17447,16 @@
         padding-inline-end: calc(12px * var(--x-sidebar-expanded, 1)) !important;
       }
 
-      /* Masonry Root & Footer Button */
+      /* Masonry Host, Root & Footer Button */
+      #xenh-masonry-host {
+        display: block !important;
+        width: 100% !important;
+        max-width: none !important;
+        min-width: 0 !important;
+        align-self: stretch !important;
+        justify-self: stretch !important;
+        box-sizing: border-box !important;
+      }
       .xenh-masonry-root {
         --xenh-text: var(--mc-text);
         --xenh-muted: var(--mc-muted);
@@ -18771,6 +18783,9 @@
       }
       .xenh-mc-skeleton {
         width: 100%;
+        min-width: 0;
+        align-self: stretch;
+        box-sizing: border-box;
         display: grid;
         grid-template-columns: repeat(var(--mc-cols), minmax(0, 1fr));
         opacity: .42;
@@ -18782,6 +18797,8 @@
         grid-template-columns: var(--mc-avatar) 1fr;
         gap: 8px;
         align-items: center;
+        min-width: 0;
+        box-sizing: border-box;
       }
       .xenh-mc-skeleton > div + div { border-inline-start: 1px solid var(--xenh-border); }
       .xenh-mc-skeleton > div::before, .xenh-mc-skeleton > div::after, .xenh-mc-skeleton i {
@@ -18806,6 +18823,12 @@
       .xenh-mc-skeleton.is-transition > div[data-col="0"] {
         border-inline-start: 0;
       }
+      .xenh-mc-skeleton.is-transition > div::before {
+        grid-row: auto;
+      }
+      .xenh-mc-skeleton.is-transition i {
+        align-self: center;
+      }
       .xenh-mc-skeleton.is-transition > div::after {
         grid-column: 1 / -1;
         height: var(--mc-skel-media-h, 180px);
@@ -18819,6 +18842,9 @@
         align-items: center;
         justify-content: center;
         gap: 10px;
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
         padding: 20px 16px 36px;
         color: var(--xenh-muted, rgb(113, 118, 123));
         font-size: 13.5px;
@@ -56080,17 +56106,36 @@
         if (hostEl.parentElement !== nativeSec.parentElement || hostEl.nextSibling !== nativeSec) {
           nativeSec.parentElement.insertBefore(hostEl, nativeSec);
         }
-      } else if (!hostEl.isConnected && primary) {
+      } else if (
+        primary &&
+        (!hostEl.isConnected || (hostEl.parentElement === primary && tablist && primary.contains(tablist)))
+      ) {
         // React temporarily unmounted the old <section> while loading the next sub-tab;
         // mount host right under the tablist row (or at end of primary) so the multi-column
         // loading skeleton stays seamlessly in place with zero layout jump.
+        const isRowFlexParent = (el) => {
+          if (!el) return false;
+          try {
+            const cs = getComputedStyle(el);
+            return cs.display.includes('flex') && (cs.flexDirection === 'row' || cs.flexDirection === 'row-reverse');
+          } catch (_) {
+            return false;
+          }
+        };
         let anchor = tablist;
-        while (anchor && anchor.parentElement && anchor.parentElement !== primary && anchor.parentElement.getBoundingClientRect().height <= 120) {
+        while (
+          anchor &&
+          anchor.parentElement &&
+          anchor.parentElement !== primary &&
+          (anchor.parentElement.getBoundingClientRect().height <= 120 || isRowFlexParent(anchor.parentElement))
+        ) {
           anchor = anchor.parentElement;
         }
-        if (anchor && anchor.parentElement) {
-          anchor.parentElement.insertBefore(hostEl, anchor.nextSibling);
-        } else {
+        if (anchor && anchor.parentElement && !isRowFlexParent(anchor.parentElement)) {
+          if (hostEl.parentElement !== anchor.parentElement || hostEl.previousSibling !== anchor) {
+            anchor.parentElement.insertBefore(hostEl, anchor.nextSibling);
+          }
+        } else if (!hostEl.isConnected) {
           primary.appendChild(hostEl);
         }
       }

@@ -1398,3 +1398,469 @@ test('poll and Community Notes parsers extract choices, Grok translation, entiti
   assert.equal(twOut.birdwatch_pivot.shorttitle, '读者添加了背景信息');
   assert.equal(twOut.birdwatch_pivot.note.grok_translated_community_note_with_availability.data.translation, '中文附注');
 });
+
+test('pre-release audit regressions: poll account binding & strict response validation (P0-01, P1-04)', async () => {
+  const harness = new Function(`
+    let currentUid = '22';
+    let currentGen = 1;
+    let storeUid = '11';
+    let apiCalls = 0;
+    let nextApiRes = { ok: true, data: null };
+    const toasts = [];
+    const state = { get accountSwitchGeneration() { return currentGen; } };
+    const getLoggedInUserId = () => currentUid;
+    const isWriteAccountStillActive = (uid, gen) => uid === currentUid && gen === currentGen;
+    const showToast = (msg) => toasts.push(msg);
+    const t = (k) => k;
+    const location = { hostname: 'x.com' };
+    const hasGraphqlErrors = (d) => Boolean(d && Array.isArray(d.errors) && d.errors.length > 0);
+    const xApi = async (url, opts) => {
+      apiCalls++;
+      return nextApiRes;
+    };
+    const store = { getAccountUid: () => storeUid };
+    ${region('  function readCardBindingMap(', '  function extractTweetPoll(')}
+    ${region('    const inFlightPollVotes = new Set();', '    return {\n      reply, cancelReply,')}
+    return {
+      votePoll,
+      setEnv(u, g, su) { currentUid = u; currentGen = g; storeUid = su; },
+      setRes(r) { nextApiRes = r; },
+      getCalls: () => apiCalls,
+      toasts,
+    };
+  `)();
+
+  const makeTweet = () => ({
+    id: '9001',
+    poll: {
+      cardUri: 'card://9001',
+      cardName: 'poll2choice_text_only',
+      isFinal: false,
+      selectedChoiceIndex: 0,
+      choices: [
+        { index: 1, label: 'A', count: 1 },
+        { index: 2, label: 'B', count: 2 },
+      ],
+    },
+  });
+
+  // 1. P0-01: Store belongs to account 11, cookie switched to account 22 -> MUST block write
+  const t1 = makeTweet();
+  const r1 = await harness.votePoll(t1, 1);
+  assert.equal(r1.ok, false);
+  assert.equal(harness.getCalls(), 0);
+  assert.equal(t1.poll.selectedChoiceIndex, 0);
+
+  // 2. P0-01: Card bound to account 11/gen 0 while active is 11/gen 1 -> MUST block write
+  harness.setEnv('11', 1, '11');
+  const r2 = await harness.votePoll(t1, 1, { expectedAccountUid: '11', expectedAccountGen: 0 });
+  assert.equal(r2.ok, false);
+  assert.equal(harness.getCalls(), 0);
+
+  // 3. P1-04: HTTP 200 with business errors -> MUST NOT mark selected or increment count
+  harness.setRes({ ok: true, data: { errors: [{ message: 'not accepted' }] } });
+  const r3 = await harness.votePoll(t1, 1, { expectedAccountUid: '11', expectedAccountGen: 1 });
+  assert.equal(r3.ok, false);
+  assert.equal(harness.getCalls(), 1);
+  assert.equal(t1.poll.selectedChoiceIndex, 0);
+  assert.equal(t1.poll.choices[0].count, 1);
+
+  // 4. P1-04: HTTP 200 with null/empty data -> MUST NOT mark selected
+  harness.setRes({ ok: true, data: null });
+  const r4 = await harness.votePoll(t1, 1, { expectedAccountUid: '11', expectedAccountGen: 1 });
+  assert.equal(r4.ok, false);
+  assert.equal(t1.poll.selectedChoiceIndex, 0);
+  assert.equal(t1.poll.choices[0].count, 1);
+
+  // 5. Valid CAPI card response updates counts and marks selected choice
+  harness.setRes({
+    ok: true,
+    data: {
+      card: {
+        binding_values: {
+          choice1_count: { string_value: '2' },
+          choice2_count: { string_value: '2' },
+          selected_choice: { string_value: '1' },
+        },
+      },
+    },
+  });
+  const r5 = await harness.votePoll(t1, 1, { expectedAccountUid: '11', expectedAccountGen: 1 });
+  assert.equal(r5.ok, true);
+  assert.equal(t1.poll.selectedChoiceIndex, 1);
+  assert.equal(t1.poll.choices[0].count, 2);
+});
+
+test('pre-release audit regressions: Community Notes URL security, trim-safe entities, legacy fallback & multi-lang Relay (P2-02, P2-07, P2-08)', () => {
+  const parserApi = new Function(`
+    ${region('  function readCardBindingMap(', '  function extractTweetLinkCard(')}
+    return { extractTweetCommunityNote, normalizeBirdwatchUrl };
+  `)();
+
+  // P2-02: Block protocol-relative and backslash tricks
+  assert.equal(parserApi.normalizeBirdwatchUrl('javascript:alert(1)'), '');
+  assert.equal(parserApi.normalizeBirdwatchUrl('//example.org/n'), '');
+  assert.equal(parserApi.normalizeBirdwatchUrl('https://x.com//example.org/n'), '');
+  assert.equal(parserApi.normalizeBirdwatchUrl('\\\\example.org/n'), '');
+  assert.equal(parserApi.normalizeBirdwatchUrl('https://x.com/i/birdwatch/n/123'), '/i/birdwatch/n/123');
+
+  // P2-07 + P2-08: legacy.birdwatch_pivot fallback & leading-space + emoji entity index preservation
+  const cn = parserApi.extractTweetCommunityNote(null, {
+    legacy: {
+      birdwatch_pivot: {
+        title: 'Context',
+        subtitle: {
+          text: ' 😀 @foo! ',
+          entities: [{ from_index: 3, to_index: 7, ref: { screen_name: 'foo' } }],
+        },
+      },
+    },
+  });
+  assert.ok(cn);
+  assert.equal(cn.text, '😀 @foo!');
+  const chars = Array.from(cn.text);
+  assert.equal(chars.slice(cn.entities[0].fromIndex, cn.entities[0].toIndex).join(''), '@foo');
+
+  // P2-08: Relay multi-language selection picks target language regardless of key order
+  const relayReader = new Function(`
+    const getPageObjectKeys = (o) => Object.keys(o);
+    const resolveXTranslationTargetLang = () => 'zh-cn';
+    ${region('  function normalizeTranslationTargetTag(', '  function parseGrokTranslationNdjson(')}
+    ${region('  function readRelayEntries(', '  // Incrementally measure Relay timeline outer entries')}
+    return { readRelayEntries };
+  `)();
+  for (const order of ['zh-first', 'en-first']) {
+    const n1 =
+      order === 'zh-first'
+        ? {
+            rest_id: '999',
+            'grok_translated_community_note_with_availability(lang:"zh")': { __ref: 'gzh' },
+            'grok_translated_community_note_with_availability(lang:"en")': { __ref: 'gen' },
+          }
+        : {
+            rest_id: '999',
+            'grok_translated_community_note_with_availability(lang:"en")': { __ref: 'gen' },
+            'grok_translated_community_note_with_availability(lang:"zh")': { __ref: 'gzh' },
+          };
+    const src = new Map([
+      ['e1', { entry_id: 'tweet-1', content: { __ref: 'c1' } }],
+      ['c1', { itemContent: { __ref: 'ic1' } }],
+      ['ic1', { tweet_results: { result: { __ref: 'tw1' } } }],
+      ['tw1', { rest_id: '1', birdwatch_pivot: { __ref: 'bw1' } }],
+      ['bw1', { shorttitle: 'CN', note: { __ref: 'n1' } }],
+      ['n1', n1],
+      ['gzh', { is_available: true, data: { translation: '中文附注' } }],
+      ['gen', { is_available: true, data: { translation: 'English note' } }],
+    ]);
+    const [expanded] = relayReader.readRelayEntries(src, ['e1']);
+    const tr = expanded.content.itemContent.tweet_results.result.birdwatch_pivot.note
+      .grok_translated_community_note_with_availability.data.translation;
+    assert.equal(tr, '中文附注', `expected zh translation for ${order}`);
+  }
+});
+
+test('pre-release audit regressions: stitch cleanup, store advanceRevision, seen_tweet_ids guard & thread helpers (P1-02, P1-05, P2-01, P2-03, P2-04, P2-05, P2-06, P3-02)', () => {
+  // P1-02: openStitchWorkbench cleanup must never reference undefined onWindowKeyDown
+  const stitchCleanupRegion = region('    session.cleanup = () => {', '    // Toolbar button handlers');
+  assert.equal(stitchCleanupRegion.includes('onWindowKeyDown'), false);
+
+  // P2-06: store.reconcile with advanceRevision prevents older snapshots from reverting native mutations
+  const storeApi = new Function(`
+    const viewerActions = {
+      favorited: ['favoriteCount'],
+      bookmarked: ['bookmarkCount'],
+      retweeted: ['retweetCount'],
+    };
+    ${region('  function createFeedStore()', '  function createMasonryLayoutEngine(')}
+    return { createFeedStore };
+  `)();
+  const store = storeApi.createFeedStore();
+  store.syncSnapshot({
+    feedKey: 'home:for_you:11',
+    accountUid: '11',
+    normalizedEntries: [{ key: 'e1', kind: 'tweet', tweetId: '100' }],
+    tweets: [{ id: '100', text: 'hi', media: [] }],
+    viewers: [{ id: '100', favorited: false, favoriteCount: 3 }],
+    mode: 'replace',
+  });
+  const staleSnapRev = store.revision();
+  store.reconcile({ id: '100', favorited: true, favoriteCount: 4, advanceRevision: true });
+  assert.equal(store.getViewer('100').favorited, true);
+  assert.equal(store.getViewer('100').favoriteCount, 4);
+  assert.ok(store.revision() > staleSnapRev);
+  // Stale timeline snapshot from before mutation MUST NOT overwrite confirmed native like
+  store.reconcile({ id: '100', favorited: false, favoriteCount: 3, revision: staleSnapRev });
+  assert.equal(store.getViewer('100').favorited, true);
+  assert.equal(store.getViewer('100').favoriteCount, 4);
+
+  // P1-05 + P2-01: Classic seen_tweet_ids gating, native preservation, and exact injectedIds
+  const seenApi = new Function(`
+    const state = { config: { enableMasonryFeed: true } };
+    let homeEnabled = true;
+    let isXweb = false;
+    let currentUid = '11';
+    const isPageEnabled = (k) => k === 'home' && homeEnabled;
+    const isNewXWebFrontend = () => isXweb;
+    const getLoggedInUserId = () => currentUid;
+    const sessionStorage = { getItem: () => null, setItem: () => {} };
+    ${region('    const CLASSIC_SEEN_STORAGE_PREFIX =', '    const collectImpressionRecordsForCard =')}
+    return {
+      recordClassicHomeSeenIds,
+      augmentHomeSeenTweetIds,
+      confirmHomeSeenTweetIds,
+      getClassicSeenBucket,
+      setFlags(en, hm, xw, uid) { state.config.enableMasonryFeed = en; homeEnabled = hm; isXweb = xw; currentUid = uid; },
+    };
+  `)();
+  const pending200 = Array.from({ length: 200 }, (_, i) => String(1000 + i));
+  seenApi.recordClassicHomeSeenIds('11', pending200);
+  const native100 = Array.from({ length: 100 }, (_, i) => String(i === 0 ? 1000 : 5000 + i));
+  const reqBody = JSON.stringify({ variables: { seenTweetIds: native100 } });
+  const homeUrl = 'https://x.com/i/api/graphql/abc/HomeTimeline';
+
+  // Blocked when disabled / x-web / wrong account
+  seenApi.setFlags(false, true, false, '11');
+  assert.equal(seenApi.augmentHomeSeenTweetIds(homeUrl, reqBody, '11'), null);
+  seenApi.setFlags(true, false, false, '11');
+  assert.equal(seenApi.augmentHomeSeenTweetIds(homeUrl, reqBody, '11'), null);
+  seenApi.setFlags(true, true, true, '11');
+  assert.equal(seenApi.augmentHomeSeenTweetIds(homeUrl, reqBody, '11'), null);
+  seenApi.setFlags(true, true, false, '22');
+  assert.equal(seenApi.augmentHomeSeenTweetIds(homeUrl, reqBody, '11'), null);
+
+  // Active Classic home: preserves ALL 100 native IDs and caps total at 250; injectedIds only contains IDs actually sent
+  seenApi.setFlags(true, true, false, '11');
+  const aug = seenApi.augmentHomeSeenTweetIds(homeUrl, reqBody, '11');
+  assert.ok(aug);
+  const sentIds = JSON.parse(aug.body).variables.seenTweetIds;
+  assert.equal(sentIds.length, 250);
+  for (const nid of native100) assert.ok(sentIds.includes(nid), 'native seenTweetIds must never be truncated');
+  const sentSet = new Set(sentIds);
+  for (const iid of aug.injectedIds) assert.ok(sentSet.has(iid), 'every confirmed ID must be in sent payload');
+  assert.equal(aug.injectedIds.length, 151); // 1 duplicate (1000) + 150 newly appended
+
+  // P2-03 + P2-05: thread merge metadata, moduleId removal, partial member prune & mediaTweetId refresh
+  const threadApi = new Function(`
+    const compareNumericIdAsc = (a, b) => (a.length !== b.length ? a.length - b.length : a < b ? -1 : a > b ? 1 : 0);
+    const collectNormTweetIds = (norm) => (norm?.entry?.threadTweetIds || (norm?.tweet?.id ? [norm.tweet.id] : []));
+    ${region('    const buildSessionTweetMap =', '    const actions = createMasonryActions({')}
+    ${region('    const mergeEntryRecords =', '    const mergeExistingSessionEntry =')}
+    return { rebuildPrunedThreadEntry, removeEntryIdsFromSession, mergeEntryRecords };
+  `)();
+
+  const merged = threadApi.mergeEntryRecords(
+    {
+      key: 't1',
+      kind: 'thread',
+      tweetId: '2',
+      mediaTweetId: '1',
+      threadTweetIds: ['1', '2'],
+      threadEntryMeta: [
+        { tweetId: '1', nativeEntryId: 'tweet-1', retweetingTweetId: '', suggestionDetails: { suggestion_type: 's1' } },
+        { tweetId: '2', nativeEntryId: 'tweet-2', retweetingTweetId: '', suggestionDetails: { suggestion_type: 's2' } },
+      ],
+    },
+    {
+      key: 't1',
+      kind: 'thread',
+      tweetId: '3',
+      mediaTweetId: '3',
+      threadTweetIds: ['2', '3'],
+      threadEntryMeta: [
+        { tweetId: '2', nativeEntryId: 'tweet-2', retweetingTweetId: '', suggestionDetails: { suggestion_type: 's2' } },
+        { tweetId: '3', nativeEntryId: 'tweet-3', retweetingTweetId: '', suggestionDetails: { suggestion_type: 's3' } },
+      ],
+    }
+  );
+  assert.deepEqual(merged.threadTweetIds, ['1', '2', '3']);
+  assert.deepEqual(merged.threadEntryMeta.map((m) => m.tweetId), ['1', '2', '3']);
+
+  // Deleting member 1 updates threadEntryMeta AND recalculates mediaTweetId away from deleted 1
+  const pruned = threadApi.rebuildPrunedThreadEntry(
+    { ...merged, mediaTweetId: '1' },
+    ['2', '3'],
+    new Map([
+      ['2', { id: '2', media: [] }],
+      ['3', { id: '3', media: [{ type: 'photo' }] }],
+    ])
+  );
+  assert.deepEqual(pruned.threadTweetIds, ['2', '3']);
+  assert.deepEqual(pruned.threadEntryMeta.map((m) => m.tweetId), ['2', '3']);
+  assert.equal(pruned.mediaTweetId, '3');
+
+  // Module ID removal matches conversation module entry
+  const sess = {
+    entries: [{ key: 'm1', kind: 'thread', moduleId: 'home-conversation-777', tweetId: '2', threadTweetIds: ['1', '2'] }],
+    entryByKey: new Map(),
+    tweets: [],
+    pendingTopItems: [],
+    orderVersion: 0,
+  };
+  assert.equal(threadApi.removeEntryIdsFromSession(sess, new Set(['home-conversation-777'])), true);
+  assert.equal(sess.entries.length, 0);
+
+  // P3-02: onWindowKeyDown checks IME composition and confirm modal / alertdialog
+  const keydownRegion = region('    const onWindowKeyDown = (e) => {', '    const attach = () => {');
+  assert.ok(keydownRegion.includes('e.isComposing'));
+  assert.ok(keydownRegion.includes('xenh-confirm-backdrop'));
+  assert.ok(keydownRegion.includes('alertdialog'));
+});
+
+test('pre-release audit regressions: mutation A-B/A-B-A isolation, card contentSig, and visible-only thread impressions (P1-01, P1-03, P2-03)', () => {
+  // P1-01: observeMutationResponse rejects cross-account A->B and stale-generation A->B->A
+  const mutApi = new Function(`
+    let currentUid = '22';
+    let currentGen = 1;
+    const state = { config: { enableMasonryFeed: true }, get accountSwitchGeneration() { return currentGen; } };
+    const timelineSessions = new Map();
+    const activeMode = 'timeline';
+    let activeTimelineCtx = { feedKey: 'home:for_you:22', route: { kind: 'home', homeTab: 'for_you' } };
+    const MASONRY_MUTATION_GQL_RE = /\\/graphql\\/[^/]+\\/(CreateTweet|DeleteTweet|deleteTweetMutation|FavoriteTweet|favoriteTweet|UnfavoriteTweet|unfavoriteTweet|likeButtonControlUnfavoriteMutation|CreateRetweet|createRetweet|DeleteRetweet|deleteRetweet|retweetButtonUnretweetMutation|CreateBookmark|createBookmark|BookmarkAdd|DeleteBookmark|deleteBookmark|BookmarkDelete)(?:[/?#]|$)/i;
+    const viewerActions = { favorited: ['favoriteCount'], bookmarked: ['bookmarkCount'], retweeted: ['retweetCount'] };
+    const deletedTweetIds = new Set();
+    const getLoggedInUserId = () => currentUid;
+    const getLoggedInHandle = () => 'acctB';
+    const isWriteAccountStillActive = (uid, gen) => uid === currentUid && gen === currentGen;
+    const hasGraphqlErrors = (j) => Boolean(j && Array.isArray(j.errors) && j.errors.length > 0);
+    const isIdempotentViewerError = () => false;
+    const clonePageDataToSandbox = (x) => x;
+    const parseGqlRequestVariables = (u, b) => { try { return JSON.parse(b).variables; } catch (_) { return null; } };
+    const parseSingleTweetModel = (tw) => ({ tweetId: tw.rest_id, authorId: tw.author_id });
+    const markRecentCreatedTweetId = () => {};
+    const normalizeLegacyTweetToMasonry = (m) => ({ entry: { key: 'e-' + m.tweetId, tweetId: m.tweetId }, tweet: { id: m.tweetId } });
+    const insertBatch = (sess, arr) => { sess.entries.unshift(...arr.map((n) => n.entry)); };
+    const pushTimelineSessionToStore = () => {};
+    const syncNewPostsNotice = () => {};
+    const buildSessionTweetMap = () => new Map();
+    const rebuildPrunedThreadEntry = () => null;
+    const removeEntryIdsFromSession = (sess, set) => {
+      const before = sess.entries.length;
+      sess.entries = sess.entries.filter((e) => !set.has('tweet-' + e.tweetId));
+      return sess.entries.length !== before;
+    };
+    const reconciled = [];
+    const store = {
+      getAccountUid: () => currentUid,
+      getViewer: (id) => ({ id, bookmarked: true, bookmarkCount: 1 }),
+      reconcile: (v) => reconciled.push(v),
+    };
+    const sessB = {
+      feedKey: 'bookmarks:22',
+      accountUid: '22',
+      routeKind: 'bookmarks',
+      entries: [{ key: 'k1', tweetId: '500' }],
+      viewers: [{ id: '500', bookmarked: true, bookmarkCount: 1 }],
+      seenIds: new Set(),
+    };
+    const sessHome = {
+      feedKey: 'home:for_you:22',
+      accountUid: '22',
+      routeKind: 'home',
+      entries: [],
+      viewers: [],
+      seenIds: new Set(),
+    };
+    timelineSessions.set(sessB.feedKey, sessB);
+    timelineSessions.set(sessHome.feedKey, sessHome);
+    ${region('    const wantsObserveMutationUrl =', '    const tickets = new Map();')}
+    return {
+      observeMutationResponse,
+      reconciled,
+      sessB,
+      sessHome,
+      setEnv(u, g) { currentUid = u; currentGen = g; },
+    };
+  `)();
+
+  const delBmUrl = 'https://x.com/i/api/graphql/xyz/DeleteBookmark';
+  const delBmBody = JSON.stringify({ variables: { tweet_id: '500' } });
+  // Account A (11/gen 0) delayed response arrives after switch to B (22/gen 1) -> MUST ignore
+  mutApi.observeMutationResponse(delBmUrl, '{}', delBmBody, { accountUid: '11', accountGen: 0 });
+  assert.equal(mutApi.reconciled.length, 0);
+  assert.equal(mutApi.sessB.entries.length, 1);
+
+  // Switch back to A (11/gen 2): stale gen 0 response from A -> MUST still ignore (A->B->A guard)
+  mutApi.setEnv('11', 2);
+  mutApi.observeMutationResponse(delBmUrl, '{}', delBmBody, { accountUid: '11', accountGen: 0 });
+  assert.equal(mutApi.reconciled.length, 0);
+
+  // Back to B (22/gen 1): matching B/gen 1 unbookmark DOES reconcile with advanceRevision: true
+  mutApi.setEnv('22', 1);
+  mutApi.observeMutationResponse(delBmUrl, '{}', delBmBody, { accountUid: '22', accountGen: 1 });
+  assert.equal(mutApi.reconciled.length, 1);
+  assert.equal(mutApi.reconciled[0].advanceRevision, true);
+  assert.equal(mutApi.sessB.entries.length, 0);
+
+  // CreateTweet with missing sendBody but legacy.in_reply_to_status_id_str MUST NOT insert into Home
+  const createUrl = 'https://x.com/i/api/graphql/xyz/CreateTweet';
+  mutApi.observeMutationResponse(
+    createUrl,
+    JSON.stringify({
+      data: {
+        create_tweet: {
+          tweet_results: {
+            result: { rest_id: '777', author_id: '22', legacy: { in_reply_to_status_id_str: '123' } },
+          },
+        },
+      },
+    }),
+    '',
+    { accountUid: '22', accountGen: 1 }
+  );
+  assert.equal(mutApi.sessHome.entries.length, 0);
+
+  // P1-03: computeEntryContentSig detects poll, communityNote, media, and sensitive mask changes
+  const sigApi = new Function(`
+    let allowSensitive = true;
+    const canShowTweet = (tw) => (tw && tw.possiblySensitive ? allowSensitive : true);
+    const tweets = new Map();
+    const store = { getTweet: (id) => tweets.get(id) };
+    ${region('    const computeTweetContentSig =', '    const mountedCards = new Map();')}
+    return {
+      computeEntryContentSig,
+      setTweet: (tw) => tweets.set(tw.id, tw),
+      setAllowSensitive: (v) => { allowSensitive = v; },
+    };
+  `)();
+  const entry = { key: 'e1', kind: 'tweet', tweetId: '1', mediaTweetId: '1', layoutRevision: 0 };
+  sigApi.setTweet({ id: '1', text: 'hello', media: [], possiblySensitive: true, poll: { isFinal: false, selectedChoiceIndex: 0, choices: [{ index: 1, label: 'A', count: 1 }] } });
+  const sig1 = sigApi.computeEntryContentSig(entry);
+  sigApi.setAllowSensitive(false);
+  const sigMaskChanged = sigApi.computeEntryContentSig(entry);
+  assert.notEqual(sig1, sigMaskChanged);
+  sigApi.setAllowSensitive(true);
+  sigApi.setTweet({ id: '1', text: 'hello', media: [], possiblySensitive: true, poll: { isFinal: true, selectedChoiceIndex: 1, choices: [{ index: 1, label: 'A', count: 2 }] } });
+  const sigPollChanged = sigApi.computeEntryContentSig(entry);
+  assert.notEqual(sig1, sigPollChanged);
+
+  // P2-03: collectImpressionRecordsForCard only reports displayed first+last tweets for >3-tweet threads
+  const impApi = new Function(`
+    const tweets = new Map([
+      ['1', { id: '1' }],
+      ['2', { id: '2' }],
+      ['3', { id: '3' }],
+      ['4', { id: '4' }],
+    ]);
+    const store = { getTweet: (id) => tweets.get(String(id)) };
+    const buildRelayImpressionItem = (e, tw) => ({ item_id: tw.id });
+    ${region('    const collectImpressionRecordsForCard =', '    const reportHomeCardImpression =')}
+    return { collectImpressionRecordsForCard };
+  `)();
+  const recs = impApi.collectImpressionRecordsForCard({
+    entry: {
+      key: 'th1',
+      kind: 'thread',
+      tweetId: '4',
+      threadTweetIds: ['1', '2', '3', '4'],
+      threadEntryMeta: [
+        { tweetId: '1', nativeEntryId: 'tweet-1' },
+        { tweetId: '2', nativeEntryId: 'tweet-2' },
+        { tweetId: '3', nativeEntryId: 'tweet-3' },
+        { tweetId: '4', nativeEntryId: 'tweet-4' },
+      ],
+    },
+    tweet: { id: '4' },
+    position: 0,
+  });
+  assert.deepEqual(recs.map((r) => r.tweetId), ['1', '4']);
+});

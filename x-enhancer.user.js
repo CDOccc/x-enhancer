@@ -5900,6 +5900,7 @@
       if (
         meta.injectedSeenIds &&
         meta.injectedSeenUid &&
+        meta.seenResponseOk !== false &&
         typeof masonryFeature !== 'undefined' &&
         masonryFeature &&
         typeof masonryFeature.confirmHomeSeenTweetIds === 'function'
@@ -6092,14 +6093,23 @@
                 meta.kind === 'other_gql')
             ) {
               meta.sendBody = serializeRequestBodySafe(body);
+              const sendAccountUid = getLoggedInUserId();
+              const sendAccountGen =
+                typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+                  ? state.accountSwitchGeneration
+                  : 0;
+              meta.sendAccountUid = sendAccountUid;
+              meta.sendAccountGen = sendAccountGen;
+              const openUid = meta.masonryAccountUid || '';
+              const accountSwitchedBeforeSend = Boolean(openUid && sendAccountUid && openUid !== sendAccountUid);
               if (
+                !accountSwitchedBeforeSend &&
                 meta.sendBody &&
                 typeof masonryFeature !== 'undefined' &&
                 masonryFeature &&
                 typeof masonryFeature.augmentHomeSeenTweetIds === 'function'
               ) {
-                const seenUid = meta.masonryAccountUid || getLoggedInUserId();
-                const aug = masonryFeature.augmentHomeSeenTweetIds(meta.url, meta.sendBody, seenUid);
+                const aug = masonryFeature.augmentHomeSeenTweetIds(meta.url, meta.sendBody, sendAccountUid);
                 if (aug && typeof aug.body === 'string' && Array.isArray(aug.injectedIds) && aug.injectedIds.length > 0) {
                   body = aug.body;
                   meta.sendBody = aug.body;
@@ -6108,9 +6118,14 @@
                 }
               }
               if (meta.masonryAccountUid) {
-                meta.routeHref = location.href;
-                meta.masonryAccountUid = getLoggedInUserId();
-                meta.masonryTicket = masonryFeature.beginRequest(meta.url, meta.sendBody);
+                if (accountSwitchedBeforeSend) {
+                  meta.masonryAccountUid = '';
+                  meta.masonryTicket = null;
+                } else {
+                  meta.routeHref = location.href;
+                  meta.masonryAccountUid = sendAccountUid;
+                  meta.masonryTicket = masonryFeature.beginRequest(meta.url, meta.sendBody);
+                }
               }
               if (meta.sendBody) {
                 observeAnyGqlOpen(meta.url, meta.sendBody);
@@ -6192,6 +6207,24 @@
                       try {
                         rawText = typeof this.responseText === 'string' ? this.responseText : '';
                       } catch (_) {}
+                    }
+                    if (meta.injectedSeenIds && status >= 200 && status < 300) {
+                      let seenOk = true;
+                      try {
+                        let parsedSeen = null;
+                        if (!this.responseType || this.responseType === 'text') {
+                          const txt = typeof this.responseText === 'string' ? this.responseText : '';
+                          if (txt) parsedSeen = JSON.parse(txt);
+                        } else if (this.responseType === 'json' && this.response && typeof this.response === 'object') {
+                          parsedSeen = clonePageDataToSandbox(this.response);
+                        }
+                        if (parsedSeen && hasGraphqlErrors(parsedSeen) && !parsedSeen.data?.home) {
+                          seenOk = false;
+                        }
+                      } catch (_) {
+                        seenOk = false;
+                      }
+                      meta.seenResponseOk = seenOk;
                     }
                     // Snapshot rate-limit headers synchronously before XHR can be reused
                     let hdrReset = '';
@@ -6282,6 +6315,7 @@
                 rt === 'json' &&
                 !meta.masonryObserved &&
                 (meta.kind === 'profile_gql' || meta.kind === 'other_gql') &&
+                (Number(this.status) || 0) >= 200 &&
                 (Number(this.status) || 0) < 400 &&
                 raw &&
                 typeof raw === 'object' &&
@@ -6298,6 +6332,25 @@
                   meta.routeHref || '',
                   meta.masonryTicket
                 );
+              }
+              if (
+                rt === 'json' &&
+                !meta.masonryMutObserved &&
+                (meta.kind === 'profile_gql' || meta.kind === 'other_gql') &&
+                (Number(this.status) || 0) >= 200 &&
+                (Number(this.status) || 0) < 400 &&
+                raw &&
+                typeof raw === 'object' &&
+                typeof masonryFeature !== 'undefined' &&
+                masonryFeature &&
+                typeof masonryFeature.wantsObserveMutationUrl === 'function' &&
+                masonryFeature.wantsObserveMutationUrl(meta.url)
+              ) {
+                meta.masonryMutObserved = true;
+                masonryFeature.observeMutationResponse(meta.url, raw, meta.sendBody, {
+                  accountUid: meta.sendAccountUid || '',
+                  accountGen: typeof meta.sendAccountGen === 'number' ? meta.sendAccountGen : null,
+                });
               }
               return raw;
             }
@@ -6367,7 +6420,10 @@
               masonryFeature.wantsObserveMutationUrl(meta.url)
             ) {
               meta.masonryMutObserved = true;
-              masonryFeature.observeMutationResponse(meta.url, raw, meta.sendBody);
+              masonryFeature.observeMutationResponse(meta.url, raw, meta.sendBody, {
+                accountUid: meta.sendAccountUid || '',
+                accountGen: typeof meta.sendAccountGen === 'number' ? meta.sendAccountGen : null,
+              });
             }
             return raw;
           } catch (_) {
@@ -6424,6 +6480,7 @@
 
           const reqHeaders = kind === 'follow_list' ? {} : null;
           let sendBody = '';
+          let reqBodyPromise = null;
           let reqMethod = 'GET';
           const isGqlKind =
             kind === 'follow_list' ||
@@ -6434,10 +6491,24 @@
             if (kind !== 'm3u8') {
               extractHeadersFromFetchArgs(input, init, reqHeaders);
             }
+            reqMethod = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
             if (init && init.body !== undefined) {
               sendBody = serializeRequestBodySafe(init.body);
+            } else if (
+              isGqlKind &&
+              reqMethod !== 'GET' &&
+              reqMethod !== 'HEAD' &&
+              input &&
+              typeof input === 'object' &&
+              typeof input.clone === 'function'
+            ) {
+              try {
+                const clonedReq = input.clone();
+                if (clonedReq && typeof clonedReq.text === 'function') {
+                  reqBodyPromise = Promise.resolve(clonedReq.text()).catch(() => '');
+                }
+              } catch (_) {}
             }
-            reqMethod = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
             if (isGqlKind) {
               observeAnyGqlOpen(urlStr, sendBody);
               if (kind === 'profile_gql') observeProfileGqlOpen(urlStr, sendBody);
@@ -6478,6 +6549,11 @@
             typeof masonryFeature.wantsObserveMutationUrl === 'function' &&
             masonryFeature.wantsObserveMutationUrl(urlStr);
           const masonryAccountUid = masonryWanted ? getLoggedInUserId() : '';
+          const masonryMutAccountUid = masonryMutWanted ? getLoggedInUserId() : '';
+          const masonryMutAccountGen =
+            typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+              ? state.accountSwitchGeneration
+              : 0;
           const fetchRouteHref = masonryWanted ? location.href : '';
 
           const fetchAccountUid =
@@ -6649,7 +6725,19 @@
                         masonryFeature &&
                         typeof masonryFeature.observeMutationResponse === 'function'
                       ) {
-                        masonryFeature.observeMutationResponse(urlStr, txt, sendBody);
+                        const mutCtx = {
+                          accountUid: masonryMutAccountUid,
+                          accountGen: masonryMutAccountGen,
+                        };
+                        if (!sendBody && reqBodyPromise) {
+                          reqBodyPromise.then((reqTxt) => {
+                            try {
+                              masonryFeature.observeMutationResponse(urlStr, txt, reqTxt || '', mutCtx);
+                            } catch (_) {}
+                          });
+                        } else {
+                          masonryFeature.observeMutationResponse(urlStr, txt, sendBody, mutCtx);
+                        }
                       }
                     }),
                     exportToPage(() => {})
@@ -24401,7 +24489,6 @@
     window.addEventListener('resize', onWindowResize, { passive: true });
     session.cleanup = () => {
       window.removeEventListener('resize', onWindowResize);
-      window.removeEventListener('keydown', onWindowKeyDown, false);
       window.removeEventListener('keydown', onStitchKeyDown, true);
       if (stitchResizeRaf) {
         cancelAnimationFrame(stitchResizeRaf);
@@ -34472,14 +34559,29 @@
 
   function normalizeBirdwatchUrl(rawUrl) {
     const s = String(rawUrl || '').trim();
-    if (!s) return '';
-    if (s.startsWith('/')) return s;
+    if (!s || /[\u0000-\u001f\\]/.test(s)) return '';
+    if (s.startsWith('/')) {
+      if (s.startsWith('//')) return '';
+      try {
+        const resolved = new URL(s, 'https://x.com');
+        if (resolved.origin !== 'https://x.com') return '';
+        const path = `${resolved.pathname}${resolved.search}${resolved.hash}`;
+        return path.startsWith('/') && !path.startsWith('//') ? path : '';
+      } catch (_) {
+        return '';
+      }
+    }
     try {
       const u = new URL(s);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
       if (/^(?:www\.|mobile\.)?(?:x|twitter)\.com$/i.test(u.hostname)) {
-        return `${u.pathname}${u.search}${u.hash}`;
+        const path = `${u.pathname}${u.search}${u.hash}`;
+        if (!path.startsWith('/') || path.startsWith('//')) return '';
+        const check = new URL(path, 'https://x.com');
+        if (check.origin !== 'https://x.com') return '';
+        return path;
       }
-      if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
+      return u.href;
     } catch (_) {}
     return '';
   }
@@ -34512,6 +34614,8 @@
       rawVisWrapper?.birdwatchPivot ||
       tweetObj?.birdwatch_pivot ||
       tweetObj?.birdwatchPivot ||
+      tweetObj?.legacy?.birdwatch_pivot ||
+      tweetObj?.legacy?.birdwatchPivot ||
       null;
     if (!bw || typeof bw !== 'object') return null;
 
@@ -34522,17 +34626,35 @@
         ? noteObj.grok_translated_community_note_with_availability
         : null;
     const gData = gWrap && gWrap.is_available !== false && gWrap.data && typeof gWrap.data === 'object' ? gWrap.data : null;
-    const translatedText = gData && typeof gData.translation === 'string' ? gData.translation.trim() : '';
+    const rawTranslated = gData && typeof gData.translation === 'string' ? gData.translation : '';
 
     const subObj = bw.subtitle && typeof bw.subtitle === 'object' ? bw.subtitle : null;
     const sumObj = noteObj?.summary && typeof noteObj.summary === 'object' ? noteObj.summary : null;
-    const origText = String(subObj?.text || sumObj?.text || '').trim();
-    const text = translatedText || origText;
+    const rawOrig = String(subObj?.text || sumObj?.text || '');
+    const useTranslated = Boolean(rawTranslated.trim());
+    const rawText = useTranslated ? rawTranslated : rawOrig;
+    if (!rawText.trim()) return null;
+
+    const rawChars = Array.from(rawText);
+    let leadTrim = 0;
+    while (leadTrim < rawChars.length && /\s/.test(rawChars[leadTrim])) leadTrim++;
+    let trailEnd = rawChars.length;
+    while (trailEnd > leadTrim && /\s/.test(rawChars[trailEnd - 1])) trailEnd--;
+    const text = rawChars.slice(leadTrim, trailEnd).join('');
+    const trimmedLen = trailEnd - leadTrim;
     if (!text) return null;
 
-    const entities = translatedText
+    const rawEntities = useTranslated
       ? normalizeBirdwatchEntities(gData.rich_text_entities || gData.entities)
       : normalizeBirdwatchEntities(subObj?.entities || sumObj?.entities);
+    const entities = [];
+    for (let i = 0; i < rawEntities.length; i++) {
+      const ent = rawEntities[i];
+      const fromIndex = Math.max(0, ent.fromIndex - leadTrim);
+      const toIndex = Math.min(trimmedLen, ent.toIndex - leadTrim);
+      if (toIndex <= fromIndex) continue;
+      entities.push({ ...ent, fromIndex, toIndex });
+    }
     const title = String(bw.title || '').trim();
     const shortTitle = String(bw.shorttitle || bw.shortTitle || title || '').trim();
     const cta = bw.call_to_action || bw.callToAction || null;
@@ -34544,7 +34666,7 @@
       shortTitle,
       text,
       entities,
-      translated: Boolean(translatedText),
+      translated: useTranslated,
       sourceLang: String(gData?.source_language || noteObj?.language || '').trim(),
       localizedSourceLang: String(gData?.localized_source_language || '').trim(),
       destinationUrl,
@@ -38597,12 +38719,25 @@
       const current = viewerById.get(v.id);
       if (!current) return;
       let changed = false;
+      const advance = Boolean(v.advanceRevision);
       for (const field of Object.keys(viewerActions)) {
         const action = current.actions[field];
-        const incoming = v.revision ?? revision;
-        if (action?.busy || (action && incoming < action.revision)) continue;
+        const hasBool = typeof v[field] === 'boolean';
+        if (action?.busy) continue;
+        if (advance) {
+          if (!hasBool) continue;
+          const nextRev = ++revision;
+          current.actions[field] = {
+            version: (action?.version || 0) + 1,
+            busy: false,
+            revision: nextRev,
+          };
+        } else {
+          const incoming = v.revision ?? revision;
+          if (action && incoming < action.revision) continue;
+          if (action && hasBool) action.revision = incoming;
+        }
         const count = viewerActions[field][0];
-        if (action && typeof v[field] === 'boolean') action.revision = incoming;
         for (const prop of [field, count]) {
           if (typeof v[prop] !== (prop === field ? 'boolean' : 'number') || current[prop] === v[prop]) continue;
           current[prop] = v[prop];
@@ -39928,7 +40063,7 @@
 
     const onWindowKeyDown = (e) => {
       if (!attached || !scroller || !scroller.isConnected) return;
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key;
       if (
         key !== ' ' &&
@@ -39946,7 +40081,10 @@
         hasNativeOverlayDialog() ||
         document.getElementById('xenh-masonry-lightbox') ||
         document.getElementById('xenh-masonry-popover') ||
-        document.getElementById('xenh-panel-modal')
+        document.getElementById('xenh-panel-modal') ||
+        document.getElementById('xenh-confirm-backdrop') ||
+        document.getElementById('xenh-stitch-backdrop') ||
+        document.getElementById('xenh-likes-img-lightbox')
       ) {
         return;
       }
@@ -39964,13 +40102,14 @@
           role === 'menuitem' ||
           role === 'option' ||
           role === 'tab' ||
-          role === 'dialog'
+          role === 'dialog' ||
+          role === 'alertdialog'
         ) {
           return true;
         }
         if (
           typeof el.closest === 'function' &&
-          el.closest('[contenteditable="true"], [role="textbox"], [role="dialog"], [role="menu"]')
+          el.closest('[contenteditable="true"], [role="textbox"], [role="dialog"], [role="alertdialog"], [role="menu"]')
         ) {
           return true;
         }
@@ -40988,6 +41127,7 @@
         return;
       }
       const url = location.href;
+      const replyAccountUid = typeof store.getAccountUid === 'function' ? String(store.getAccountUid() || '') : '';
       replyPollTimer = setInterval(() => {
         if (hasNativeOverlayDialog() || location.href !== url) {
           cancelReply();
@@ -40995,7 +41135,12 @@
       }, 60);
       replyTimer = setTimeout(() => {
         cancelReply();
-        if (location.href === url && store.getTweet(tweet.id) === tweet && !hasNativeOverlayDialog()) {
+        if (
+          location.href === url &&
+          Boolean(store.getTweet(tweet.id)) &&
+          (!replyAccountUid || typeof store.getAccountUid !== 'function' || store.getAccountUid() === replyAccountUid) &&
+          !hasNativeOverlayDialog()
+        ) {
           if (openReplyFallback(tweet)) return;
           showToast(t('masonry_reply_open_fail'));
         }
@@ -41667,7 +41812,7 @@
     };
 
     const inFlightPollVotes = new Set();
-    const votePoll = async (targetTweet, choiceIndex) => {
+    const votePoll = async (targetTweet, choiceIndex, { expectedAccountUid = '', expectedAccountGen = null } = {}) => {
       const poll = targetTweet && targetTweet.poll;
       const idx = Number(choiceIndex);
       if (!poll || !Array.isArray(poll.choices) || !Number.isInteger(idx) || idx < 1 || idx > poll.choices.length) {
@@ -41675,11 +41820,19 @@
       }
       if (poll.isFinal || poll.selectedChoiceIndex > 0) return { ok: false };
       const uid = String(getLoggedInUserId() || '');
+      const storeUid = typeof store?.getAccountUid === 'function' ? String(store.getAccountUid() || '') : '';
+      const boundUid = String(expectedAccountUid || '').trim();
       const acctGen =
         typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
           ? state.accountSwitchGeneration
           : 0;
-      if (!uid || !isWriteAccountStillActive(uid, acctGen)) {
+      if (
+        !uid ||
+        (boundUid && boundUid !== uid) ||
+        (expectedAccountGen !== null && expectedAccountGen !== acctGen) ||
+        (storeUid && storeUid !== uid) ||
+        !isWriteAccountStillActive(uid, acctGen)
+      ) {
         showToast(t('err_acct_switched'));
         return { ok: false };
       }
@@ -41703,27 +41856,60 @@
           expectedAccountUid: uid,
           expectedAccountGen: acctGen,
         });
-        if (!isWriteAccountStillActive(uid, acctGen)) return { ok: false };
+        if (
+          !isWriteAccountStillActive(uid, acctGen) ||
+          (typeof store?.getAccountUid === 'function' && store.getAccountUid() && store.getAccountUid() !== uid)
+        ) {
+          return { ok: false };
+        }
         if (!res.ok) {
           showToast(res.error || t('masonry_poll_vote_fail'));
           return { ok: false, error: res.error || '' };
         }
-        const bv = readCardBindingMap(res.data?.card);
-        if (bv) {
-          for (const ch of poll.choices) {
-            const cVal = bv[`choice${ch.index}_count`]?.string_value ?? bv[`choice${ch.index}_count`]?.integer_value;
-            if (cVal !== undefined && cVal !== null && Number.isFinite(Number(cVal))) {
-              ch.count = Math.max(0, Number(cVal));
-            }
+        if (
+          !res.data ||
+          typeof res.data !== 'object' ||
+          hasGraphqlErrors(res.data) ||
+          (Array.isArray(res.data.errors) && res.data.errors.length > 0) ||
+          res.data.error ||
+          String(res.data.status || '').toUpperCase() === 'ERROR'
+        ) {
+          showToast(t('masonry_poll_vote_fail'));
+          return { ok: false, error: 'Poll vote rejected' };
+        }
+        const bv = readCardBindingMap(res.data.card || (res.data.binding_values ? res.data : null));
+        if (!bv) {
+          showToast(t('masonry_poll_vote_fail'));
+          return { ok: false, error: 'Missing poll card payload' };
+        }
+        let sawCount = false;
+        const nextCounts = new Map();
+        for (const ch of poll.choices) {
+          const cVal = bv[`choice${ch.index}_count`]?.string_value ?? bv[`choice${ch.index}_count`]?.integer_value;
+          if (cVal !== undefined && cVal !== null && cVal !== '' && Number.isFinite(Number(cVal))) {
+            sawCount = true;
+            nextCounts.set(ch.index, Math.max(0, Number(cVal)));
           }
-          const selVal = Number(bv.selected_choice?.string_value ?? bv.selected_choice?.integer_value);
-          poll.selectedChoiceIndex = Number.isInteger(selVal) && selVal >= 1 ? selVal : idx;
-          if (bv.counts_are_final?.boolean_value === true) poll.isFinal = true;
+        }
+        const selRaw = bv.selected_choice?.string_value ?? bv.selected_choice?.integer_value;
+        const selVal = selRaw !== undefined && selRaw !== null && selRaw !== '' ? Number(selRaw) : NaN;
+        const hasValidSel = Number.isInteger(selVal) && selVal >= 1 && selVal <= poll.choices.length;
+        const serverFinal = bv.counts_are_final?.boolean_value === true;
+        if (!hasValidSel && !serverFinal && !sawCount) {
+          showToast(t('masonry_poll_vote_fail'));
+          return { ok: false, error: 'Invalid poll response payload' };
+        }
+        for (const ch of poll.choices) {
+          if (nextCounts.has(ch.index)) ch.count = nextCounts.get(ch.index);
+        }
+        if (hasValidSel) {
+          poll.selectedChoiceIndex = selVal;
+        } else if (serverFinal) {
+          poll.isFinal = true;
         } else {
-          const picked = poll.choices.find((c) => c.index === idx);
-          if (picked) picked.count = (Number(picked.count) || 0) + 1;
           poll.selectedChoiceIndex = idx;
         }
+        if (serverFinal) poll.isFinal = true;
         return { ok: true, poll };
       } catch (_) {
         showToast(t('masonry_poll_vote_fail'));
@@ -43531,6 +43717,40 @@
       }
     };
 
+    const activeLivePolls = new Set();
+    let livePollTickerId = 0;
+    const stopLivePollTickerIfEmpty = () => {
+      if (activeLivePolls.size === 0 && livePollTickerId) {
+        clearInterval(livePollTickerId);
+        livePollTickerId = 0;
+      }
+    };
+    const ensureLivePollTicker = () => {
+      if (livePollTickerId || activeLivePolls.size === 0) return;
+      livePollTickerId = setInterval(() => {
+        const now = Date.now();
+        for (const rec of Array.from(activeLivePolls)) {
+          if (!rec || !rec.box || !rec.box.isConnected || !rec.poll || rec.poll.isFinal) {
+            activeLivePolls.delete(rec);
+            continue;
+          }
+          if (rec.poll.endAtMs > 0 && now >= rec.poll.endAtMs) {
+            rec.poll.isFinal = true;
+            activeLivePolls.delete(rec);
+            try {
+              rec.renderPollState();
+            } catch (_) {}
+          } else if (rec.remSpan && rec.remSpan.isConnected) {
+            const nextRem = formatPollRemaining(rec.poll);
+            if (nextRem && rec.remSpan.textContent !== nextRem) {
+              rec.remSpan.textContent = nextRem;
+            }
+          }
+        }
+        stopLivePollTickerIfEmpty();
+      }, 30_000);
+    };
+
     const buildPollCard = (targetTweet, { compact = false, onHeightChange = null } = {}) => {
       const poll = targetTweet && targetTweet.poll;
       if (!poll || !Array.isArray(poll.choices) || poll.choices.length < 2) return null;
@@ -43538,7 +43758,16 @@
       box.className = `xenh-mc-poll${compact ? ' is-compact' : ''}`;
       if (!compact) box.addEventListener('click', (e) => e.stopPropagation());
 
-      const myUid = String(getLoggedInUserId() || '');
+      const cardAccountUid = String(
+        (typeof store?.getAccountUid === 'function' ? store.getAccountUid() : '') ||
+          getLoggedInUserId() ||
+          ''
+      );
+      const cardAccountGen =
+        typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+          ? state.accountSwitchGeneration
+          : 0;
+      const myUid = cardAccountUid || String(getLoggedInUserId() || '');
       const myHandle = String(getLoggedInHandle() || '').toLowerCase();
       const isSelfAuthor = Boolean(
         (myUid && targetTweet.authorId && String(targetTweet.authorId) === myUid) ||
@@ -43546,6 +43775,7 @@
       );
 
       let voting = false;
+      let livePollRec = null;
       const renderPollState = () => {
         box.replaceChildren();
         const ended = Boolean(poll.isFinal || (poll.endAtMs > 0 && Date.now() >= poll.endAtMs));
@@ -43599,8 +43829,12 @@
               if (voting || typeof actions.votePoll !== 'function') return;
               voting = true;
               renderPollState();
-              await actions.votePoll(targetTweet, ch.index);
+              await actions.votePoll(targetTweet, ch.index, {
+                expectedAccountUid: cardAccountUid,
+                expectedAccountGen: cardAccountGen,
+              });
               voting = false;
+              if (!box.isConnected) return;
               renderPollState();
               if (typeof onHeightChange === 'function') onHeightChange({ invalidate: true });
             });
@@ -43615,14 +43849,29 @@
         votesSpan.textContent = t('masonry_poll_votes', { n: formatPollVotesCount(total) });
         meta.appendChild(votesSpan);
         const remText = formatPollRemaining(poll);
+        let remSpan = null;
         if (remText) {
           const dot = document.createElement('span');
           dot.textContent = '·';
-          const remSpan = document.createElement('span');
+          remSpan = document.createElement('span');
           remSpan.textContent = remText;
           meta.append(dot, remSpan);
         }
         box.appendChild(meta);
+
+        if (!ended && poll.endAtMs > 0) {
+          if (!livePollRec) {
+            livePollRec = { box, poll, renderPollState, remSpan };
+            activeLivePolls.add(livePollRec);
+          } else {
+            livePollRec.remSpan = remSpan;
+          }
+          ensureLivePollTicker();
+        } else if (livePollRec) {
+          activeLivePolls.delete(livePollRec);
+          livePollRec = null;
+          stopLivePollTickerIfEmpty();
+        }
       };
 
       renderPollState();
@@ -43683,10 +43932,11 @@
       if (!cn || !cn.text) return null;
       const box = document.createElement('div');
       box.className = `xenh-mc-cn${inQuote ? ' is-in-quote' : ''}`;
+      const isInternalPath = (u) => typeof u === 'string' && u.startsWith('/') && !u.startsWith('//');
       const openDest = (url) => {
         const dest = url || cn.destinationUrl || (cn.noteId ? `/i/birdwatch/n/${encodeURIComponent(cn.noteId)}` : '');
         if (!dest) return;
-        if (dest.startsWith('/')) navigate(dest);
+        if (isInternalPath(dest)) navigate(dest);
         else if (isSafeHttpUrl(dest)) window.open(dest, '_blank', 'noopener,noreferrer');
       };
       box.addEventListener('click', (e) => {
@@ -43729,10 +43979,14 @@
           foot.appendChild(pr);
         }
         const ctaDest = cn.ctaUrl || cn.destinationUrl || (cn.noteId ? `/i/birdwatch/n/${encodeURIComponent(cn.noteId)}` : '');
-        if (ctaDest) {
+        if (ctaDest && (isInternalPath(ctaDest) || isSafeHttpUrl(ctaDest))) {
           const ctaLink = document.createElement('a');
           ctaLink.className = 'xenh-mc-cn-cta';
           ctaLink.href = ctaDest;
+          if (!isInternalPath(ctaDest)) {
+            ctaLink.target = '_blank';
+            ctaLink.rel = 'noopener noreferrer';
+          }
           ctaLink.textContent = cn.ctaTitle || t('masonry_cn_rate');
           ctaLink.addEventListener('click', (e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -43758,7 +44012,7 @@
               if (e.key === 'Enter') q.click();
             });
             q.addEventListener('click', (e) => {
-              if (e.target && e.target.closest && e.target.closest('a, button, .xenh-mc-trans-bar, .xenh-mc-expand-btn, .xenh-mc-poll, .xenh-mc-cn')) {
+              if (e.target && e.target.closest && e.target.closest('a, button, .xenh-mc-trans-bar, .xenh-mc-expand-btn, .xenh-mc-poll:not(.is-compact), .xenh-mc-cn')) {
                 return;
               }
               e.stopPropagation();
@@ -47489,6 +47743,79 @@
       activeVisibleCards.set(key, rec);
     };
 
+    const computeTweetContentSig = (tw) => {
+      if (!tw) return '';
+      const vis = tw.visibility;
+      const mediaSig = Array.isArray(tw.media)
+        ? tw.media
+            .map(
+              (m) =>
+                `${m?.type || ''}|${m?.displayUrl || ''}|${m?.poster || ''}|${m?.videoUrl || ''}|${m?.hlsOnly ? 1 : 0}|${m?.sensitive ? 1 : 0}`
+            )
+            .join(';')
+        : '';
+      const poll = tw.poll;
+      const pollSig = poll
+        ? `${poll.cardUri || ''}|${poll.isFinal ? 1 : 0}|${poll.selectedChoiceIndex || 0}|${poll.endAtMs || 0}|${(poll.choices || [])
+            .map((c) => `${c.index}:${c.label}:${c.count}`)
+            .join(',')}`
+        : '';
+      const cn = tw.communityNote;
+      const cnSig = cn
+        ? `${cn.noteId || ''}|${cn.title || ''}|${cn.shortTitle || ''}|${cn.text || ''}|${cn.translated ? 1 : 0}|${cn.destinationUrl || ''}|${cn.ctaTitle || ''}|${cn.ctaUrl || ''}|${Array.isArray(cn.entities) ? cn.entities.length : 0}`
+        : '';
+      const card = tw.card;
+      const cardSig = card ? `${card.url || ''}|${card.title || ''}|${card.imgUrl || ''}|${card.thumb || ''}` : '';
+      const tr = tw.translation;
+      const trSig = tr ? `${tr.text || ''}|${tr.targetLang || ''}` : '';
+      const q = tw.quoted;
+      const qSig = q
+        ? `${q.id || ''}|${q.text || ''}|${canShowTweet(q) ? 1 : 0}|${q.authorProtected ? 1 : 0}|${q.possiblySensitive ? 1 : 0}|${
+            Array.isArray(q.media)
+              ? q.media.map((m) => `${m?.type || ''}|${m?.displayUrl || ''}|${m?.poster || ''}`).join(',')
+              : ''
+          }|${
+            q.poll
+              ? `${q.poll.isFinal ? 1 : 0}:${q.poll.selectedChoiceIndex || 0}:${(q.poll.choices || [])
+                  .map((c) => `${c.label}:${c.count}`)
+                  .join(',')}`
+              : ''
+          }|${q.communityNote ? `${q.communityNote.noteId || ''}:${q.communityNote.text || ''}` : ''}`
+        : '';
+      return [
+        tw.id || '',
+        tw.text || '',
+        tw.isNoteTweet ? 1 : 0,
+        tw.authorName || '',
+        tw.authorHandle || '',
+        tw.avatar || '',
+        tw.verified ? 1 : 0,
+        tw.verifiedType || '',
+        tw.authorProtected ? 1 : 0,
+        tw.replyCount ?? '',
+        tw.views ?? '',
+        tw.inReplyToScreenName || '',
+        canShowTweet(tw) ? 1 : 0,
+        tw.possiblySensitive ? 1 : 0,
+        vis ? `${vis.kind || ''}|${vis.softInterventionText || ''}` : '',
+        mediaSig,
+        pollSig,
+        cnSig,
+        cardSig,
+        trSig,
+        qSig,
+      ].join('\u001f');
+    };
+    const computeEntryContentSig = (entry) => {
+      if (!entry) return '';
+      const base = `${entry.kind || ''}|${entry.tweetId || ''}|${entry.mediaTweetId || ''}|${entry.pinned ? 1 : 0}|${entry.repostedBy || ''}|${entry.layoutRevision || 0}`;
+      if (entry.kind === 'thread' && Array.isArray(entry.threadTweetIds) && entry.threadTweetIds.length > 0) {
+        const subs = entry.threadTweetIds.map((id) => computeTweetContentSig(store.getTweet(id))).join('\u001e');
+        return `${base}\u001d${subs}`;
+      }
+      return `${base}\u001d${computeTweetContentSig(entry.tweetId ? store.getTweet(entry.tweetId) : null)}`;
+    };
+
     const mountedCards = new Map(); // entryKey -> { el, tweetId, syncViewer, updateWidth, destroy }
     const cardsByTweet = new Map();
     const destroyCard = (key, card) => {
@@ -48380,6 +48707,7 @@
             near,
             entryRevision: entry.layoutRevision || 0,
             threadSig: Array.isArray(entry.threadTweetIds) ? entry.threadTweetIds.join(',') : '',
+            contentSig: computeEntryContentSig(entry),
           });
           mountedCards.set(key, rendered);
           if (!cardsByTweet.has(rendered.tweetId)) cardsByTweet.set(rendered.tweetId, new Set());
@@ -49236,7 +49564,7 @@
                 }
               }
             },
-            { root: scEl || null, threshold: [0, 0.25, 0.5] }
+            { root: scEl || null, threshold: [0, 0.1, 0.2, 0.35, 0.5] }
           );
           cardVisChangeHandler = () => {
             if (document.visibilityState === 'hidden') {
@@ -49316,36 +49644,49 @@
         } else if (ev.type === 'reset' || ev.type === 'replace') {
           const forceTop = scrollToTopOnNextUpdate;
           scrollToTopOnNextUpdate = false;
-          resetCardVisibilityState();
-          restored = null;
-          lightbox?.close({ immediate: true, navigateBack: false });
-          // Keep measured heightCache across tab/page switches (keys already include entryKey + colWidth + expanded + revision);
-          // only wipe on explicit full reset (account/config change).
-          if (ev.type === 'reset') layout.clearHeightCache();
           const sameFeedReplace =
             ev.type === 'replace' &&
             Boolean(lastLayoutFeedKey) &&
             store.getFeedKey() === lastLayoutFeedKey &&
             store.getAccountUid() === lastLayoutAccountUid;
+          if (!sameFeedReplace) {
+            resetCardVisibilityState();
+          }
+          restored = null;
+          lightbox?.close({ immediate: true, navigateBack: false });
+          // Keep measured heightCache across tab/page switches (keys already include entryKey + colWidth + expanded + revision);
+          // only wipe on explicit full reset (account/config change).
+          if (ev.type === 'reset') layout.clearHeightCache();
           if (sameFeedReplace) {
             // Preserve unchanged mounted cards on same-feed replace (e.g. refresh / dismiss / undo)
-            // so already-decoded images and videos do not flash.
+            // so already-decoded images and videos do not flash, while rebuilding any card whose content or mask changed.
             for (const [k, mounted] of Array.from(mountedCards.entries())) {
               const nextEntry = store.getEntry(k);
               const nextThreadSig = nextEntry && Array.isArray(nextEntry.threadTweetIds)
                 ? nextEntry.threadTweetIds.join(',')
                 : '';
               const nextRev = nextEntry ? nextEntry.layoutRevision || 0 : -1;
+              const nextContentSig = nextEntry ? computeEntryContentSig(nextEntry) : '';
               if (
                 !nextEntry ||
                 mounted.tweetId !== nextEntry.tweetId ||
                 mounted.threadSig !== nextThreadSig ||
-                mounted.entryRevision !== nextRev
+                mounted.entryRevision !== nextRev ||
+                mounted.contentSig !== nextContentSig
               ) {
                 destroyCard(k, mounted);
               } else {
                 mounted.syncViewer();
+                const visRec = activeVisibleCards.get(k);
+                if (visRec) {
+                  visRec.entry = nextEntry;
+                  visRec.tweet = store.getTweet(nextEntry.tweetId) || visRec.tweet;
+                  visRec.position = store.getEntryOrderIndex ? store.getEntryOrderIndex(k) : visRec.position;
+                }
               }
+            }
+            for (const k of Array.from(activeVisibleCards.keys())) {
+              if (!mountedCards.has(k)) finishCardVisibility(k, { flush: true });
             }
           } else {
             unmountAllCards();
@@ -50132,6 +50473,7 @@
         is_translatable: typeof tw.is_translatable === 'boolean' ? tw.is_translatable : undefined,
         grok_translated_post: tw.grok_translated_post || undefined,
         grok_translated_post_with_availability: tw.grok_translated_post_with_availability || undefined,
+        birdwatch_pivot: tw.birdwatch_pivot || tw.birdwatchPivot || undefined,
         tweet_interstitial: tw.tweet_interstitial || undefined,
         soft_intervention_pivot: tw.soft_intervention_pivot || undefined,
         limited_actions: tw.limited_actions || undefined,
@@ -50312,6 +50654,37 @@
         return result;
       }
       if (Array.isArray(value)) return Array.from(value, v => expand(v, depth + 1));
+      const targetLang =
+        typeof resolveXTranslationTargetLang === 'function' ? resolveXTranslationTargetLang() : '';
+      const scoreGrokTransCandidate = (obj, fieldStr) => {
+        if (!obj || typeof obj !== 'object' || obj.is_available === false) return 0;
+        const tr = obj.data && typeof obj.data.translation === 'string' ? obj.data.translation.trim() : '';
+        if (!tr) return 0;
+        if (!targetLang) return 2;
+        const argMatch = String(fieldStr || '').match(
+          /\b(?:lang|language|target_language|destination_language)\s*:\s*"([^"]+)"/i
+        );
+        const langHint =
+          (argMatch && argMatch[1]) ||
+          obj.data?.destination_language ||
+          obj.data?.target_language ||
+          obj.data?.language ||
+          '';
+        if (!langHint) return 2;
+        if (typeof isTranslationTargetLangMatch === 'function') {
+          if (isTranslationTargetLangMatch(langHint, targetLang)) return 4;
+          const normHint = typeof normalizeTranslationTargetTag === 'function' ? normalizeTranslationTargetTag(langHint) : '';
+          const normTarget = typeof normalizeTranslationTargetTag === 'function' ? normalizeTranslationTargetTag(targetLang) : '';
+          if (normHint && normTarget && (normHint === normTarget.split('-')[0] || normTarget === normHint.split('-')[0])) {
+            return 3;
+          }
+          return 1;
+        }
+        return String(langHint).toLowerCase().split(/[-_]/)[0] === String(targetLang).toLowerCase().split(/[-_]/)[0]
+          ? 4
+          : 1;
+      };
+      const grokScores = Object.create(null);
       const result = Object.create(null);
       for (const field of getPageObjectKeys(value)) {
         if (field === '__id' || field.startsWith('$') || field.startsWith('__is')) continue;
@@ -50319,13 +50692,15 @@
         if (skipRelayFieldRe.test(key)) continue;
         const expanded = expand(value[field], depth + 1);
         if (
-          (key === 'grok_translated_post_with_availability' || key === 'grok_translated_community_note_with_availability') &&
-          result[key] &&
-          result[key].data &&
-          result[key].data.translation &&
-          (!expanded || !expanded.data || !expanded.data.translation)
+          key === 'grok_translated_post_with_availability' ||
+          key === 'grok_translated_community_note_with_availability'
         ) {
-          continue;
+          const nextScore = scoreGrokTransCandidate(expanded, field);
+          const prevScore = key in grokScores ? grokScores[key] : -1;
+          if (prevScore >= 0 && nextScore <= prevScore) {
+            continue;
+          }
+          grokScores[key] = nextScore;
         }
         result[key] = expanded;
       }
@@ -51948,37 +52323,187 @@
       return true;
     };
 
+    const buildSessionTweetMap = (sess) => {
+      const twById = new Map();
+      if (sess && Array.isArray(sess.tweets)) {
+        for (let i = 0; i < sess.tweets.length; i++) {
+          const tw = sess.tweets[i];
+          if (tw && tw.id) twById.set(String(tw.id), tw);
+        }
+      }
+      return twById;
+    };
+
+    const rebuildPrunedThreadEntry = (en, keptIds, twById = null) => {
+      if (!en || !Array.isArray(keptIds) || keptIds.length === 0) return null;
+      const normalizedIds = keptIds.map(String);
+      const keptSet = new Set(normalizedIds);
+      const focalId = normalizedIds[normalizedIds.length - 1];
+      const prevMeta = Array.isArray(en.threadEntryMeta) ? en.threadEntryMeta : [];
+      const metaById = new Map();
+      for (let i = 0; i < prevMeta.length; i++) {
+        const m = prevMeta[i];
+        if (m && m.tweetId) metaById.set(String(m.tweetId), m);
+      }
+      const nextMeta = [];
+      let nextMediaTweetId = '';
+      for (let i = 0; i < normalizedIds.length; i++) {
+        const id = normalizedIds[i];
+        const existingMeta = metaById.get(id);
+        nextMeta.push(
+          existingMeta || {
+            tweetId: id,
+            nativeEntryId: `tweet-${id}`,
+            retweetingTweetId: '',
+            suggestionDetails: en.suggestionDetails || null,
+            sortIndex: String(en.sortIndex || ''),
+          }
+        );
+        if (!nextMediaTweetId && twById) {
+          const tw = twById.get(id);
+          if (tw && Array.isArray(tw.media) && tw.media.length > 0) nextMediaTweetId = id;
+        }
+      }
+      if (!nextMediaTweetId) {
+        const prevMediaId = String(en.mediaTweetId || '');
+        nextMediaTweetId = prevMediaId && keptSet.has(prevMediaId) ? prevMediaId : focalId;
+      }
+      const nextRev = (Number(en.layoutRevision) || 0) + 1;
+      if (normalizedIds.length === 1) {
+        const singleMeta = nextMeta[0];
+        return {
+          ...en,
+          kind: 'tweet',
+          tweetId: focalId,
+          mediaTweetId: focalId,
+          nativeEntryId: singleMeta?.nativeEntryId || `tweet-${focalId}`,
+          retweetingTweetId: singleMeta?.retweetingTweetId || '',
+          suggestionDetails: singleMeta?.suggestionDetails ?? en.suggestionDetails ?? null,
+          threadTweetIds: undefined,
+          threadEntryMeta: undefined,
+          layoutRevision: nextRev,
+        };
+      }
+      return {
+        ...en,
+        kind: 'thread',
+        tweetId: focalId,
+        mediaTweetId: nextMediaTweetId,
+        threadTweetIds: normalizedIds,
+        threadEntryMeta: nextMeta,
+        layoutRevision: nextRev,
+      };
+    };
+
     const removeEntryIdsFromSession = (sess, entryIdSet) => {
       if (!sess || !Array.isArray(sess.entries) || !entryIdSet || entryIdSet.size === 0) return false;
+      const matchesWholeEntry = (en) => {
+        if (!en) return false;
+        const nEid = String(en.nativeEntryId || '');
+        const modId = String(en.moduleId || '');
+        const fallbackEid = en.tweetId ? `tweet-${en.tweetId}` : '';
+        const rtEid = en.retweetingTweetId ? `tweet-${en.retweetingTweetId}` : '';
+        return Boolean(
+          (nEid && entryIdSet.has(nEid)) ||
+            (modId && entryIdSet.has(modId)) ||
+            (en.kind !== 'thread' && fallbackEid && entryIdSet.has(fallbackEid)) ||
+            (rtEid && entryIdSet.has(rtEid))
+        );
+      };
+      const isThreadMemberRemoved = (en, tid) => {
+        const id = String(tid || '');
+        if (!id) return false;
+        if (entryIdSet.has(`tweet-${id}`)) return true;
+        if (Array.isArray(en.threadEntryMeta)) {
+          for (let mi = 0; mi < en.threadEntryMeta.length; mi++) {
+            const m = en.threadEntryMeta[mi];
+            if (!m || String(m.tweetId) !== id) continue;
+            if (m.nativeEntryId && entryIdSet.has(String(m.nativeEntryId))) return true;
+            if (m.retweetingTweetId && entryIdSet.has(`tweet-${m.retweetingTweetId}`)) return true;
+          }
+        }
+        return false;
+      };
       let removed = false;
+      const twById = buildSessionTweetMap(sess);
       const nextEntries = [];
       for (let i = 0; i < sess.entries.length; i++) {
         const en = sess.entries[i];
         if (!en) continue;
-        const nEid = String(en.nativeEntryId || '');
-        const fallbackEid = en.tweetId ? `tweet-${en.tweetId}` : '';
-        const rtEid = en.retweetingTweetId ? `tweet-${en.retweetingTweetId}` : '';
-        if (
-          (nEid && entryIdSet.has(nEid)) ||
-          (fallbackEid && entryIdSet.has(fallbackEid)) ||
-          (rtEid && entryIdSet.has(rtEid))
-        ) {
+        if (matchesWholeEntry(en)) {
           removed = true;
           continue;
         }
+        if (en.kind === 'thread' && Array.isArray(en.threadTweetIds) && en.threadTweetIds.length > 0) {
+          const keptIds = en.threadTweetIds.filter((id) => !isThreadMemberRemoved(en, id));
+          if (keptIds.length !== en.threadTweetIds.length) {
+            removed = true;
+            if (keptIds.length > 0) {
+              const rebuilt = rebuildPrunedThreadEntry(en, keptIds, twById);
+              if (rebuilt) nextEntries.push(rebuilt);
+            }
+            continue;
+          }
+        }
         nextEntries.push(en);
       }
-      if (!removed) return false;
-      sess.entries = nextEntries;
-      if (sess.entryByKey instanceof Map) {
-        sess.entryByKey.clear();
-        for (let i = 0; i < nextEntries.length; i++) {
-          if (nextEntries[i] && nextEntries[i].key) sess.entryByKey.set(nextEntries[i].key, nextEntries[i]);
+      let pendingChanged = false;
+      if (Array.isArray(sess.pendingTopItems) && sess.pendingTopItems.length > 0) {
+        const nextPending = [];
+        for (let i = 0; i < sess.pendingTopItems.length; i++) {
+          const norm = sess.pendingTopItems[i];
+          const en = norm && norm.entry;
+          if (!en) {
+            nextPending.push(norm);
+            continue;
+          }
+          if (matchesWholeEntry(en)) {
+            pendingChanged = true;
+            continue;
+          }
+          if (en.kind === 'thread' && Array.isArray(en.threadTweetIds) && en.threadTweetIds.length > 0) {
+            const keptIds = en.threadTweetIds.filter((id) => !isThreadMemberRemoved(en, id));
+            if (keptIds.length !== en.threadTweetIds.length) {
+              pendingChanged = true;
+              if (keptIds.length > 0) {
+                const normTwById = new Map();
+                const twArr = Array.isArray(norm.extraTweets) && norm.extraTweets.length > 0 ? norm.extraTweets : norm.tweet ? [norm.tweet] : [];
+                for (const tw of twArr) if (tw && tw.id) normTwById.set(String(tw.id), tw);
+                const rebuilt = rebuildPrunedThreadEntry(en, keptIds, normTwById);
+                if (rebuilt) {
+                  const keptSet = new Set(keptIds.map(String));
+                  const focalTw = normTwById.get(String(rebuilt.tweetId)) || norm.tweet;
+                  const keptExtra = twArr.filter((tw) => tw && keptSet.has(String(tw.id)));
+                  nextPending.push({ ...norm, entry: rebuilt, tweet: focalTw, extraTweets: keptExtra.length > 1 ? keptExtra : undefined });
+                }
+              }
+              continue;
+            }
+          }
+          nextPending.push(norm);
+        }
+        if (pendingChanged) {
+          sess.pendingTopItems = nextPending;
+          const boundedIds = new Set();
+          for (const norm of sess.pendingTopItems) {
+            for (const id of collectNormTweetIds(norm)) boundedIds.add(id);
+          }
+          sess.pendingTopSeenIds = boundedIds;
         }
       }
-      sess.orderVersion = (sess.orderVersion || 0) + 1;
+      if (!removed && !pendingChanged) return false;
+      if (removed) {
+        sess.entries = nextEntries;
+        if (sess.entryByKey instanceof Map) {
+          sess.entryByKey.clear();
+          for (let i = 0; i < nextEntries.length; i++) {
+            if (nextEntries[i] && nextEntries[i].key) sess.entryByKey.set(nextEntries[i].key, nextEntries[i]);
+          }
+        }
+        sess.orderVersion = (sess.orderVersion || 0) + 1;
+      }
       sess.updatedAt = Date.now();
-      return true;
+      return removed;
     };
 
     const actions = createMasonryActions({
@@ -52053,16 +52578,28 @@
             ) {
               continue;
             }
-            const twById = new Map();
-            for (let i = 0; i < sess.tweets.length; i++) {
-              const tw = sess.tweets[i];
-              if (tw && tw.id) twById.set(String(tw.id), tw);
-            }
+            const twById = buildSessionTweetMap(sess);
             let changed = false;
             const nextEntries = [];
             for (let i = 0; i < sess.entries.length; i++) {
               const en = sess.entries[i];
               if (!en) continue;
+              if (en.kind === 'thread' && Array.isArray(en.threadTweetIds) && en.threadTweetIds.length > 0) {
+                const keptIds = en.threadTweetIds.filter((id) => {
+                  const sub = twById.get(String(id));
+                  return !sub || String(sub.authorId || '') !== mutedAuthorId;
+                });
+                if (keptIds.length !== en.threadTweetIds.length) {
+                  changed = true;
+                  if (keptIds.length > 0) {
+                    const rebuilt = rebuildPrunedThreadEntry(en, keptIds, twById);
+                    if (rebuilt) nextEntries.push(rebuilt);
+                  }
+                  continue;
+                }
+                nextEntries.push(en);
+                continue;
+              }
               const tw = en.tweetId ? twById.get(String(en.tweetId)) : null;
               if (tw && String(tw.authorId || '') === mutedAuthorId) {
                 changed = true;
@@ -52071,10 +52608,42 @@
               nextEntries.push(en);
             }
             if (Array.isArray(sess.pendingTopItems) && sess.pendingTopItems.length > 0) {
-              const nextPending = sess.pendingTopItems.filter(
-                (norm) => !norm?.tweet || String(norm.tweet.authorId || '') !== mutedAuthorId
-              );
-              if (nextPending.length !== sess.pendingTopItems.length) {
+              const nextPending = [];
+              let pendingChanged = false;
+              for (let pi = 0; pi < sess.pendingTopItems.length; pi++) {
+                const norm = sess.pendingTopItems[pi];
+                const en = norm && norm.entry;
+                if (en && en.kind === 'thread' && Array.isArray(en.threadTweetIds) && en.threadTweetIds.length > 0) {
+                  const normTwMap = new Map();
+                  const twArr = Array.isArray(norm.extraTweets) && norm.extraTweets.length > 0 ? norm.extraTweets : norm.tweet ? [norm.tweet] : [];
+                  for (const sub of twArr) if (sub && sub.id) normTwMap.set(String(sub.id), sub);
+                  const keptIds = en.threadTweetIds.filter((id) => {
+                    const sub = normTwMap.get(String(id));
+                    return !sub || String(sub.authorId || '') !== mutedAuthorId;
+                  });
+                  if (keptIds.length !== en.threadTweetIds.length) {
+                    pendingChanged = true;
+                    if (keptIds.length > 0) {
+                      const rebuilt = rebuildPrunedThreadEntry(en, keptIds, normTwMap);
+                      if (rebuilt) {
+                        const keptSet = new Set(keptIds.map(String));
+                        const focalTw = normTwMap.get(String(rebuilt.tweetId)) || norm.tweet;
+                        const keptExtra = twArr.filter((sub) => sub && keptSet.has(String(sub.id)));
+                        nextPending.push({ ...norm, entry: rebuilt, tweet: focalTw, extraTweets: keptExtra.length > 1 ? keptExtra : undefined });
+                      }
+                    }
+                    continue;
+                  }
+                  nextPending.push(norm);
+                  continue;
+                }
+                if (norm?.tweet && String(norm.tweet.authorId || '') === mutedAuthorId) {
+                  pendingChanged = true;
+                  continue;
+                }
+                nextPending.push(norm);
+              }
+              if (pendingChanged) {
                 sess.pendingTopItems = nextPending;
                 const boundedIds = new Set();
                 for (const norm of sess.pendingTopItems) {
@@ -52333,6 +52902,7 @@
         // Determine which fragment is the newer tail vs older prefix (handles both same-batch tail and reverse-ordered top polls)
         const incomingIsNewer = cmp <= 0;
         const newerEntry = incomingIsNewer ? incomingEntry : prevEntry;
+        const olderEntry = incomingIsNewer ? prevEntry : incomingEntry;
         const newerIds = incomingIsNewer ? incIds : prevIds;
         const olderIds = incomingIsNewer ? prevIds : incIds;
         const newerSet = new Set(newerIds);
@@ -52348,13 +52918,50 @@
             combinedIds = [...missingOlder, ...newerIds];
           }
         }
+        const metaById = new Map();
+        const collectMetaFrom = (en, idsList) => {
+          if (!en) return;
+          if (Array.isArray(en.threadEntryMeta) && en.threadEntryMeta.length > 0) {
+            for (let mi = 0; mi < en.threadEntryMeta.length; mi++) {
+              const m = en.threadEntryMeta[mi];
+              if (m && m.tweetId) metaById.set(String(m.tweetId), m);
+            }
+          } else if (idsList.length === 1 && idsList[0]) {
+            const id0 = String(idsList[0]);
+            metaById.set(id0, {
+              tweetId: id0,
+              nativeEntryId: String(en.nativeEntryId || `tweet-${id0}`),
+              retweetingTweetId: String(en.retweetingTweetId || ''),
+              suggestionDetails: en.suggestionDetails || null,
+              sortIndex: String(en.sortIndex || ''),
+            });
+          }
+        };
+        collectMetaFrom(olderEntry, olderIds);
+        collectMetaFrom(newerEntry, newerIds);
+        const combinedMeta = combinedIds.map(
+          (id) =>
+            metaById.get(id) || {
+              tweetId: id,
+              nativeEntryId: `tweet-${id}`,
+              retweetingTweetId: '',
+              suggestionDetails: newerEntry.suggestionDetails || null,
+              sortIndex: String(newerEntry.sortIndex || ''),
+            }
+        );
+        const combinedSet = new Set(combinedIds);
         const focalId = combinedIds[combinedIds.length - 1] || newerEntry.tweetId;
+        const resolvedMediaId =
+          (newerEntry.mediaTweetId && combinedSet.has(String(newerEntry.mediaTweetId)) && String(newerEntry.mediaTweetId)) ||
+          (prevEntry.mediaTweetId && combinedSet.has(String(prevEntry.mediaTweetId)) && String(prevEntry.mediaTweetId)) ||
+          focalId;
         mergedEntry = {
           ...newerEntry,
           kind: combinedIds.length > 1 ? 'thread' : 'tweet',
           tweetId: focalId,
-          mediaTweetId: newerEntry.mediaTweetId || prevEntry.mediaTweetId || focalId,
+          mediaTweetId: resolvedMediaId,
           threadTweetIds: combinedIds.length > 1 ? combinedIds : undefined,
+          threadEntryMeta: combinedIds.length > 1 ? combinedMeta : undefined,
         };
       } else {
         mergedEntry = incomingEntry;
@@ -52708,9 +53315,11 @@
         sess.topCursor = parsed.topCursor;
         sess.knownTopCursors.add(parsed.topCursor);
       }
-      if (Array.isArray(parsed.removedEntryIds) && parsed.removedEntryIds.length > 0) {
-        removeEntryIdsFromSession(sess, new Set(parsed.removedEntryIds.map(String)));
-      }
+      const removedNative =
+        Array.isArray(parsed.removedEntryIds) && parsed.removedEntryIds.length > 0
+          ? removeEntryIdsFromSession(sess, new Set(parsed.removedEntryIds.map(String)))
+          : false;
+      if (removedNative) sess._pendingForceReplace = true;
 
       // Top poll / refresh isolation: buffer new posts for the top "Show N new posts" pill,
       // NEVER append to the bottom tail, NEVER clobber bottomCursor/reachedEnd, 0px layout shift.
@@ -53058,11 +53667,15 @@
     };
 
     const augmentHomeSeenTweetIds = (urlStr, sendBody, uid) => {
+      if (!state.config.enableMasonryFeed || !isPageEnabled('home')) return null;
+      if (typeof isNewXWebFrontend === 'function' && isNewXWebFrontend()) return null;
       if (!urlStr || typeof sendBody !== 'string' || !sendBody.trim().startsWith('{')) return null;
       if (!/\/graphql\/[^/]+\/(?:HomeTimeline|HomeLatestTimeline(?:Query)?)(?:[/?#]|$)/i.test(urlStr)) {
         return null;
       }
-      const acctUid = String(uid || getLoggedInUserId() || '').trim();
+      const curUid = String(getLoggedInUserId() || '').trim();
+      const acctUid = String(uid || '').trim();
+      if (!curUid || !acctUid || acctUid !== curUid) return null;
       const bucket = getClassicSeenBucket(acctUid);
       if (!bucket || bucket.pending.length === 0) return null;
       try {
@@ -53074,19 +53687,24 @@
           ? bodyObj.variables.seenTweetIds.map(String)
           : [];
         const existingSet = new Set(existing);
-        const batch = bucket.pending.slice(0, 200);
+        const maxAppend = Math.min(200, Math.max(0, 250 - existing.length));
         const merged = existing.slice();
         const injectedIds = [];
-        for (let i = 0; i < batch.length; i++) {
-          const tid = batch[i];
-          injectedIds.push(tid);
-          if (!existingSet.has(tid)) {
-            existingSet.add(tid);
-            merged.push(tid);
+        let addedNew = 0;
+        for (let i = 0; i < bucket.pending.length; i++) {
+          const tid = String(bucket.pending[i]);
+          if (existingSet.has(tid)) {
+            injectedIds.push(tid);
+            continue;
           }
+          if (addedNew >= maxAppend) break;
+          existingSet.add(tid);
+          merged.push(tid);
+          injectedIds.push(tid);
+          addedNew++;
         }
-        if (injectedIds.length === 0) return null;
-        bodyObj.variables.seenTweetIds = merged.slice(-250);
+        if (addedNew === 0) return null;
+        bodyObj.variables.seenTweetIds = merged;
         return { body: JSON.stringify(bodyObj), injectedIds, uid: acctUid };
       } catch (_) {
         return null;
@@ -53109,16 +53727,35 @@
     const collectImpressionRecordsForCard = ({ entry, tweet, position }) => {
       if (!entry || !tweet) return [];
       const out = [];
-      if (entry.kind === 'thread' && Array.isArray(entry.threadEntryMeta) && entry.threadEntryMeta.length > 0) {
-        for (let i = 0; i < entry.threadEntryMeta.length; i++) {
-          const meta = entry.threadEntryMeta[i];
-          if (!meta || !meta.tweetId) continue;
-          const tw = store.getTweet(meta.tweetId) || tweet;
+      if (entry.kind === 'thread' && Array.isArray(entry.threadTweetIds) && entry.threadTweetIds.length > 0) {
+        const threadTweets = entry.threadTweetIds
+          .map((id) => store.getTweet(id))
+          .filter(Boolean);
+        const displayedTweets =
+          threadTweets.length > 3
+            ? [threadTweets[0], threadTweets[threadTweets.length - 1]]
+            : threadTweets;
+        const metaById = new Map();
+        if (Array.isArray(entry.threadEntryMeta)) {
+          for (let i = 0; i < entry.threadEntryMeta.length; i++) {
+            const m = entry.threadEntryMeta[i];
+            if (m && m.tweetId) metaById.set(String(m.tweetId), m);
+          }
+        }
+        for (let i = 0; i < displayedTweets.length; i++) {
+          const tw = displayedTweets[i];
+          const tid = String(tw.id);
+          const meta = metaById.get(tid) || {
+            tweetId: tid,
+            nativeEntryId: `tweet-${tid}`,
+            retweetingTweetId: '',
+            suggestionDetails: entry.suggestionDetails || null,
+          };
           const item = buildRelayImpressionItem(entry, tw, position, meta);
           if (item) {
             out.push({
-              entryId: String(meta.nativeEntryId || `tweet-${meta.tweetId}`),
-              tweetId: String(meta.tweetId),
+              entryId: String(meta.nativeEntryId || `tweet-${tid}`),
+              tweetId: tid,
               retweetingTweetId: String(meta.retweetingTweetId || ''),
               item,
             });
@@ -53195,13 +53832,12 @@
       let prunedNative = false;
       if (prevRefs && prevRefs.size > 0 && sess.entries.length > 0) {
         const curRefSet = new Set(rawRefs);
-        const checkRemoved = rawRefs.length < prevRefs.size;
         const removedEids = new Set();
         for (const oldRef of prevRefs) {
           const rec = adapter.source.get(oldRef);
           const eid = String(rec?.entry_id || '');
           if (!eid) continue;
-          if (rec?.is_dismissed === true || (checkRemoved && !curRefSet.has(oldRef))) {
+          if (rec?.is_dismissed === true || (rawRefs.length > 0 && !curRefSet.has(oldRef))) {
             removedEids.add(eid);
           }
         }
@@ -53250,6 +53886,9 @@
       }
       // Pass viewerRevision: 0 so cached Relay records never overwrite confirmed Masonry viewer actions.
       ingestParsedPayload(sess, page, cursor, { isTopPoll: top, viewerRevision: 0, rawContentAdded });
+      if (prunedNative && activeMode === 'timeline' && activeTimelineCtx?.feedKey === sess.feedKey) {
+        pushTimelineSessionToStore(sess, { forceReplace: true });
+      }
       return true;
     };
 
@@ -53895,7 +54534,7 @@
             id: tid,
             [field]: Boolean(wanted),
             ...(typeof nextCount === 'number' ? { [countProp]: nextCount } : {}),
-            revision: store.revision(),
+            advanceRevision: true,
           });
         }
       }
@@ -53933,6 +54572,7 @@
       for (const sess of timelineSessions.values()) {
         if (!sess || (uid && sess.accountUid && sess.accountUid !== uid)) continue;
         let changed = false;
+        const twById = buildSessionTweetMap(sess);
         const nextEntries = [];
         for (let i = 0; i < sess.entries.length; i++) {
           const en = sess.entries[i];
@@ -53941,12 +54581,8 @@
             const keptIds = en.threadTweetIds.filter((id) => String(id) !== tid);
             changed = true;
             if (keptIds.length === 0) continue;
-            const focalId = String(keptIds[keptIds.length - 1]);
-            nextEntries.push(
-              keptIds.length === 1
-                ? { ...en, kind: 'tweet', tweetId: focalId, mediaTweetId: focalId, threadTweetIds: undefined }
-                : { ...en, tweetId: focalId, threadTweetIds: keptIds }
-            );
+            const rebuilt = rebuildPrunedThreadEntry(en, keptIds, twById);
+            if (rebuilt) nextEntries.push(rebuilt);
             continue;
           }
           if (String(en.tweetId || '') === tid || String(en.retweetingTweetId || '') === tid) {
@@ -53972,11 +54608,29 @@
       }
     };
 
-    const observeMutationResponse = (urlStr, raw, sendBody) => {
+    const observeMutationResponse = (urlStr, raw, sendBody, reqCtx = null) => {
       if (!wantsObserveMutationUrl(urlStr)) return;
       const m = urlStr.match(MASONRY_MUTATION_GQL_RE);
       const opName = m ? m[1] : '';
       if (!opName) return;
+      const curUid = String(getLoggedInUserId() || '').trim();
+      const curGen =
+        typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+          ? state.accountSwitchGeneration
+          : 0;
+      const hasReqCtx = Boolean(reqCtx && typeof reqCtx === 'object');
+      const reqUid = hasReqCtx ? String(reqCtx.accountUid || '').trim() : '';
+      const reqGen = hasReqCtx && typeof reqCtx.accountGen === 'number' ? reqCtx.accountGen : null;
+      if (hasReqCtx) {
+        if (!reqUid || !curUid || reqUid !== curUid) return;
+        if (reqGen !== null && reqGen !== curGen) return;
+      } else if (!curUid) {
+        return;
+      }
+      const uid = reqUid || curUid;
+      if (typeof isWriteAccountStillActive === 'function' && !isWriteAccountStillActive(uid, reqGen !== null ? reqGen : curGen)) {
+        return;
+      }
       let json = null;
       try {
         json = typeof raw === 'string' ? JSON.parse(raw) : clonePageDataToSandbox(raw);
@@ -53984,8 +54638,8 @@
         return;
       }
       if (!json || typeof json !== 'object') return;
-      const vars = parseGqlRequestVariables(urlStr, sendBody) || {};
-      const uid = String(getLoggedInUserId() || '');
+      const parsedVars = parseGqlRequestVariables(urlStr, sendBody);
+      const vars = parsedVars || {};
 
       if (/^CreateTweet$/i.test(opName)) {
         if (hasGraphqlErrors(json)) return;
@@ -53997,11 +54651,18 @@
         if (!rawTw || typeof rawTw !== 'object') return;
         const model = parseSingleTweetModel(rawTw, 0);
         if (!model || !model.tweetId) return;
+        if (model.authorId && String(model.authorId) !== uid) return;
         const createdId = String(model.tweetId);
         markRecentCreatedTweetId(createdId);
-        // Only auto-insert top-level posts (not replies to other users) directly at top of Home / own Profile
-        const isReplyToOther = Boolean(vars.reply && vars.reply.in_reply_to_tweet_id);
+        // Only auto-insert top-level posts (not replies to other users) directly at top of Home / own Profile.
+        // Require either explicit request variables or unambiguous non-reply metadata so replies never slip in.
+        const rawLegacy = rawTw.legacy || rawTw.tweet?.legacy || null;
+        const isReplyFromResponse = Boolean(
+          rawLegacy && (rawLegacy.in_reply_to_status_id_str || rawLegacy.in_reply_to_status_id)
+        );
+        const isReplyToOther = Boolean((vars.reply && vars.reply.in_reply_to_tweet_id) || isReplyFromResponse);
         if (isReplyToOther) return;
+        if (!parsedVars && !rawLegacy) return;
         if (activeMode === 'timeline' && activeTimelineCtx) {
           const r = activeTimelineCtx.route;
           const ownHandle = String(getLoggedInHandle() || '').toLowerCase();
@@ -54010,7 +54671,7 @@
             r && r.kind === 'profile_posts' && ownHandle && String(r.handle || '').toLowerCase() === ownHandle;
           if (isHomeTarget || isOwnProfileTarget) {
             const sess = timelineSessions.get(activeTimelineCtx.feedKey);
-            if (sess && !sess.seenIds.has(createdId)) {
+            if (sess && (!sess.accountUid || sess.accountUid === uid) && !sess.seenIds.has(createdId)) {
               const norm = normalizeLegacyTweetToMasonry(model, `tl:${sess.feedKey}`);
               if (norm && norm.entry) {
                 norm.entry.nativeEntryId = `tweet-${createdId}`;
@@ -54497,11 +55158,13 @@
       }
 
       if (activeMode === 'timeline' && activeTimelineCtx && activeTimelineCtx.feedKey === feedKey) {
-        if (!isTopPoll) {
+        const hadTopPollRemoval = Boolean(isTopPoll && sess._pendingForceReplace);
+        if (sess._pendingForceReplace) sess._pendingForceReplace = false;
+        if (!isTopPoll || hadTopPollRemoval) {
           const hadTransition = Boolean(scrollTransition && scrollTransition.targetFeedKey === feedKey);
           if (hadTransition) view.setPreserveSidebarOnReplace(scrollTransition.sameShell);
           if (isClearCacheReplace && !hadTransition) view.setScrollToTopOnNextUpdate?.(true);
-          pushTimelineSessionToStore(sess, { forceReplace: isClearCacheReplace });
+          pushTimelineSessionToStore(sess, { forceReplace: isClearCacheReplace || hadTopPollRemoval });
           if (isClearCacheReplace && !hadTransition) {
             view.setScrollToTopOnNextUpdate?.(false);
             if (!view.isMounted()) {
@@ -56096,10 +56759,12 @@
         if (changedKey === 'enableMasonryFeed' || changedKey === 'all') {
           // Discard cached sessions on Masonry toggle so re-enabling always hydrates the latest native feed
           timelineSessions.clear();
+          if (!state.config.enableMasonryFeed) classicSeenByUid.clear();
         } else if (changedKey === 'masonryPages') {
           for (const [fk, s] of Array.from(timelineSessions.entries())) {
             if (s && s.pageKey && !isPageEnabled(s.pageKey)) timelineSessions.delete(fk);
           }
+          if (!isPageEnabled('home')) classicSeenByUid.clear();
         }
         if (!state.config.enableMasonryFeed) {
           deactivate({ restoreWindowScroll: true });

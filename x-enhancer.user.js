@@ -2909,6 +2909,78 @@
       ko: '재게시 취소',
       es: 'Deshacer repost',
     },
+    masonry_quote_post: {
+      'zh-CN': '引用',
+      'zh-TW': '引用',
+      en: 'Quote',
+      ja: '引用',
+      ko: '인용',
+      es: 'Citar',
+    },
+    masonry_poll_votes: {
+      'zh-CN': '{n} 票',
+      'zh-TW': '{n} 票',
+      en: '{n} votes',
+      ja: '{n}票',
+      ko: '{n}표',
+      es: '{n} votos',
+    },
+    masonry_poll_final: {
+      'zh-CN': '最终结果',
+      'zh-TW': '最終結果',
+      en: 'Final results',
+      ja: '最終結果',
+      ko: '최종 결과',
+      es: 'Resultados finales',
+    },
+    masonry_poll_left_d: {
+      'zh-CN': '剩余 {n} 天',
+      'zh-TW': '剩餘 {n} 天',
+      en: '{n}d left',
+      ja: '残り{n}日',
+      ko: '{n}일 남음',
+      es: '{n} d restantes',
+    },
+    masonry_poll_left_h: {
+      'zh-CN': '剩余 {n} 小时',
+      'zh-TW': '剩餘 {n} 小時',
+      en: '{n}h left',
+      ja: '残り{n}時間',
+      ko: '{n}시간 남음',
+      es: '{n} h restantes',
+    },
+    masonry_poll_left_m: {
+      'zh-CN': '剩余 {n} 分钟',
+      'zh-TW': '剩餘 {n} 分鐘',
+      en: '{n}m left',
+      ja: '残り{n}分',
+      ko: '{n}분 남음',
+      es: '{n} min restantes',
+    },
+    masonry_poll_vote_fail: {
+      'zh-CN': '投票失败，请稍后重试',
+      'zh-TW': '投票失敗，請稍後重試',
+      en: 'Vote failed, try again later',
+      ja: '投票に失敗しました',
+      ko: '투표 실패',
+      es: 'Error al votar',
+    },
+    masonry_cn_title: {
+      'zh-CN': '读者添加了背景信息',
+      'zh-TW': '讀者新增了背景資訊',
+      en: 'Readers added context',
+      ja: '背景情報が追加されました',
+      ko: '독자들이 배경 정보를 추가했습니다',
+      es: 'Los lectores añadieron contexto',
+    },
+    masonry_cn_rate: {
+      'zh-CN': '请进行评价',
+      'zh-TW': '請進行評價',
+      en: 'Rate it',
+      ja: '評価する',
+      ko: '평가하기',
+      es: 'Califícalo',
+    },
     masonry_repost_fail: {
       'zh-CN': '转帖失败，请稍后重试',
       'zh-TW': '轉發失敗，請稍後重試',
@@ -5825,6 +5897,15 @@
 
     if (status >= 200 && status < 300) {
       resetAccountCooldownStrikes(accountUid, category, { dispatchedAt: meta.dispatchedAt || 0 });
+      if (
+        meta.injectedSeenIds &&
+        meta.injectedSeenUid &&
+        typeof masonryFeature !== 'undefined' &&
+        masonryFeature &&
+        typeof masonryFeature.confirmHomeSeenTweetIds === 'function'
+      ) {
+        masonryFeature.confirmHomeSeenTweetIds(meta.injectedSeenUid, meta.injectedSeenIds);
+      }
       if (category === 'follow' || category === 'block') {
         state.followingCacheByUid.delete(accountUid);
         if (targetUserId) {
@@ -6011,6 +6092,21 @@
                 meta.kind === 'other_gql')
             ) {
               meta.sendBody = serializeRequestBodySafe(body);
+              if (
+                meta.sendBody &&
+                typeof masonryFeature !== 'undefined' &&
+                masonryFeature &&
+                typeof masonryFeature.augmentHomeSeenTweetIds === 'function'
+              ) {
+                const seenUid = meta.masonryAccountUid || getLoggedInUserId();
+                const aug = masonryFeature.augmentHomeSeenTweetIds(meta.url, meta.sendBody, seenUid);
+                if (aug && typeof aug.body === 'string' && Array.isArray(aug.injectedIds) && aug.injectedIds.length > 0) {
+                  body = aug.body;
+                  meta.sendBody = aug.body;
+                  meta.injectedSeenIds = aug.injectedIds;
+                  meta.injectedSeenUid = aug.uid;
+                }
+              }
               if (meta.masonryAccountUid) {
                 meta.routeHref = location.href;
                 meta.masonryAccountUid = getLoggedInUserId();
@@ -6026,7 +6122,8 @@
               (meta.kind === 'follow_write' ||
                 meta.kind === 'block_write' ||
                 meta.kind === 'follow_list' ||
-                Boolean(meta.masonryAccountUid))
+                Boolean(meta.masonryAccountUid) ||
+                Boolean(meta.injectedSeenIds))
             ) {
               // Snapshot the active account UID and dispatch timestamp for strict isolation
               meta.accountUid = meta.masonryAccountUid || getLoggedInUserId();
@@ -6261,6 +6358,17 @@
                 meta.masonryTicket
               );
             }
+            if (
+              !meta.masonryMutObserved &&
+              (meta.kind === 'profile_gql' || meta.kind === 'other_gql') &&
+              typeof masonryFeature !== 'undefined' &&
+              masonryFeature &&
+              typeof masonryFeature.wantsObserveMutationUrl === 'function' &&
+              masonryFeature.wantsObserveMutationUrl(meta.url)
+            ) {
+              meta.masonryMutObserved = true;
+              masonryFeature.observeMutationResponse(meta.url, raw, meta.sendBody);
+            }
             return raw;
           } catch (_) {
             return raw;
@@ -6363,6 +6471,12 @@
             typeof masonryFeature !== 'undefined' &&
             masonryFeature &&
             masonryFeature.wantsObserveGqlUrl(urlStr);
+          const masonryMutWanted =
+            (kind === 'profile_gql' || kind === 'other_gql') &&
+            typeof masonryFeature !== 'undefined' &&
+            masonryFeature &&
+            typeof masonryFeature.wantsObserveMutationUrl === 'function' &&
+            masonryFeature.wantsObserveMutationUrl(urlStr);
           const masonryAccountUid = masonryWanted ? getLoggedInUserId() : '';
           const fetchRouteHref = masonryWanted ? location.href : '';
 
@@ -6501,7 +6615,7 @@
               const wantProfileObserve =
                 kind === 'profile_gql' && isObservedProfileGqlUrl(urlStr, sendBody);
               if (
-                (wantProfileObserve || masonryWanted) &&
+                (wantProfileObserve || masonryWanted || masonryMutWanted) &&
                 status >= 200 &&
                 status < 400 &&
                 res &&
@@ -6528,6 +6642,14 @@
                           fetchRouteHref,
                           meta.masonryTicket
                         );
+                      }
+                      if (
+                        masonryMutWanted &&
+                        typeof masonryFeature !== 'undefined' &&
+                        masonryFeature &&
+                        typeof masonryFeature.observeMutationResponse === 'function'
+                      ) {
+                        masonryFeature.observeMutationResponse(urlStr, txt, sendBody);
                       }
                     }),
                     exportToPage(() => {})
@@ -17263,24 +17385,45 @@
         background: var(--xenh-hover, rgba(231, 233, 234, 0.1));
       }
 
-      /* Masonry New Posts Sticky Pill (zero flow height -> 0px layout shift) */
+      /* Masonry New Posts Sticky Pill (in-flow top strip prevents blocking Row 0 controls; scroll-compensated when mid-feed) */
       .xenh-masonry-newposts-slot {
         position: sticky;
-        top: var(--xenh-masonry-sticky-top, 66px);
-        height: 0;
+        top: var(--xenh-masonry-sticky-top, 58px);
+        height: auto;
+        min-height: 52px;
+        padding: 8px 0;
+        box-sizing: border-box;
         overflow: visible;
-        z-index: 25;
+        z-index: 15;
         display: flex;
         justify-content: center;
-        align-items: flex-start;
+        align-items: center;
         pointer-events: none;
       }
       @keyframes xenhMasonryPillIn {
         from { opacity: 0; transform: translateY(-4px) scale(0.92); }
         to { opacity: 1; transform: translateY(0) scale(1); }
       }
+      @keyframes xenhMasonrySpin {
+        to { transform: rotate(360deg); }
+      }
       .xenh-masonry-newposts-slot:empty {
         display: none;
+      }
+      .xenh-masonry-newposts-pill.is-refreshing {
+        cursor: default;
+        padding: 0 16px 0 12px;
+        pointer-events: none;
+      }
+      .xenh-masonry-newposts-spin {
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        border: 2px solid currentColor;
+        border-top-color: transparent;
+        opacity: 0.85;
+        flex-shrink: 0;
+        animation: xenhMasonrySpin 0.75s linear infinite;
       }
       .xenh-masonry-newposts-pill {
         pointer-events: auto;
@@ -17979,6 +18122,81 @@
         -webkit-box-orient: vertical;
         overflow: hidden;
       }
+      .xenh-mc-quote-media {
+        margin-top: 8px;
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: rgba(128, 128, 128, 0.08);
+        position: relative;
+      }
+      .xenh-mc-quote-media-grid {
+        display: grid;
+        gap: 2px;
+        width: 100%;
+        height: 100%;
+      }
+      .xenh-mc-quote-media-grid.is-count-1 { grid-template-columns: 1fr; }
+      .xenh-mc-quote-media-grid.is-count-2 { grid-template-columns: 1fr 1fr; }
+      .xenh-mc-quote-media-grid.is-count-3 {
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: 1fr 1fr;
+      }
+      .xenh-mc-quote-media-grid.is-count-3 .xenh-mc-quote-media-cell:first-child { grid-row: span 2; }
+      .xenh-mc-quote-media-grid.is-count-4 {
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: 1fr 1fr;
+      }
+      .xenh-mc-quote-media-cell {
+        position: relative;
+        overflow: hidden;
+        min-width: 0;
+        min-height: 0;
+        background: rgba(128, 128, 128, 0.1);
+      }
+      .xenh-mc-quote-media-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .xenh-mc-quote-media.is-blurred .xenh-mc-quote-media-img {
+        filter: blur(22px) brightness(0.75);
+        transform: scale(1.08);
+      }
+      .xenh-mc-quote-video-badge {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+      }
+      .xenh-mc-quote-video-badge > span {
+        width: 38px;
+        height: 38px;
+        border-radius: 9999px;
+        background: rgba(29, 155, 240, 0.9);
+        border: 2px solid rgba(255, 255, 255, 0.95);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+      }
+      .xenh-mc-quote-gif-tag {
+        position: absolute;
+        left: 8px;
+        bottom: 8px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: rgba(15, 20, 25, 0.78);
+        color: #ffffff;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 16px;
+        pointer-events: none;
+      }
       .xenh-mc-linkcard {
         display: block;
         margin-top: 10px;
@@ -17998,6 +18216,205 @@
       }
       .xenh-mc-linkcard-body {
         padding: 9px 12px;
+      }
+
+      /* Poll Card (Native X rounded pill buttons & percentage result bars) */
+      .xenh-mc-poll {
+        margin-top: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .xenh-mc-poll.is-compact {
+        margin-top: 8px;
+        gap: 5px;
+      }
+      .xenh-mc-poll-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .xenh-mc-poll-opt-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 32px;
+        padding: 5px 14px;
+        border-radius: 9999px;
+        border: 1px solid rgb(29, 155, 240);
+        background: transparent;
+        color: rgb(29, 155, 240);
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 19px;
+        cursor: pointer;
+        text-align: center;
+        box-sizing: border-box;
+        transition: background-color 0.14s ease, opacity 0.14s ease;
+      }
+      .xenh-mc-poll-opt-btn:hover:not(:disabled) {
+        background: rgba(29, 155, 240, 0.1);
+      }
+      .xenh-mc-poll-opt-btn:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      .xenh-mc-poll-row {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 32px;
+        padding: 5px 12px;
+        border-radius: 6px;
+        overflow: hidden;
+        box-sizing: border-box;
+        font-size: 14px;
+        line-height: 19px;
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-mc-poll-bar {
+        position: absolute;
+        inset: 0 auto 0 0;
+        min-width: 6px;
+        border-radius: 6px;
+        background: rgba(128, 128, 128, 0.24);
+        pointer-events: none;
+        transition: width 0.24s ease;
+      }
+      .xenh-masonry-root.is-light .xenh-mc-poll-bar {
+        background: rgba(15, 20, 25, 0.12);
+      }
+      .xenh-mc-poll-row.is-winner .xenh-mc-poll-bar {
+        background: rgba(29, 155, 240, 0.34);
+      }
+      .xenh-masonry-root.is-light .xenh-mc-poll-row.is-winner .xenh-mc-poll-bar {
+        background: rgba(29, 155, 240, 0.24);
+      }
+      .xenh-mc-poll-label {
+        position: relative;
+        z-index: 1;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        word-break: break-word;
+      }
+      .xenh-mc-poll-row.is-winner .xenh-mc-poll-label,
+      .xenh-mc-poll-row.is-winner .xenh-mc-poll-pct {
+        font-weight: 700;
+      }
+      .xenh-mc-poll-check {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        color: rgb(29, 155, 240);
+      }
+      .xenh-mc-poll-pct {
+        position: relative;
+        z-index: 1;
+        flex-shrink: 0;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .xenh-mc-poll-meta {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 2px;
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+
+      /* Community Notes (Birdwatch) Card */
+      .xenh-mc-cn {
+        margin-top: 10px;
+        border-radius: 14px;
+        border: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        background: rgba(255, 255, 255, 0.035);
+        overflow: hidden;
+        cursor: pointer;
+        transition: background-color 0.14s ease;
+      }
+      .xenh-masonry-root.is-light .xenh-mc-cn {
+        background: rgb(247, 249, 249);
+      }
+      .xenh-mc-cn:hover {
+        background: rgba(255, 255, 255, 0.055);
+      }
+      .xenh-masonry-root.is-light .xenh-mc-cn:hover {
+        background: rgb(239, 243, 244);
+      }
+      .xenh-mc-cn.is-in-quote {
+        margin: 10px -12px -10px;
+        border: 0;
+        border-top: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        border-radius: 0;
+      }
+      .xenh-mc-cn-hdr {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 9px 12px 4px;
+        font-size: 13.5px;
+        font-weight: 700;
+        line-height: 18px;
+        color: var(--xenh-text, rgb(231, 233, 234));
+      }
+      .xenh-mc-cn-ico {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        color: rgb(29, 155, 240);
+      }
+      .xenh-mc-cn-trans {
+        padding: 0 12px 4px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-mc-cn-body {
+        padding: 2px 12px 9px;
+        font-size: 13.5px;
+        line-height: 19px;
+        color: var(--xenh-text, rgb(231, 233, 234));
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .xenh-mc-cn-body a {
+        color: rgb(29, 155, 240);
+        text-decoration: none;
+      }
+      .xenh-mc-cn-body a:hover {
+        text-decoration: underline;
+      }
+      .xenh-mc-cn-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 12px;
+        border-top: 1px solid var(--xenh-border, rgb(47, 51, 54));
+        font-size: 12.5px;
+        line-height: 17px;
+        color: var(--xenh-muted, rgb(113, 118, 123));
+      }
+      .xenh-mc-cn-cta {
+        color: rgb(29, 155, 240);
+        font-weight: 700;
+        text-decoration: none;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .xenh-mc-cn-cta:hover {
+        text-decoration: underline;
       }
       .xenh-mc-linkcard-domain {
         font-size: 12px;
@@ -18163,8 +18580,11 @@
         z-index: 999969;
         min-width: 192px;
         max-width: 300px;
+        max-height: calc(100vh - 16px);
         border-radius: 12px;
-        overflow: hidden;
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
         background: var(--xenh-pop-bg, #000);
         border: 1px solid var(--xenh-border, rgb(47, 51, 54));
         box-shadow: rgba(255, 255, 255, 0.18) 0 0 15px, rgba(255, 255, 255, 0.12) 0 0 3px 1px;
@@ -23981,6 +24401,7 @@
     window.addEventListener('resize', onWindowResize, { passive: true });
     session.cleanup = () => {
       window.removeEventListener('resize', onWindowResize);
+      window.removeEventListener('keydown', onWindowKeyDown, false);
       window.removeEventListener('keydown', onStitchKeyDown, true);
       if (stitchResizeRaf) {
         cancelAnimationFrame(stitchResizeRaf);
@@ -29622,7 +30043,7 @@
   });
 
   const MASONRY_OVERLAY_ROUTE_RE =
-    /^\/(?:compose\/(?:post|tweet)(?:\/|$)|i\/(?:lists\/(?:add_member|create)|safety\/report_story_start|communitynotes\/noterequest\/\d+|display|keyboard_shortcuts|reports\/|report\/)|settings\/(?:profile|display)(?:\/|$)|messages\/compose(?:\/|$)|[A-Za-z0-9_]{1,20}\/(?:photo|header_photo|status\/\d+\/analytics)(?:\/|$))/i;
+    /^\/(?:compose\/(?:post|tweet)(?:\/|$)|intent\/(?:tweet|post)(?:\/|$)|i\/(?:lists\/(?:add_member|create)|safety\/report_story_start|communitynotes\/noterequest\/\d+|display|keyboard_shortcuts|reports\/|report\/)|settings\/(?:profile|display)(?:\/|$)|messages\/compose(?:\/|$)|[A-Za-z0-9_]{1,20}\/(?:photo|header_photo|status\/\d+\/analytics)(?:\/|$))/i;
 
   function stripModalSearchParams(rawSearch) {
     const s = String(rawSearch || '');
@@ -33984,14 +34405,158 @@
     return out;
   }
 
-  function extractTweetLinkCard(tweetObj) {
-    const bvs = tweetObj?.card?.legacy?.binding_values || tweetObj?.card?.binding_values;
-    if (!Array.isArray(bvs) || bvs.length === 0) return null;
+  function readCardBindingMap(cardObj) {
+    const raw = cardObj?.legacy?.binding_values || cardObj?.binding_values;
+    if (!raw || typeof raw !== 'object') return null;
     const map = {};
-    for (const kv of bvs) {
-      if (!kv || !kv.key || !kv.value) continue;
-      map[kv.key] = kv.value;
+    if (Array.isArray(raw)) {
+      if (raw.length === 0) return null;
+      for (const kv of raw) {
+        if (!kv || !kv.key || !kv.value) continue;
+        map[kv.key] = kv.value;
+      }
+    } else {
+      for (const [k, v] of Object.entries(raw)) {
+        if (k && v && typeof v === 'object') map[k] = v;
+      }
     }
+    return Object.keys(map).length > 0 ? map : null;
+  }
+
+  function extractTweetPoll(tweetObj) {
+    const card = tweetObj?.card;
+    if (!card || typeof card !== 'object') return null;
+    const rawName = String(card.legacy?.name || card.name || '').trim();
+    if (!rawName) return null;
+    const baseName = rawName.includes(':') ? rawName.split(':').slice(1).join(':') : rawName;
+    if (!/^poll/i.test(baseName)) return null;
+    const map = readCardBindingMap(card);
+    if (!map) return null;
+    const choices = [];
+    for (let i = 1; i <= 4; i++) {
+      const label = String(map[`choice${i}_label`]?.string_value || '').trim();
+      if (!label) continue;
+      const countRaw = map[`choice${i}_count`]?.string_value ?? map[`choice${i}_count`]?.integer_value;
+      const count = Math.max(0, Number(countRaw) || 0);
+      const imageUrl =
+        map[`choice${i}_image_large`]?.image_value?.url ||
+        map[`choice${i}_image_original`]?.image_value?.url ||
+        map[`choice${i}_image`]?.image_value?.url ||
+        '';
+      choices.push({ index: i, label, count, ...(imageUrl ? { imageUrl } : {}) });
+    }
+    if (choices.length < 2) return null;
+    const endDatetimeUtc = String(map.end_datetime_utc?.string_value || '').trim();
+    const parsedEnd = endDatetimeUtc ? Date.parse(endDatetimeUtc) : NaN;
+    const endAtMs = Number.isFinite(parsedEnd) ? parsedEnd : 0;
+    const countsFinalRaw = map.counts_are_final?.boolean_value;
+    const isFinal = countsFinalRaw === true || (endAtMs > 0 && Date.now() >= endAtMs);
+    const selRaw = map.selected_choice?.string_value ?? map.selected_choice?.integer_value;
+    const selNum = Number(selRaw);
+    const selectedChoiceIndex = Number.isInteger(selNum) && selNum >= 1 && selNum <= 4 ? selNum : 0;
+    const cardUri = String(card.legacy?.url || card.url || map.card_url?.string_value || '').trim();
+    const apiEndpoint = String(map.api?.string_value || 'capi://passthrough/1').trim();
+    const durationMinutes = Math.max(0, Number(map.duration_minutes?.string_value) || 0);
+    return {
+      cardName: rawName,
+      cardUri,
+      apiEndpoint,
+      choices,
+      endDatetimeUtc,
+      endAtMs,
+      durationMinutes,
+      isFinal,
+      selectedChoiceIndex,
+    };
+  }
+
+  function normalizeBirdwatchUrl(rawUrl) {
+    const s = String(rawUrl || '').trim();
+    if (!s) return '';
+    if (s.startsWith('/')) return s;
+    try {
+      const u = new URL(s);
+      if (/^(?:www\.|mobile\.)?(?:x|twitter)\.com$/i.test(u.hostname)) {
+        return `${u.pathname}${u.search}${u.hash}`;
+      }
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
+    } catch (_) {}
+    return '';
+  }
+
+  function normalizeBirdwatchEntities(rawList) {
+    if (!Array.isArray(rawList) || rawList.length === 0) return [];
+    const out = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const e = rawList[i];
+      if (!e || typeof e !== 'object') continue;
+      const fromIndex = Number(e.from_index ?? e.fromIndex);
+      const toIndex = Number(e.to_index ?? e.toIndex);
+      if (!Number.isFinite(fromIndex) || !Number.isFinite(toIndex) || toIndex <= fromIndex) continue;
+      const ref = e.ref && typeof e.ref === 'object' ? e.ref : null;
+      const url = String(ref?.url || '').trim();
+      const displayUrl = String(ref?.display_url || ref?.displayUrl || '').trim();
+      const screenName = String(
+        ref?.screen_name || ref?.screenName || ref?.core?.screen_name || ref?.legacy?.screen_name || ''
+      ).trim();
+      if (!url && !screenName) continue;
+      out.push({ fromIndex, toIndex, url, displayUrl, screenName });
+    }
+    out.sort((a, b) => a.fromIndex - b.fromIndex);
+    return out;
+  }
+
+  function extractTweetCommunityNote(rawVisWrapper, tweetObj) {
+    const bw =
+      rawVisWrapper?.birdwatch_pivot ||
+      rawVisWrapper?.birdwatchPivot ||
+      tweetObj?.birdwatch_pivot ||
+      tweetObj?.birdwatchPivot ||
+      null;
+    if (!bw || typeof bw !== 'object') return null;
+
+    const noteObj = bw.note && typeof bw.note === 'object' ? bw.note : null;
+    const gWrap =
+      noteObj?.grok_translated_community_note_with_availability &&
+      typeof noteObj.grok_translated_community_note_with_availability === 'object'
+        ? noteObj.grok_translated_community_note_with_availability
+        : null;
+    const gData = gWrap && gWrap.is_available !== false && gWrap.data && typeof gWrap.data === 'object' ? gWrap.data : null;
+    const translatedText = gData && typeof gData.translation === 'string' ? gData.translation.trim() : '';
+
+    const subObj = bw.subtitle && typeof bw.subtitle === 'object' ? bw.subtitle : null;
+    const sumObj = noteObj?.summary && typeof noteObj.summary === 'object' ? noteObj.summary : null;
+    const origText = String(subObj?.text || sumObj?.text || '').trim();
+    const text = translatedText || origText;
+    if (!text) return null;
+
+    const entities = translatedText
+      ? normalizeBirdwatchEntities(gData.rich_text_entities || gData.entities)
+      : normalizeBirdwatchEntities(subObj?.entities || sumObj?.entities);
+    const title = String(bw.title || '').trim();
+    const shortTitle = String(bw.shorttitle || bw.shortTitle || title || '').trim();
+    const cta = bw.call_to_action || bw.callToAction || null;
+    const destinationUrl = normalizeBirdwatchUrl(bw.destination_url || bw.destinationUrl || cta?.destination_url || cta?.destinationUrl || '');
+    const ctaUrl = normalizeBirdwatchUrl(cta?.destination_url || cta?.destinationUrl || destinationUrl);
+    return {
+      noteId: String(noteObj?.rest_id || '').trim(),
+      title,
+      shortTitle,
+      text,
+      entities,
+      translated: Boolean(translatedText),
+      sourceLang: String(gData?.source_language || noteObj?.language || '').trim(),
+      localizedSourceLang: String(gData?.localized_source_language || '').trim(),
+      destinationUrl,
+      ctaPrompt: String(cta?.prompt || '').trim(),
+      ctaTitle: String(cta?.title || '').trim(),
+      ctaUrl,
+    };
+  }
+
+  function extractTweetLinkCard(tweetObj) {
+    const map = readCardBindingMap(tweetObj?.card);
+    if (!map) return null;
     const title = map.title?.string_value || '';
     const cardUrl = map.card_url?.string_value || tweetObj?.card?.legacy?.url || tweetObj?.card?.url || '';
     const domain = map.vanity_url?.string_value || map.domain?.string_value || '';
@@ -34240,7 +34805,9 @@
       }
     }
 
-    const card = media.length === 0 && !quotedTweet ? extractTweetLinkCard(tw) : null;
+    const poll = extractTweetPoll(tw);
+    const communityNote = extractTweetCommunityNote(rawVisWrapper, tw);
+    const card = !poll && media.length === 0 && !quotedTweet ? extractTweetLinkCard(tw) : null;
     if (card && card.url) {
       stripUrls.add(card.url);
     }
@@ -34304,6 +34871,8 @@
       translation: transInfo.translation,
       media,
       quotedTweet,
+      poll,
+      communityNote,
       card,
       replyCount: Number(counts.reply_count ?? legacy.reply_count) || 0,
       retweetCount: Number(counts.retweet_count ?? legacy.retweet_count) || 0,
@@ -38467,6 +39036,7 @@
       getRawAllCount: () => rawEntries.length,
       getMediaCount: () => mediaEntries.length,
       getEntry: (k) => entryByKey.get(k) || null,
+      getEntryOrderIndex: (k) => (entryOrderByKey.has(k) ? entryOrderByKey.get(k) : -1),
       getTweet: (id) => tweetsById.get(id) || null,
       getViewer: (id) => viewerById.get(id) || null,
       getMediaOrderIndex: (k) => (mediaOrderByKey.has(k) ? mediaOrderByKey.get(k) : -1),
@@ -38685,8 +39255,10 @@
           const sub = getTweet?.(id);
           if (!sub) continue;
           const mediaH = computeMediaBoxMetrics(sub, cw, true).height;
+          const pollH = sub.poll && Array.isArray(sub.poll.choices) ? sub.poll.choices.length * 38 + 30 : 0;
+          const cnH = sub.communityNote ? 62 + Math.min(8, Math.ceil((sub.communityNote.text?.length || 0) / Math.max(16, Math.floor(m.body / 11)))) * 19 : 0;
           th += Math.max(m.avatar, m.header + textHeight(sub, m.body, 4)
-            + (mediaH ? mediaH + 10 : 0) + (sub.visibility?.softInterventionText ? 36 : 0)) + 10;
+            + (mediaH ? mediaH + 10 : 0) + pollH + cnH + (sub.visibility?.softInterventionText ? 36 : 0)) + 10;
         }
         return th - 8;
       }
@@ -38697,8 +39269,33 @@
       if (tweet.inReplyToScreenName) h += 20;
       h += textHeight(tweet, m.body, expanded ? Infinity : 4);
       if (mediaMetrics.height > 0) h += mediaMetrics.height + 10;
-      if (tweet.quoted) h += 56 + textHeight(tweet.quoted, m.body - 26, 3);
+      if (tweet.poll && Array.isArray(tweet.poll.choices)) {
+        h += tweet.poll.choices.length * 38 + 30;
+      }
+      if (tweet.quoted) {
+        h += 56 + textHeight(tweet.quoted, m.body - 26, 3);
+        if (Array.isArray(tweet.quoted.media) && tweet.quoted.media.length > 0) {
+          const qInnerW = Math.max(100, m.body - 26);
+          const qm0 = tweet.quoted.media[0];
+          const qRatio =
+            tweet.quoted.media.length === 1 && qm0 && qm0.width > 0 && qm0.height > 0
+              ? Math.max(0.45, Math.min(1.05, qm0.height / qm0.width))
+              : 0.56;
+          h += Math.min(260, Math.max(110, Math.round(qInnerW * qRatio))) + 10;
+        }
+        if (tweet.quoted.poll && Array.isArray(tweet.quoted.poll.choices)) {
+          h += tweet.quoted.poll.choices.length * 36 + 26;
+        }
+        if (tweet.quoted.communityNote) {
+          const qCnChars = (tweet.quoted.communityNote.text || '').length;
+          h += 62 + Math.min(8, Math.max(1, Math.ceil(qCnChars / Math.max(16, Math.floor((m.body - 24) / 11))))) * 19;
+        }
+      }
       else if (tweet.card) h += tweet.card.imgUrl ? Math.round(m.body / 1.91) + 64 : 64;
+      if (tweet.communityNote) {
+        const cnChars = (tweet.communityNote.text || '').length;
+        h += 68 + Math.min(10, Math.max(1, Math.ceil(cnChars / Math.max(16, Math.floor(m.body / 11))))) * 19;
+      }
       if (tweet.visibility && tweet.visibility.softInterventionText) h += 36;
       return Math.max(96, Math.round(h));
     };
@@ -39329,6 +39926,112 @@
       if (typeof onResize === 'function') onResize(getSnapshot());
     };
 
+    const onWindowKeyDown = (e) => {
+      if (!attached || !scroller || !scroller.isConnected) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const key = e.key;
+      if (
+        key !== ' ' &&
+        key !== 'PageDown' &&
+        key !== 'PageUp' &&
+        key !== 'Home' &&
+        key !== 'End' &&
+        key !== 'ArrowDown' &&
+        key !== 'ArrowUp'
+      ) {
+        return;
+      }
+      if (e.shiftKey && key !== ' ') return;
+      if (
+        hasNativeOverlayDialog() ||
+        document.getElementById('xenh-masonry-lightbox') ||
+        document.getElementById('xenh-masonry-popover') ||
+        document.getElementById('xenh-panel-modal')
+      ) {
+        return;
+      }
+      const active = document.activeElement;
+      const tgt = e.target;
+      const isEditableOrControl = (el) => {
+        if (!el || el.nodeType !== 1) return false;
+        const tag = el.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true;
+        const role = el.getAttribute && el.getAttribute('role');
+        if (
+          role === 'textbox' ||
+          role === 'combobox' ||
+          role === 'slider' ||
+          role === 'menuitem' ||
+          role === 'option' ||
+          role === 'tab' ||
+          role === 'dialog'
+        ) {
+          return true;
+        }
+        if (
+          typeof el.closest === 'function' &&
+          el.closest('[contenteditable="true"], [role="textbox"], [role="dialog"], [role="menu"]')
+        ) {
+          return true;
+        }
+        if (key === ' ') {
+          if (
+            tag === 'BUTTON' ||
+            tag === 'A' ||
+            tag === 'VIDEO' ||
+            role === 'button' ||
+            role === 'link' ||
+            (typeof el.closest === 'function' && el.closest('button, a, video, .xenh-plikes-vplayer'))
+          ) {
+            return true;
+          }
+        }
+        return false;
+      };
+      if (isEditableOrControl(active) || isEditableOrControl(tgt)) return;
+      const vh = scroller.clientHeight || window.innerHeight || 720;
+      const reduced = typeof prefersReducedMotion === 'function' && prefersReducedMotion();
+      const behavior = reduced ? 'auto' : 'smooth';
+      if (key === 'Home') {
+        e.preventDefault();
+        try {
+          scroller.scrollTo({ top: 0, behavior });
+        } catch (_) {
+          scroller.scrollTop = 0;
+        }
+        return;
+      }
+      if (key === 'End') {
+        e.preventDefault();
+        const maxTop = Math.max(0, scroller.scrollHeight - vh);
+        try {
+          scroller.scrollTo({ top: maxTop, behavior });
+        } catch (_) {
+          scroller.scrollTop = maxTop;
+        }
+        return;
+      }
+      const delta =
+        key === ' '
+          ? (e.shiftKey ? -1 : 1) * Math.round(vh * 0.85)
+          : key === 'PageDown'
+            ? Math.round(vh * 0.9)
+            : key === 'PageUp'
+              ? -Math.round(vh * 0.9)
+              : key === 'ArrowDown'
+                ? 100
+                : -100;
+      e.preventDefault();
+      try {
+        scroller.scrollBy({
+          top: delta,
+          behavior: key === 'ArrowDown' || key === 'ArrowUp' ? 'auto' : behavior,
+        });
+      } catch (_) {
+        scroller.scrollTop = Math.max(0, (scroller.scrollTop || 0) + delta);
+      }
+    };
+
     const attach = () => {
       const nextScroller = typeof getScroller === 'function' ? getScroller() : null;
       if (!nextScroller || !nextScroller.isConnected) return false;
@@ -39355,6 +40058,7 @@
 
       scroller.addEventListener('scroll', onScrollerScroll, { passive: true });
       window.addEventListener('resize', onWindowResize, { passive: true });
+      window.addEventListener('keydown', onWindowKeyDown, false);
       if (typeof ResizeObserver === 'function') {
         const primaryCol = getPrimaryColumn();
         let lastScrollerW = Math.round(scroller.clientWidth || 0);
@@ -39413,6 +40117,7 @@
         }
       }
       window.removeEventListener('resize', onWindowResize);
+      window.removeEventListener('keydown', onWindowKeyDown, false);
       if (ro) {
         try {
           ro.disconnect();
@@ -39666,9 +40371,14 @@
                   : null,
               translation: model.quotedTweet.translation || null,
               tweetPath: String(model.quotedTweet.tweetPath || ''),
+              media: Array.isArray(model.quotedTweet.media) ? model.quotedTweet.media : [],
+              poll: model.quotedTweet.poll || null,
+              communityNote: model.quotedTweet.communityNote || null,
             };
           })()
         : null,
+      poll: model.poll || null,
+      communityNote: model.communityNote || null,
       card: model.card || null,
       isNoteTweet: Boolean(model.isNoteTweet),
       visibility: entry.visibility,
@@ -40013,7 +40723,7 @@
     return matches.size === 1 ? matches.values().next().value : null;
   }
 
-  function createMasonryActions({ store, getSpaContext, getActionContext, onDismissTweet, onUndoDismissTweet }) {
+  function createMasonryActions({ store, getSpaContext, getActionContext, onDismissTweet, onUndoDismissTweet, onBeforeOverlay = null }) {
     const queue = createViewerQueue(store, sendViewerIntent);
     const inFlightFeedbackKeys = new Set();
     let activePopoverCleanup = null;
@@ -40105,15 +40815,21 @@
       (anchorBtn.closest('#xenh-masonry-lightbox') || document.body).appendChild(menu);
       const rect = anchorBtn.getBoundingClientRect();
       const mw = menu.offsetWidth || 200;
-      const mh = menu.offsetHeight || 90;
       const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
       const vh = window.innerHeight || document.documentElement.clientHeight || 720;
+      const mh = Math.min(menu.offsetHeight || 90, Math.max(120, vh - 16));
       let left = align === 'end' ? rect.right - mw : rect.left;
       if (left + mw > vw - 8) left = Math.max(8, rect.right - mw);
       if (left < 8) left = 8;
       const gap = isXweb ? 4 : 6;
       let top = rect.bottom + gap;
-      if (top + mh > vh - 8 && rect.top - mh - gap >= 8) top = rect.top - mh - gap;
+      if (top + mh > vh - 8) {
+        if (rect.top - mh - gap >= 8) {
+          top = rect.top - mh - gap;
+        } else {
+          top = Math.max(8, vh - mh - 8);
+        }
+      }
       menu.style.left = `${Math.round(left)}px`;
       menu.style.top = `${Math.round(top)}px`;
       menu.style.visibility = 'visible';
@@ -40222,18 +40938,52 @@
       replyTimer = 0;
       replyPollTimer = 0;
     };
-    const openXwebReplyModal = (tweet) => {
+    const openReplyFallback = (tweet) => {
       const tid = String((tweet && tweet.id) || '');
-      if (!/^\d+$/.test(tid)) return false;
-      navigateSpa(`/compose/post?in_reply_to=${encodeURIComponent(tid)}`);
+      if (!/^\d+$/.test(tid)) {
+        if (tweet && tweet.tweetPath) {
+          navigateSpa(tweet.tweetPath);
+          return true;
+        }
+        return false;
+      }
+      if (isNewXWebFrontend()) {
+        navigateSpa(`/compose/post?in_reply_to=${encodeURIComponent(tid)}`);
+      } else {
+        navigateSpa(`/intent/tweet?in_reply_to=${encodeURIComponent(tid)}`);
+      }
       return true;
+    };
+    const quote = (tweet, { navigate = navigateSpa } = {}) => {
+      if (!tweet) return false;
+      if (typeof onBeforeOverlay === 'function') {
+        try {
+          onBeforeOverlay();
+        } catch (_) {}
+      }
+      const tid = String(tweet.id || '');
+      if (isNewXWebFrontend() && /^\d+$/.test(tid)) {
+        navigate(`/compose/post?quote_tweet_id=${encodeURIComponent(tid)}`);
+        return true;
+      }
+      if (tweet.tweetPath) {
+        const cleanUrl = `https://x.com${tweet.tweetPath}`;
+        navigate(`/intent/tweet?url=${encodeURIComponent(cleanUrl)}`);
+        return true;
+      }
+      return false;
     };
     const reply = (tweet) => {
       cancelReply();
       if (!tweet) return;
+      if (typeof onBeforeOverlay === 'function') {
+        try {
+          onBeforeOverlay();
+        } catch (_) {}
+      }
       const btn = findMasonryReplyButton(tweet.id);
       if (!btn) {
-        if (isNewXWebFrontend() && openXwebReplyModal(tweet)) return;
+        if (openReplyFallback(tweet)) return;
         showToast(t('masonry_reply_open_fail'));
         return;
       }
@@ -40246,7 +40996,7 @@
       replyTimer = setTimeout(() => {
         cancelReply();
         if (location.href === url && store.getTweet(tweet.id) === tweet && !hasNativeOverlayDialog()) {
-          if (isNewXWebFrontend() && openXwebReplyModal(tweet)) return;
+          if (openReplyFallback(tweet)) return;
           showToast(t('masonry_reply_open_fail'));
         }
       }, 1400);
@@ -40714,6 +41464,23 @@
                 const nextVal = action === 'create';
                 setAuthorRelationOverride(targetTweet.authorId, { muting: nextVal });
                 targetTweet.authorMuting = nextVal;
+                if (nextVal && typeof onDismissTweet === 'function') {
+                  try {
+                    const rawCtx =
+                      typeof getActionContext === 'function'
+                        ? getActionContext(targetTweet.id)
+                        : { accountUid: menuAccountUid, feedKey: '', tweetId: targetTweet.id };
+                    onDismissTweet({
+                      ...rawCtx,
+                      accountUid: menuAccountUid,
+                      accountGen: menuAccountGen,
+                      tweetId: targetTweet.id,
+                      authorId: targetTweet.authorId,
+                      authorHandle: targetTweet.authorHandle || '',
+                      actionKind: 'mute',
+                    });
+                  } catch (_) {}
+                }
                 showToast(
                   nextVal
                     ? t('masonry_muted_toast', { handle: hLbl })
@@ -40899,8 +41666,77 @@
       return ok;
     };
 
+    const inFlightPollVotes = new Set();
+    const votePoll = async (targetTweet, choiceIndex) => {
+      const poll = targetTweet && targetTweet.poll;
+      const idx = Number(choiceIndex);
+      if (!poll || !Array.isArray(poll.choices) || !Number.isInteger(idx) || idx < 1 || idx > poll.choices.length) {
+        return { ok: false };
+      }
+      if (poll.isFinal || poll.selectedChoiceIndex > 0) return { ok: false };
+      const uid = String(getLoggedInUserId() || '');
+      const acctGen =
+        typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+          ? state.accountSwitchGeneration
+          : 0;
+      if (!uid || !isWriteAccountStillActive(uid, acctGen)) {
+        showToast(t('err_acct_switched'));
+        return { ok: false };
+      }
+      const voteKey = `${uid}:${targetTweet.id}`;
+      if (inFlightPollVotes.has(voteKey)) return { ok: false };
+      inFlightPollVotes.add(voteKey);
+      try {
+        const host = location.hostname.endsWith('twitter.com') ? 'caps.twitter.com' : 'caps.x.com';
+        const endpoint = `https://${host}/v2/capi/passthrough/1`;
+        const params = new URLSearchParams();
+        if (poll.cardUri) params.set('twitter:string:card_uri', poll.cardUri);
+        params.set('twitter:long:original_tweet_id', String(targetTweet.id));
+        params.set('twitter:string:response_card_name', String(poll.cardName || `poll${poll.choices.length}choice_text_only`));
+        params.set('twitter:string:cards_platform', 'Web-12');
+        params.set('twitter:string:selected_choice', String(idx));
+        const res = await xApi(endpoint, {
+          method: 'POST',
+          contentType: 'application/x-www-form-urlencoded',
+          body: params.toString(),
+          timeoutMs: 15_000,
+          expectedAccountUid: uid,
+          expectedAccountGen: acctGen,
+        });
+        if (!isWriteAccountStillActive(uid, acctGen)) return { ok: false };
+        if (!res.ok) {
+          showToast(res.error || t('masonry_poll_vote_fail'));
+          return { ok: false, error: res.error || '' };
+        }
+        const bv = readCardBindingMap(res.data?.card);
+        if (bv) {
+          for (const ch of poll.choices) {
+            const cVal = bv[`choice${ch.index}_count`]?.string_value ?? bv[`choice${ch.index}_count`]?.integer_value;
+            if (cVal !== undefined && cVal !== null && Number.isFinite(Number(cVal))) {
+              ch.count = Math.max(0, Number(cVal));
+            }
+          }
+          const selVal = Number(bv.selected_choice?.string_value ?? bv.selected_choice?.integer_value);
+          poll.selectedChoiceIndex = Number.isInteger(selVal) && selVal >= 1 ? selVal : idx;
+          if (bv.counts_are_final?.boolean_value === true) poll.isFinal = true;
+        } else {
+          const picked = poll.choices.find((c) => c.index === idx);
+          if (picked) picked.count = (Number(picked.count) || 0) + 1;
+          poll.selectedChoiceIndex = idx;
+        }
+        return { ok: true, poll };
+      } catch (_) {
+        showToast(t('masonry_poll_vote_fail'));
+        return { ok: false };
+      } finally {
+        inFlightPollVotes.delete(voteKey);
+      }
+    };
+
     return {
       reply, cancelReply,
+      quote,
+      votePoll,
       toggleLike,
       toggleRetweet,
       toggleBookmark,
@@ -40934,7 +41770,9 @@
     let settleTimer = 0;
     let fastScrolling = false;
     let playSeq = 0;
-    const canAutoplay = () => !document.hidden && !previewOpen &&
+    const isNativeOverlayBlocking = () =>
+      Boolean(typeof hasNativeOverlayDialog === 'function' && hasNativeOverlayDialog());
+    const canAutoplay = () => !document.hidden && !previewOpen && !isNativeOverlayBlocking() &&
       !navigator.connection?.saveData && getAutoplayEnabled();
 
     const clearFailedPlayback = (video, seq, source) => {
@@ -41156,6 +41994,10 @@
       settleTimer = 0;
       fastScrolling = false;
       if (document.hidden || previewOpen) return;
+      if (isNativeOverlayBlocking()) {
+        pauseAll();
+        return;
+      }
       for (const video of warmSet) {
         if (isVideoProtectedFromRelease(video)) {
           pauseAll({ except: video });
@@ -41235,6 +42077,10 @@
       }
       if (settleTimer) clearTimeout(settleTimer);
       if (!registered.size || document.hidden || previewOpen) return;
+      if (isNativeOverlayBlocking()) {
+        pauseAll();
+        return;
+      }
       settleTimer = setTimeout(evaluateVideos, immediate ? 20 : 120);
     };
 
@@ -41446,7 +42292,7 @@
     const { wide, narrow, avatar, pad } = layout.cardMetrics(width);
     el.classList.toggle('is-narrow', narrow);
     el.classList.toggle('is-wide', wide);
-    el.classList.toggle('is-tiny', width < 300);
+    el.classList.toggle('is-tiny', width < 268);
     el.style.setProperty('--mc-avatar', avatar + 'px');
     el.style.setProperty('--mc-pad', pad + 'px');
   }
@@ -42192,12 +43038,22 @@
       }
 
       if (!hiddenBtns.retweet) {
+        const myUid = getLoggedInUserId();
+        const myHandle = getLoggedInHandle();
+        const isSelfPost =
+          (myUid && tweet.authorId && tweet.authorId === myUid) ||
+          (myHandle && tweet.authorHandle && tweet.authorHandle.toLowerCase() === myHandle);
+        const repostBlocked = Boolean(tweet.authorProtected && !isSelfPost);
         const rtBtn = document.createElement('button');
         rtBtn.type = 'button';
         rtBtn.className = 'xenh-mc-act has-count is-retweet';
         rtBtn.setAttribute('data-xenh-mc-act', 'retweet');
         rtBtn.setAttribute('aria-haspopup', 'menu');
         rtBtn.setAttribute('aria-expanded', 'false');
+        if (repostBlocked) {
+          rtBtn.disabled = true;
+          rtBtn.setAttribute('aria-disabled', 'true');
+        }
         const rtIco = document.createElement('span');
         rtIco.className = 'xenh-mc-act-ico';
         rtIco.appendChild(createSvgIcon(icons.retweet, '18.75px'));
@@ -42207,6 +43063,7 @@
         rtBtn.appendChild(rtCnt);
         rtBtn.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (repostBlocked) return;
           hideHoverTooltip();
           const curV = store.getViewer(tweet.id);
           const isRted = Boolean(curV && curV.retweeted);
@@ -42216,6 +43073,11 @@
               label: isRted ? t('masonry_unrepost') : t('likes_repost_btn'),
               active: isRted,
               onSelect: () => actions.toggleRetweet(tweet.id),
+            },
+            {
+              icon: ICONS.xwebEditPlus,
+              label: t('masonry_quote_post'),
+              onSelect: () => { beforeNavigate(); actions.quote(tweet); },
             },
             {
               icon: ICONS.externalLink,
@@ -42650,6 +43512,242 @@
       };
     };
 
+    const formatPollRemaining = (poll) => {
+      if (!poll) return '';
+      if (poll.isFinal || (poll.endAtMs > 0 && Date.now() >= poll.endAtMs)) return t('masonry_poll_final');
+      if (!(poll.endAtMs > 0)) return '';
+      const diffMs = Math.max(0, poll.endAtMs - Date.now());
+      const mins = Math.max(1, Math.ceil(diffMs / 60_000));
+      if (mins >= 1440) return t('masonry_poll_left_d', { n: Math.floor(mins / 1440) });
+      if (mins >= 60) return t('masonry_poll_left_h', { n: Math.floor(mins / 60) });
+      return t('masonry_poll_left_m', { n: mins });
+    };
+
+    const formatPollVotesCount = (total) => {
+      try {
+        return Number(total || 0).toLocaleString(getActiveLocale() === 'en' ? 'en-US' : undefined);
+      } catch (_) {
+        return String(total || 0);
+      }
+    };
+
+    const buildPollCard = (targetTweet, { compact = false, onHeightChange = null } = {}) => {
+      const poll = targetTweet && targetTweet.poll;
+      if (!poll || !Array.isArray(poll.choices) || poll.choices.length < 2) return null;
+      const box = document.createElement('div');
+      box.className = `xenh-mc-poll${compact ? ' is-compact' : ''}`;
+      if (!compact) box.addEventListener('click', (e) => e.stopPropagation());
+
+      const myUid = String(getLoggedInUserId() || '');
+      const myHandle = String(getLoggedInHandle() || '').toLowerCase();
+      const isSelfAuthor = Boolean(
+        (myUid && targetTweet.authorId && String(targetTweet.authorId) === myUid) ||
+          (myHandle && targetTweet.authorHandle && String(targetTweet.authorHandle).toLowerCase() === myHandle)
+      );
+
+      let voting = false;
+      const renderPollState = () => {
+        box.replaceChildren();
+        const ended = Boolean(poll.isFinal || (poll.endAtMs > 0 && Date.now() >= poll.endAtMs));
+        if (ended) poll.isFinal = true;
+        const showResults = ended || poll.selectedChoiceIndex > 0 || isSelfAuthor || compact;
+        const total = poll.choices.reduce((acc, ch) => acc + (Number(ch.count) || 0), 0);
+        const maxCount = poll.choices.reduce((acc, ch) => Math.max(acc, Number(ch.count) || 0), 0);
+
+        const listEl = document.createElement('div');
+        listEl.className = 'xenh-mc-poll-list';
+        listEl.setAttribute('role', showResults ? 'list' : 'radiogroup');
+
+        for (let i = 0; i < poll.choices.length; i++) {
+          const ch = poll.choices[i];
+          if (showResults) {
+            const pctNum = total > 0 ? (ch.count / total) * 100 : 0;
+            const pctText = total > 0 ? `${pctNum % 1 === 0 ? pctNum.toFixed(0) : pctNum.toFixed(1)}%` : '0%';
+            const isWinner = ended && ch.count === maxCount && maxCount > 0;
+            const isSelected = poll.selectedChoiceIndex === ch.index;
+            const row = document.createElement('div');
+            row.className = `xenh-mc-poll-row${isWinner ? ' is-winner' : ''}${isSelected ? ' is-selected' : ''}`;
+            row.setAttribute('role', 'listitem');
+            const bar = document.createElement('div');
+            bar.className = 'xenh-mc-poll-bar';
+            bar.style.width = `${Math.max(0, Math.min(100, pctNum)).toFixed(1)}%`;
+            const lbl = document.createElement('span');
+            lbl.className = 'xenh-mc-poll-label';
+            appendTextWithTwemoji(lbl, ch.label);
+            if (isSelected) {
+              const chk = document.createElement('span');
+              chk.className = 'xenh-mc-poll-check';
+              chk.appendChild(createSvgIcon(ICONS.check, '14px'));
+              lbl.appendChild(chk);
+            }
+            const pct = document.createElement('span');
+            pct.className = 'xenh-mc-poll-pct';
+            pct.textContent = pctText;
+            row.append(bar, lbl, pct);
+            listEl.appendChild(row);
+          } else {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'xenh-mc-poll-opt-btn';
+            btn.setAttribute('role', 'radio');
+            btn.setAttribute('aria-checked', 'false');
+            btn.disabled = voting;
+            appendTextWithTwemoji(btn, ch.label);
+            btn.addEventListener('click', async (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (voting || typeof actions.votePoll !== 'function') return;
+              voting = true;
+              renderPollState();
+              await actions.votePoll(targetTweet, ch.index);
+              voting = false;
+              renderPollState();
+              if (typeof onHeightChange === 'function') onHeightChange({ invalidate: true });
+            });
+            listEl.appendChild(btn);
+          }
+        }
+        box.appendChild(listEl);
+
+        const meta = document.createElement('div');
+        meta.className = 'xenh-mc-poll-meta';
+        const votesSpan = document.createElement('span');
+        votesSpan.textContent = t('masonry_poll_votes', { n: formatPollVotesCount(total) });
+        meta.appendChild(votesSpan);
+        const remText = formatPollRemaining(poll);
+        if (remText) {
+          const dot = document.createElement('span');
+          dot.textContent = '·';
+          const remSpan = document.createElement('span');
+          remSpan.textContent = remText;
+          meta.append(dot, remSpan);
+        }
+        box.appendChild(meta);
+      };
+
+      renderPollState();
+      return box;
+    };
+
+    const appendCommunityNoteRichText = (container, text, entities, navigate) => {
+      const str = String(text || '');
+      if (!str) return;
+      const chars = Array.from(str);
+      const valid = Array.isArray(entities)
+        ? entities.filter((e) => e && e.fromIndex >= 0 && e.toIndex > e.fromIndex && e.toIndex <= chars.length)
+        : [];
+      if (valid.length === 0) {
+        appendTextWithTwemoji(container, str);
+        return;
+      }
+      let cursor = 0;
+      for (let i = 0; i < valid.length; i++) {
+        const ent = valid[i];
+        if (ent.fromIndex < cursor) continue;
+        if (ent.fromIndex > cursor) {
+          appendTextWithTwemoji(container, chars.slice(cursor, ent.fromIndex).join(''));
+        }
+        const rawSeg = chars.slice(ent.fromIndex, ent.toIndex).join('');
+        if (ent.screenName) {
+          const handle = ent.screenName.replace(/^@/, '');
+          const a = document.createElement('a');
+          a.href = `/${handle}`;
+          a.textContent = rawSeg || `@${handle}`;
+          a.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            navigate(`/${handle}`);
+          });
+          container.appendChild(a);
+        } else if (ent.url && isSafeHttpUrl(ent.url)) {
+          const a = document.createElement('a');
+          a.href = ent.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = ent.displayUrl || rawSeg || ent.url;
+          a.addEventListener('click', (e) => e.stopPropagation());
+          container.appendChild(a);
+        } else {
+          appendTextWithTwemoji(container, rawSeg);
+        }
+        cursor = ent.toIndex;
+      }
+      if (cursor < chars.length) {
+        appendTextWithTwemoji(container, chars.slice(cursor).join(''));
+      }
+    };
+
+    const buildCommunityNoteBox = (targetTweet, navigate = actions.navigateSpa, { inQuote = false } = {}) => {
+      const cn = targetTweet && targetTweet.communityNote;
+      if (!cn || !cn.text) return null;
+      const box = document.createElement('div');
+      box.className = `xenh-mc-cn${inQuote ? ' is-in-quote' : ''}`;
+      const openDest = (url) => {
+        const dest = url || cn.destinationUrl || (cn.noteId ? `/i/birdwatch/n/${encodeURIComponent(cn.noteId)}` : '');
+        if (!dest) return;
+        if (dest.startsWith('/')) navigate(dest);
+        else if (isSafeHttpUrl(dest)) window.open(dest, '_blank', 'noopener,noreferrer');
+      };
+      box.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('a, button')) return;
+        e.stopPropagation();
+        openDest(cn.destinationUrl);
+      });
+
+      const hdr = document.createElement('div');
+      hdr.className = 'xenh-mc-cn-hdr';
+      const ico = document.createElement('span');
+      ico.className = 'xenh-mc-cn-ico';
+      ico.appendChild(createSvgIcon(ICONS.communityNote, '16px'));
+      const ttl = document.createElement('span');
+      ttl.textContent = (inQuote ? cn.shortTitle || cn.title : cn.title || cn.shortTitle) || t('masonry_cn_title');
+      hdr.append(ico, ttl);
+      box.appendChild(hdr);
+
+      if (cn.translated && (cn.localizedSourceLang || cn.sourceLang)) {
+        const langName = formatTranslationLanguageName(cn.sourceLang, cn.localizedSourceLang);
+        if (langName) {
+          const trLine = document.createElement('div');
+          trLine.className = 'xenh-mc-cn-trans';
+          trLine.textContent = t('masonry_translated_from', { lang: langName });
+          box.appendChild(trLine);
+        }
+      }
+
+      const body = document.createElement('div');
+      body.className = 'xenh-mc-cn-body';
+      appendCommunityNoteRichText(body, cn.text, cn.entities, navigate);
+      box.appendChild(body);
+
+      if (cn.ctaPrompt || cn.ctaTitle || cn.ctaUrl) {
+        const foot = document.createElement('div');
+        foot.className = 'xenh-mc-cn-foot';
+        if (cn.ctaPrompt) {
+          const pr = document.createElement('span');
+          pr.textContent = cn.ctaPrompt;
+          foot.appendChild(pr);
+        }
+        const ctaDest = cn.ctaUrl || cn.destinationUrl || (cn.noteId ? `/i/birdwatch/n/${encodeURIComponent(cn.noteId)}` : '');
+        if (ctaDest) {
+          const ctaLink = document.createElement('a');
+          ctaLink.className = 'xenh-mc-cn-cta';
+          ctaLink.href = ctaDest;
+          ctaLink.textContent = cn.ctaTitle || t('masonry_cn_rate');
+          ctaLink.addEventListener('click', (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            openDest(ctaDest);
+          });
+          foot.appendChild(ctaLink);
+        }
+        if (foot.childNodes.length > 0) box.appendChild(foot);
+      }
+
+      return box;
+    };
+
     const buildQuote = (tweet, navigate, near = true, opts = {}) => {
             const q = document.createElement('div');
             q.className = 'xenh-mc-quote';
@@ -42660,7 +43758,7 @@
               if (e.key === 'Enter') q.click();
             });
             q.addEventListener('click', (e) => {
-              if (e.target && e.target.closest && e.target.closest('a, button, .xenh-mc-trans-bar, .xenh-mc-expand-btn')) {
+              if (e.target && e.target.closest && e.target.closest('a, button, .xenh-mc-trans-bar, .xenh-mc-expand-btn, .xenh-mc-poll, .xenh-mc-cn')) {
                 return;
               }
               e.stopPropagation();
@@ -42718,6 +43816,61 @@
                 opts.registerTextBlock?.(qBlock);
                 q.appendChild(qBlock.el);
               }
+            }
+            if (Array.isArray(tweet.quoted.media) && tweet.quoted.media.length > 0) {
+              const qMediaList = tweet.quoted.media.slice(0, 4);
+              const qMediaBox = document.createElement('div');
+              const qBlurred = !canShowTweet(tweet.quoted);
+              qMediaBox.className = `xenh-mc-quote-media${qBlurred ? ' is-blurred' : ''}`;
+              const qm0 = qMediaList[0];
+              const qRatio =
+                qMediaList.length === 1 && qm0 && qm0.width > 0 && qm0.height > 0
+                  ? Math.max(0.45, Math.min(1.05, qm0.height / qm0.width))
+                  : 0.56;
+              qMediaBox.style.aspectRatio = `${(1 / qRatio).toFixed(3)}`;
+              qMediaBox.style.maxHeight = '260px';
+              const qGrid = document.createElement('div');
+              qGrid.className = `xenh-mc-quote-media-grid is-count-${qMediaList.length}`;
+              for (let qmi = 0; qmi < qMediaList.length; qmi++) {
+                const qm = qMediaList[qmi];
+                if (!qm) continue;
+                const qCell = document.createElement('div');
+                qCell.className = 'xenh-mc-quote-media-cell';
+                const qImgSrc = qm.displayUrl || qm.poster || '';
+                const qFallback = qImgSrc === qm.displayUrl ? qm.poster || '' : qm.displayUrl || '';
+                if (qImgSrc) {
+                  const qImg = document.createElement('img');
+                  qImg.className = 'xenh-mc-quote-media-img';
+                  qImg.alt = qm.alt || '';
+                  if (qm.focusPos) qImg.style.objectPosition = qm.focusPos;
+                  prepareImage(qImg, qImgSrc, qFallback, near);
+                  qCell.appendChild(qImg);
+                }
+                if (qm.type === 'animated_gif') {
+                  const gifTag = document.createElement('span');
+                  gifTag.className = 'xenh-mc-quote-gif-tag';
+                  gifTag.textContent = 'GIF';
+                  qCell.appendChild(gifTag);
+                } else if (qm.type === 'video' || qm.hlsOnly) {
+                  const badge = document.createElement('div');
+                  badge.className = 'xenh-mc-quote-video-badge';
+                  const circle = document.createElement('span');
+                  circle.appendChild(createSvgIcon(ICONS.play, '18px'));
+                  badge.appendChild(circle);
+                  qCell.appendChild(badge);
+                }
+                qGrid.appendChild(qCell);
+              }
+              qMediaBox.appendChild(qGrid);
+              q.appendChild(qMediaBox);
+            }
+            if (tweet.quoted.poll) {
+              const qPollEl = buildPollCard(tweet.quoted, { compact: true });
+              if (qPollEl) q.appendChild(qPollEl);
+            }
+            if (tweet.quoted.communityNote) {
+              const qCnEl = buildCommunityNoteBox(tweet.quoted, navigate, { inQuote: true });
+              if (qCnEl) q.appendChild(qCnEl);
             }
             return q;
     };
@@ -42836,7 +43989,7 @@
         if (
           tgt &&
           tgt.closest &&
-          tgt.closest('a, button, input, video, .xenh-mc-media, .xenh-mc-quote, .xenh-mc-actions, .xenh-mc-trans-bar, .xenh-mc-expand-btn')
+          tgt.closest('a, button, input, video, .xenh-mc-media, .xenh-mc-quote, .xenh-mc-poll, .xenh-mc-cn, .xenh-mc-actions, .xenh-mc-trans-bar, .xenh-mc-expand-btn')
         ) {
           return;
         }
@@ -43058,6 +44211,14 @@
               threadMediaRefs.push({ el: subMBox, tweet: subTw });
               body.appendChild(subMBox);
             }
+            if (subTw.poll) {
+              const subPollEl = buildPollCard(subTw, { onHeightChange: notifyCardTextHeight });
+              if (subPollEl) body.appendChild(subPollEl);
+            }
+            if (subTw.communityNote) {
+              const subCnEl = buildCommunityNoteBox(subTw, actions.navigateSpa);
+              if (subCnEl) body.appendChild(subCnEl);
+            }
             if (subTw.visibility && subTw.visibility.softInterventionText) {
               const sn = document.createElement('div');
               sn.className = 'xenh-mc-soft-notice';
@@ -43187,6 +44348,12 @@
             card.appendChild(mediaBox);
           }
 
+          // Poll Card (interactive voting + live percentage results)
+          if (tweet.poll) {
+            const pollEl = buildPollCard(tweet, { onHeightChange: notifyCardTextHeight });
+            if (pollEl) card.appendChild(pollEl);
+          }
+
           // L2 Quoted Tweet or Link Card (All mode)
           if (canShowTweet(tweet.quoted)) {
             card.appendChild(
@@ -43226,6 +44393,11 @@
             lbody.appendChild(lt);
             lc.appendChild(lbody);
             card.appendChild(lc);
+          }
+
+          if (tweet.communityNote) {
+            const cnEl = buildCommunityNoteBox(tweet, actions.navigateSpa);
+            if (cnEl) card.appendChild(cnEl);
           }
 
           if (tweet.visibility && tweet.visibility.softInterventionText) {
@@ -43302,7 +44474,7 @@
       };
     };
 
-    return { renderCard, buildAuthorInlineLine, buildQuote, buildTweetTextBlock, buildActionBar, syncActionButtons };
+    return { renderCard, buildAuthorInlineLine, buildQuote, buildPollCard, buildCommunityNoteBox, buildTweetTextBlock, buildActionBar, syncActionButtons };
   }
 
   function formatLightboxViewsCount(n) {
@@ -44193,10 +45365,20 @@
       if (!hiddenBtns.retweet) {
         const rtBtn = document.createElement('button');
         rtBtn.type = 'button';
+        const myUid = getLoggedInUserId();
+        const myHandle = getLoggedInHandle();
+        const isSelfPost =
+          (myUid && tweet.authorId && tweet.authorId === myUid) ||
+          (myHandle && tweet.authorHandle && tweet.authorHandle.toLowerCase() === myHandle);
+        const repostBlocked = Boolean(tweet.authorProtected && !isSelfPost);
         rtBtn.className = 'xenh-mc-act has-count is-retweet';
         rtBtn.setAttribute('data-xenh-mc-act', 'retweet');
         rtBtn.setAttribute('aria-haspopup', 'menu');
         rtBtn.setAttribute('aria-expanded', 'false');
+        if (repostBlocked) {
+          rtBtn.disabled = true;
+          rtBtn.setAttribute('aria-disabled', 'true');
+        }
         const rtIco = document.createElement('span');
         rtIco.className = 'xenh-mc-act-ico';
         rtIco.dataset.iconSize = '20px';
@@ -44206,6 +45388,7 @@
         rtBtn.append(rtIco, rtCnt);
         rtBtn.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (repostBlocked) return;
           hideHoverTooltip();
           const curV = store.getViewer(tweet.id);
           const isRted = Boolean(curV && curV.retweeted);
@@ -44215,6 +45398,11 @@
               label: isRted ? t('masonry_unrepost') : t('likes_repost_btn'),
               active: isRted,
               onSelect: () => actions.toggleRetweet(tweet.id),
+            },
+            {
+              icon: ICONS.xwebEditPlus,
+              label: t('masonry_quote_post'),
+              onSelect: () => actions.quote(tweet, { navigate: navigateAndClose }),
             },
             {
               icon: ICONS.externalLink,
@@ -44848,6 +46036,12 @@
         }
       }
 
+      // Poll card
+      if (tweet.poll && typeof cardRenderer.buildPollCard === 'function') {
+        const lbPoll = cardRenderer.buildPollCard(tweet);
+        if (lbPoll) postBox.appendChild(lbPoll);
+      }
+
       // Quoted tweet
       if (canShowTweet(tweet.quoted)) {
         postBox.appendChild(
@@ -44856,6 +46050,12 @@
             registerTextBlock: (tb) => tb && sessionCleanups.push(tb.destroy),
           })
         );
+      }
+
+      // Community Note
+      if (tweet.communityNote && typeof cardRenderer.buildCommunityNoteBox === 'function') {
+        const lbCn = cardRenderer.buildCommunityNoteBox(tweet, navigateAndClose);
+        if (lbCn) postBox.appendChild(lbCn);
       }
 
       // Link card
@@ -45758,6 +46958,15 @@
             tweetDetailCache.delete(`${submittedUid}|${tweet.id}|${m}`);
           }
           tweet.replyCount = (Number(tweet.replyCount) || 0) + 1;
+          const nextReplyCntTxt = formatCompactNumber(tweet.replyCount);
+          const hostElNow = document.getElementById('xenh-masonry-host');
+          if (hostElNow) {
+            hostElNow
+              .querySelectorAll(`.xenh-masonry-card[data-xenh-mc-tid="${tweet.id}"] [data-xenh-mc-act="reply"] .xenh-mc-act-cnt`)
+              .forEach((el) => {
+                el.textContent = nextReplyCntTxt;
+              });
+          }
         }
         if (seq !== loadSeq || !overlay) return;
         replySending = false;
@@ -46074,6 +47283,8 @@
     onRequestNextPage,
     onRetry,
     onRefreshFeed,
+    onCardImpression = null,
+    onCardLinger = null,
   }) {
     const NATIVE_STICKY_INSET = 53;
     // Several ResizeObserver batches may follow a cold remount. Keep the
@@ -46086,7 +47297,7 @@
     let cachedStickyInset = 0;
     const syncNewPostsStickyTop = () => {
       if (newPostsSlot && newPostsSlot.childNodes.length > 0) {
-        newPostsSlot.style.setProperty('--xenh-masonry-sticky-top', `${getStickyInset() + 16}px`);
+        newPostsSlot.style.setProperty('--xenh-masonry-sticky-top', `${getStickyInset() + 8}px`);
       }
     };
     const invalidateStickyInset = () => {
@@ -46168,12 +47379,121 @@
     const dirtyTextKeys = new Set();
     let themeObserver = null;
     let footerIo = null;
+    let cardVisIo = null;
+    let cardVisChangeHandler = null;
+    let homeNavClickHandler = null;
     let unsubStore = null;
     let selectionListener = null;
+
+    const CARD_LINGER_MS = 500;
+    const activeVisibleCards = new Map(); // entryKey -> { entry, tweet, position, startMs, lingered, lingerTimer }
+    const impressedCardKeys = new Set();
+    const lingeredCardKeys = new Set();
+    const flushedLingerKeys = new Set();
+
+    const finishCardVisibility = (key, { flush = true } = {}) => {
+      const rec = activeVisibleCards.get(key);
+      if (!rec) return;
+      if (rec.lingerTimer) {
+        clearTimeout(rec.lingerTimer);
+        rec.lingerTimer = 0;
+      }
+      activeVisibleCards.delete(key);
+      if (!flush || typeof onCardLinger !== 'function') return;
+      const now = Date.now();
+      const elapsed = now - rec.startMs;
+      if ((rec.lingered || elapsed >= CARD_LINGER_MS) && !flushedLingerKeys.has(key)) {
+        flushedLingerKeys.add(key);
+        if (!lingeredCardKeys.has(key)) {
+          lingeredCardKeys.add(key);
+          try {
+            onCardLinger({
+              key,
+              entry: rec.entry,
+              tweet: rec.tweet,
+              position: rec.position,
+              startMs: rec.startMs,
+              endMs: now,
+              phase: 'linger',
+            });
+          } catch (_) {}
+        }
+        try {
+          onCardLinger({
+            key,
+            entry: rec.entry,
+            tweet: rec.tweet,
+            position: rec.position,
+            startMs: rec.startMs,
+            endMs: now,
+            phase: 'flush',
+          });
+        } catch (_) {}
+      }
+    };
+
+    const flushAllVisibleCards = ({ flush = true } = {}) => {
+      for (const k of Array.from(activeVisibleCards.keys())) {
+        finishCardVisibility(k, { flush });
+      }
+    };
+
+    const resetCardVisibilityState = () => {
+      flushAllVisibleCards({ flush: true });
+      impressedCardKeys.clear();
+      lingeredCardKeys.clear();
+      flushedLingerKeys.clear();
+    };
+
+    const beginCardVisibility = (key) => {
+      if (document.visibilityState === 'hidden') return;
+      if (typeof onCardImpression !== 'function' && typeof onCardLinger !== 'function') return;
+      const entry = store.getEntry(key);
+      const tweet = entry && entry.tweetId ? store.getTweet(entry.tweetId) : null;
+      if (!entry || !tweet) return;
+      const position = store.getEntryOrderIndex ? store.getEntryOrderIndex(key) : 0;
+      if (!impressedCardKeys.has(key)) {
+        impressedCardKeys.add(key);
+        if (typeof onCardImpression === 'function') {
+          try {
+            onCardImpression({ key, entry, tweet, position });
+          } catch (_) {}
+        }
+      }
+      if (typeof onCardLinger !== 'function' || flushedLingerKeys.has(key) || activeVisibleCards.has(key)) {
+        return;
+      }
+      const startMs = Date.now();
+      const rec = { entry, tweet, position, startMs, lingered: lingeredCardKeys.has(key), lingerTimer: 0 };
+      if (!rec.lingered) {
+        rec.lingerTimer = setTimeout(() => {
+          rec.lingerTimer = 0;
+          if (!activeVisibleCards.has(key) || document.visibilityState === 'hidden') return;
+          rec.lingered = true;
+          if (!lingeredCardKeys.has(key)) {
+            lingeredCardKeys.add(key);
+            try {
+              onCardLinger({
+                key,
+                entry: rec.entry,
+                tweet: rec.tweet,
+                position: rec.position,
+                startMs: rec.startMs,
+                endMs: Date.now(),
+                phase: 'linger',
+              });
+            } catch (_) {}
+          }
+        }, CARD_LINGER_MS);
+      }
+      activeVisibleCards.set(key, rec);
+    };
 
     const mountedCards = new Map(); // entryKey -> { el, tweetId, syncViewer, updateWidth, destroy }
     const cardsByTweet = new Map();
     const destroyCard = (key, card) => {
+      finishCardVisibility(key, { flush: true });
+      cardVisIo?.unobserve(card.el);
       pendingMeasures.delete(key);
       cardRo?.unobserve(card.el);
       const group = cardsByTweet.get(card.tweetId);
@@ -46186,10 +47506,12 @@
     const expandedKeys = new Set();
     const pendingMeasures = new Map();
     let lastTop = 0;
+    let lastScrollDirDown = true;
     let lastFrameCost = 0;
     let scrollingToTopUntil = 0;
     let transitionFloorPx = 0;
     let preserveSidebarOnReplace = false;
+    let scrollToTopOnNextUpdate = false;
     let reflowPending = false;
     let geometryDirty = true;
     let renderRaf = 0;
@@ -46201,6 +47523,7 @@
     let lastLayoutSidebarState = null;
     let emptyNativeMode = false;
     let lastLayoutFeedKey = '';
+    let lastLayoutAccountUid = '';
     let lastHasItems = false;
     let lastCardWidthPref = 0;
     let lastCanvasMode = '';
@@ -46746,14 +48069,19 @@
       }
     };
 
-    const flushMeasuredHeights = (snap) => {
-      if (!stageEl || pendingMeasures.size === 0) return;
+    const flushMeasuredHeights = (snap, extraMeasures = null) => {
+      if (extraMeasures && extraMeasures.size > 0) {
+        for (const [k, h] of extraMeasures.entries()) {
+          if (k && h > 40) pendingMeasures.set(k, h);
+        }
+      }
+      if (!stageEl || pendingMeasures.size === 0) return false;
       const inset = getStickyInset();
       const suppressAnchor = scrollingToTopUntil > performance.now();
       const anchor = !suppressAnchor && snap.rawLocalTop > 0 && readingAnchor(snap, inset);
       const res = layout.applyMeasuredHeights(pendingMeasures, expandedKeys);
       pendingMeasures.clear();
-      if (!res.changed) return;
+      if (!res.changed) return false;
       stageEl.style.height = `${Math.max(240, res.totalHeight)}px`;
       const top = anchor ? layout.resolveAnchorScrollTop(anchor, inset) : null;
       if (top !== null && Math.abs(top - snap.rawLocalTop) >= 1) {
@@ -46777,6 +48105,7 @@
           snap.localBottom = snap.localTop + snap.viewportHeight;
         }
       }
+      return true;
     };
 
     const queueMeasure = (key, height) => {
@@ -46958,6 +48287,26 @@
       }
     };
 
+    const syncMountedCardPositions = (snap) => {
+      for (const [mKey, mounted] of mountedCards) {
+        const item = layout.getItem(mKey);
+        if (!item) continue;
+        if (mounted.x !== item.x || mounted.y !== item.top) {
+          mounted.el.style.transform = `translate3d(${item.x}px, ${item.top}px, 0)`;
+          mounted.x = item.x;
+          mounted.y = item.top;
+        }
+        const near = item.bottom >= snap.rawLocalTop && item.top <= snap.rawLocalTop + snap.viewportHeight;
+        if (near && !mounted.near) {
+          mounted.near = true;
+          for (const img of mounted.el.querySelectorAll('img[loading="lazy"]')) {
+            img.fetchPriority = 'auto';
+            img.loading = 'eager';
+          }
+        }
+      }
+    };
+
     const renderVisibleWindow = () => {
       renderRaf = 0;
       if (!stageEl || !scrollAdapter) return;
@@ -46974,8 +48323,11 @@
       const ahead = Math.min(1320, Math.max(480, snap.viewportHeight * 0.7 + snap.velocity * 140));
       const lead = lastFrameCost > 4 ? Math.max(420, ahead * 0.6) : ahead;
       const back = Math.min(600, lead * 0.55);
-      const down = snap.localTop >= lastTop;
+      const deltaY = snap.localTop - lastTop;
+      if (deltaY > 0.5) lastScrollDirDown = true;
+      else if (deltaY < -0.5) lastScrollDirDown = false;
       lastTop = snap.localTop;
+      const down = lastScrollDirDown;
       const visible = layout.queryVisible(snap.localTop, snap.localBottom, down ? back : lead, down ? lead : back);
       const wantKeys = new Set();
       for (let i = 0; i < visible.length; i++) wantKeys.add(visible[i].key);
@@ -46989,54 +48341,92 @@
         destroyCard(key, mounted);
       }
 
-      // Mount newly visible cards & sync positions
-      const frag = document.createDocumentFragment();
-      const newlyMounted = [];
-      for (const key of wantKeys) {
-        const item = layout.getItem(key);
-        if (!item) continue;
-        const existing = mountedCards.get(key);
-        const near = item.bottom >= snap.rawLocalTop && item.top <= snap.rawLocalTop + snap.viewportHeight;
-        if (existing) {
-          if (existing.x !== item.x || existing.y !== item.top) {
-            existing.el.style.transform = `translate3d(${item.x}px, ${item.top}px, 0)`;
-            existing.x = item.x;
-            existing.y = item.top;
-          }
-          if (near && !existing.near) {
-            existing.near = true;
-            for (const img of existing.el.querySelectorAll('img[loading="lazy"]')) {
-              img.fetchPriority = 'auto';
-              img.loading = 'eager';
+      const mountKeysAndSettle = (keysToMount) => {
+        const frag = document.createDocumentFragment();
+        const newlyMounted = [];
+        for (const key of keysToMount) {
+          const item = layout.getItem(key);
+          if (!item) continue;
+          const existing = mountedCards.get(key);
+          const near = item.bottom >= snap.rawLocalTop && item.top <= snap.rawLocalTop + snap.viewportHeight;
+          if (existing) {
+            if (existing.x !== item.x || existing.y !== item.top) {
+              existing.el.style.transform = `translate3d(${item.x}px, ${item.top}px, 0)`;
+              existing.x = item.x;
+              existing.y = item.top;
             }
+            if (near && !existing.near) {
+              existing.near = true;
+              for (const img of existing.el.querySelectorAll('img[loading="lazy"]')) {
+                img.fetchPriority = 'auto';
+                img.loading = 'eager';
+              }
+            }
+            continue;
           }
-          continue;
+          const entry = store.getEntry(key);
+          const tweet = entry && entry.tweetId ? store.getTweet(entry.tweetId) : null;
+          if (!entry || !tweet) continue;
+          const rendered = cardRenderer.renderCard({
+            near,
+            entry,
+            tweet,
+            colWidth: lState.colWidth,
+          });
+          rendered.el.style.transform = `translate3d(${item.x}px, ${item.top}px, 0)`;
+          Object.assign(rendered, {
+            x: item.x,
+            y: item.top,
+            near,
+            entryRevision: entry.layoutRevision || 0,
+            threadSig: Array.isArray(entry.threadTweetIds) ? entry.threadTweetIds.join(',') : '',
+          });
+          mountedCards.set(key, rendered);
+          if (!cardsByTweet.has(rendered.tweetId)) cardsByTweet.set(rendered.tweetId, new Set());
+          cardsByTweet.get(rendered.tweetId).add(rendered);
+          newlyMounted.push({ key, rendered });
+          frag.appendChild(rendered.el);
+          if (cardRo) cardRo.observe(rendered.el);
+          if (cardVisIo) cardVisIo.observe(rendered.el);
         }
-        const entry = store.getEntry(key);
-        const tweet = entry && entry.tweetId ? store.getTweet(entry.tweetId) : null;
-        if (!entry || !tweet) continue;
-        const rendered = cardRenderer.renderCard({
-          near,
-          entry,
-          tweet,
-          colWidth: lState.colWidth,
-        });
-        rendered.el.style.transform = `translate3d(${item.x}px, ${item.top}px, 0)`;
-        Object.assign(rendered, { x: item.x, y: item.top, near });
-        mountedCards.set(key, rendered);
-        if (!cardsByTweet.has(rendered.tweetId)) cardsByTweet.set(rendered.tweetId, new Set());
-        cardsByTweet.get(rendered.tweetId).add(rendered);
-        newlyMounted.push({ key, rendered });
-        frag.appendChild(rendered.el);
-        if (cardRo) cardRo.observe(rendered.el);
-      }
-      if (frag.childNodes.length > 0) {
+        if (frag.childNodes.length === 0) return false;
         stageEl.appendChild(frag);
         const mountedBatch = [];
         for (let i = 0; i < newlyMounted.length; i++) {
           mountedBatch.push(newlyMounted[i].rendered);
         }
         batchSyncTextOverflow(mountedBatch);
+        // Measure newly mounted cards synchronously before paint so unmeasured cards
+        // never render overlapping and jump 1-2 frames later when ResizeObserver fires.
+        const syncMeasures = new Map();
+        for (let i = 0; i < newlyMounted.length; i++) {
+          const { key, rendered } = newlyMounted[i];
+          const h = Math.round(rendered.el.getBoundingClientRect().height || rendered.el.offsetHeight || 0);
+          if (h > 40) {
+            const cur = layout.getItem(key);
+            if (cur && (!cur.measured || cur.height !== h)) {
+              syncMeasures.set(key, h);
+            }
+          }
+        }
+        if (syncMeasures.size > 0 && flushMeasuredHeights(snap, syncMeasures)) {
+          syncMountedCardPositions(snap);
+          return true;
+        }
+        return false;
+      };
+
+      const layoutShifted = mountKeysAndSettle(wantKeys);
+      if (layoutShifted) {
+        // If measured cards were shorter than estimated, mount any cards now inside the visible viewport.
+        const inViewNow = layout.queryVisible(snap.localTop, snap.localBottom, 0, 0);
+        const missingInView = [];
+        for (let i = 0; i < inViewNow.length; i++) {
+          if (!mountedCards.has(inViewNow[i].key)) missingInView.push(inViewNow[i].key);
+        }
+        if (missingInView.length > 0) {
+          mountKeysAndSettle(missingInView);
+        }
       }
 
       media.scheduleEvaluate({ velocity: snap.velocity });
@@ -47514,13 +48904,14 @@
       return true;
     };
 
-    const reflowLayout = ({ reason = 'auto', force = false, preserveAnchor = true, inFrame = false, paintNow = false } = {}) => {
+    const reflowLayout = ({ reason = 'auto', force = false, preserveAnchor = true, scrollToTop = false, inFrame = false, paintNow = false } = {}) => {
       if (!stageEl || !stageWrap || !scrollAdapter) return;
       if (!scrollAdapter.isAttached()) scrollAdapter.ensureConnected();
       const entries = store.getEntries('all');
       const hasItems = entries.length > 0;
       const prefs = getPrefs();
       const curFeedKey = store.getFeedKey();
+      const curAccountUid = store.getAccountUid();
       const layoutCount = layout.getState().itemCount;
 
       // Fast append path: shell geometry and column count are invariant to itemCount.
@@ -47568,7 +48959,7 @@
 
       // Capture reading anchor BEFORE mutating shell CSS widths so old stageOffsetTop/stickyInset match.
       let anchor = null;
-      if (needsFullReflow && preserveAnchor) {
+      if (needsFullReflow && preserveAnchor && !scrollToTop) {
         const preStickyInset = getStickyInset();
         const preSnap = scrollAdapter.getSnapshot();
         if (preSnap.rawLocalTop + preStickyInset > 0) {
@@ -47603,6 +48994,7 @@
         lastLayoutColWidth = res.colWidth;
         lastLayoutShowSidebar = geom.showSidebar;
         lastLayoutFeedKey = curFeedKey;
+        lastLayoutAccountUid = curAccountUid;
         lastHasItems = hasItems;
         lastCardWidthPref = prefs.masonryCardWidth;
         lastCanvasMode = prefs.masonryCanvasMode;
@@ -47626,7 +49018,13 @@
           invalidateStickyInset();
           scrollAdapter.measureStageOffset();
         }
-        if (anchor) {
+        if (scrollToTop) {
+          restored = null;
+          scrollingToTopUntil = 0;
+          lastScrollDirDown = true;
+          lastTop = 0;
+          scrollAdapter.setScrollTop(0);
+        } else if (anchor) {
           const nextStickyInset = getStickyInset();
           const nextLocalTop = layout.resolveAnchorScrollTop(anchor, nextStickyInset);
           if (nextLocalTop !== null) {
@@ -47645,7 +49043,7 @@
       }
 
       syncFooter();
-      if (geom.showSidebar) scrollAdapter.syncSidebar?.();
+      if (geom.showSidebar) scrollAdapter.syncSidebar?.(scrollToTop ? { reset: true } : undefined);
       if (!inFrame) {
         if (paintNow && hasItems) {
           if (renderRaf) {
@@ -47721,12 +49119,16 @@
             const mounted = k ? mountedCards.get(k) : null;
             if (!mounted || mounted.el !== el) continue;
             cardsToSync.push(mounted);
-            const h = Math.round(roEntries[i].borderBoxSize?.[0]?.blockSize || el.offsetHeight || 0);
+            const h = Math.round(roEntries[i].borderBoxSize?.[0]?.blockSize || el.getBoundingClientRect().height || el.offsetHeight || 0);
             if (h > 40) heights.push([k, h]);
           }
           if (cardsToSync.length > 0) batchSyncTextOverflow(cardsToSync);
           for (let i = 0; i < heights.length; i++) {
-            queueMeasure(heights[i][0], heights[i][1]);
+            const [k, h] = heights[i];
+            const curItem = layout.getItem(k);
+            if (!curItem || !curItem.measured || curItem.height !== h) {
+              queueMeasure(k, h);
+            }
           }
         });
       }
@@ -47807,6 +49209,73 @@
         } catch (_) {}
       }
 
+      if (
+        typeof IntersectionObserver === 'function' &&
+        (typeof onCardImpression === 'function' || typeof onCardLinger === 'function')
+      ) {
+        try {
+          const scEl = scrollAdapter.getScrollerEl();
+          cardVisIo = new IntersectionObserver(
+            (ioEntries) => {
+              for (let i = 0; i < ioEntries.length; i++) {
+                const ioe = ioEntries[i];
+                const el = ioe.target;
+                const key = el && el.getAttribute ? el.getAttribute('data-xenh-mc-key') : '';
+                if (!key) continue;
+                const rectH = ioe.boundingClientRect ? ioe.boundingClientRect.height : 0;
+                const interH = ioe.intersectionRect ? ioe.intersectionRect.height : 0;
+                const vpH = (ioe.rootBounds && ioe.rootBounds.height) || window.innerHeight || 800;
+                const visibleEnough =
+                  ioe.isIntersecting &&
+                  (ioe.intersectionRatio >= 0.5 ||
+                    (rectH > 0 && interH >= Math.min(rectH * 0.5, vpH * 0.4)));
+                if (visibleEnough) {
+                  beginCardVisibility(key);
+                } else if (activeVisibleCards.has(key)) {
+                  finishCardVisibility(key, { flush: true });
+                }
+              }
+            },
+            { root: scEl || null, threshold: [0, 0.25, 0.5] }
+          );
+          cardVisChangeHandler = () => {
+            if (document.visibilityState === 'hidden') {
+              flushAllVisibleCards({ flush: true });
+            } else if (cardVisIo && rootEl && rootEl.isConnected) {
+              for (const mounted of mountedCards.values()) {
+                try {
+                  cardVisIo.unobserve(mounted.el);
+                  cardVisIo.observe(mounted.el);
+                } catch (_) {}
+              }
+            }
+          };
+          document.addEventListener('visibilitychange', cardVisChangeHandler);
+        } catch (_) {}
+      }
+
+      homeNavClickHandler = (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        if (!/^\/home\/?$/i.test(location.pathname || '')) return;
+        if (hasNativeOverlayDialog() || lightbox?.isOpen?.()) return;
+        const tgt = e.target;
+        const link = tgt && typeof tgt.closest === 'function' ? tgt.closest('a[href="/home"]') : null;
+        if (!link) return;
+        if (link.closest('main, #xenh-masonry-host, #xenh-profile-likes-feed, article, section, [role="dialog"]')) {
+          return;
+        }
+        const sc = scrollAdapter?.getScrollerEl();
+        if (!sc || !sc.isConnected) return;
+        if ((sc.scrollTop || 0) > 20) {
+          e.preventDefault();
+          scrollToTop();
+        } else if (typeof onRefreshFeed === 'function') {
+          e.preventDefault();
+          onRefreshFeed();
+        }
+      };
+      document.addEventListener('click', homeNavClickHandler, true);
+
       selectionListener = () => {
         try {
           const sel = window.getSelection();
@@ -47845,20 +49314,52 @@
           lastRenderedStoreVersion = store.getVersion();
           reflowLayout({ reason: 'filter', force: true, preserveAnchor: true, paintNow: true });
         } else if (ev.type === 'reset' || ev.type === 'replace') {
+          const forceTop = scrollToTopOnNextUpdate;
+          scrollToTopOnNextUpdate = false;
+          resetCardVisibilityState();
           restored = null;
           lightbox?.close({ immediate: true, navigateBack: false });
           // Keep measured heightCache across tab/page switches (keys already include entryKey + colWidth + expanded + revision);
           // only wipe on explicit full reset (account/config change).
           if (ev.type === 'reset') layout.clearHeightCache();
-          unmountAllCards();
+          const sameFeedReplace =
+            ev.type === 'replace' &&
+            Boolean(lastLayoutFeedKey) &&
+            store.getFeedKey() === lastLayoutFeedKey &&
+            store.getAccountUid() === lastLayoutAccountUid;
+          if (sameFeedReplace) {
+            // Preserve unchanged mounted cards on same-feed replace (e.g. refresh / dismiss / undo)
+            // so already-decoded images and videos do not flash.
+            for (const [k, mounted] of Array.from(mountedCards.entries())) {
+              const nextEntry = store.getEntry(k);
+              const nextThreadSig = nextEntry && Array.isArray(nextEntry.threadTweetIds)
+                ? nextEntry.threadTweetIds.join(',')
+                : '';
+              const nextRev = nextEntry ? nextEntry.layoutRevision || 0 : -1;
+              if (
+                !nextEntry ||
+                mounted.tweetId !== nextEntry.tweetId ||
+                mounted.threadSig !== nextThreadSig ||
+                mounted.entryRevision !== nextRev
+              ) {
+                destroyCard(k, mounted);
+              } else {
+                mounted.syncViewer();
+              }
+            }
+          } else {
+            unmountAllCards();
+          }
           lastRenderedStoreVersion = store.getVersion();
           if (!preserveSidebarOnReplace) {
             scrollAdapter?.syncSidebar?.({ reset: true });
           } else {
             scrollAdapter?.syncSidebar?.();
           }
-          reflowLayout({ reason: 'replace', force: true, preserveAnchor: false, paintNow: true });
+          reflowLayout({ reason: 'replace', force: true, preserveAnchor: false, scrollToTop: forceTop, paintNow: true });
         } else if (ev.type === 'prepend') {
+          const forceTop = scrollToTopOnNextUpdate;
+          scrollToTopOnNextUpdate = false;
           if (Array.isArray(ev.updatedKeys) && ev.updatedKeys.length > 0) {
             for (let ui = 0; ui < ev.updatedKeys.length; ui++) {
               const uk = ev.updatedKeys[ui];
@@ -47870,7 +49371,7 @@
             }
           }
           lastRenderedStoreVersion = store.getVersion();
-          reflowLayout({ reason: 'prepend', force: true, preserveAnchor: true });
+          reflowLayout({ reason: 'prepend', force: true, preserveAnchor: !forceTop, scrollToTop: forceTop, paintNow: true });
         } else if (ev.type === 'append') {
           const hasUpdates = Array.isArray(ev.updatedKeys) && ev.updatedKeys.length > 0;
           if (hasUpdates) {
@@ -47910,6 +49411,8 @@
       }
       reflowPending = false;
       lastTop = lastFrameCost = 0;
+      lastScrollDirDown = true;
+      scrollToTopOnNextUpdate = false;
       if (lightbox) {
         lightbox.close({ immediate: true, navigateBack: false });
         lightbox = null;
@@ -47949,6 +49452,21 @@
         } catch (_) {}
         footerIo = null;
       }
+      resetCardVisibilityState();
+      if (cardVisChangeHandler) {
+        document.removeEventListener('visibilitychange', cardVisChangeHandler);
+        cardVisChangeHandler = null;
+      }
+      if (homeNavClickHandler) {
+        document.removeEventListener('click', homeNavClickHandler, true);
+        homeNavClickHandler = null;
+      }
+      if (cardVisIo) {
+        try {
+          cardVisIo.disconnect();
+        } catch (_) {}
+        cardVisIo = null;
+      }
       if (scrollAdapter) {
         scrollAdapter.detach({ restoreWindowScroll, preserveLock: preserveCanvas });
         scrollAdapter = null;
@@ -47978,6 +49496,7 @@
       lastLayoutSidebarState = null;
       if (!preserveCanvas) emptyNativeMode = false;
       lastLayoutFeedKey = '';
+      lastLayoutAccountUid = '';
       lastHasItems = false;
       geometryDirty = true;
       lastCanvasMode = '';
@@ -47988,38 +49507,69 @@
       invalidateStickyInset();
     };
 
-    const setNewPostsNotice = ({ count = 0, showGeneric = false, avatars = [], onApply = null } = {}) => {
+    const setNewPostsNotice = ({ count = 0, showGeneric = false, refreshing = false, avatars = [], onApply = null } = {}) => {
       if (!newPostsSlot) return;
       const n = Math.max(0, Math.floor(Number(count) || 0));
-      if (n <= 0 && !showGeneric) {
+      const prevSlotH = newPostsSlot.offsetHeight || 0;
+      const syncSlotHeightDelta = () => {
+        const nextSlotH = newPostsSlot.offsetHeight || 0;
+        if (nextSlotH === prevSlotH) return;
+        scrollAdapter?.measureStageOffset();
+        const sc = scrollAdapter?.getScrollerEl();
+        if (sc && sc.isConnected && sc.scrollTop > 0) {
+          const delta = nextSlotH - prevSlotH;
+          const prevSt = sc.scrollTop;
+          sc.scrollTop = Math.max(0, prevSt + delta);
+          scrollAdapter.notifyProgrammaticScroll?.(sc.scrollTop - prevSt);
+        }
+      };
+
+      if (n <= 0 && !showGeneric && !refreshing) {
         if (newPostsSlot.childNodes.length > 0) {
           newPostsSlot._xenhSig = '';
           newPostsSlot.replaceChildren();
+          syncSlotHeightDelta();
         }
         return;
       }
-      const stickyTop = getStickyInset() + 16;
+
+      const stickyTop = getStickyInset() + 8;
       newPostsSlot.style.setProperty('--xenh-masonry-sticky-top', `${stickyTop}px`);
+
+      if (n <= 0 && !showGeneric && refreshing) {
+        const refLabel = t('likes_loading');
+        const sig = `refreshing|${refLabel}`;
+        if (newPostsSlot._xenhSig === sig && newPostsSlot.childNodes.length > 0) return;
+        newPostsSlot._xenhSig = sig;
+        newPostsSlot.replaceChildren();
+        const pill = markMasonryOwn(document.createElement('div'));
+        pill.className = 'xenh-masonry-newposts-pill is-refreshing';
+        pill.setAttribute('role', 'status');
+        pill.setAttribute('aria-live', 'polite');
+        const spin = document.createElement('span');
+        spin.className = 'xenh-masonry-newposts-spin';
+        spin.setAttribute('aria-hidden', 'true');
+        const txt = document.createElement('span');
+        txt.className = 'xenh-masonry-newposts-label';
+        txt.textContent = refLabel;
+        pill.append(spin, txt);
+        newPostsSlot.appendChild(pill);
+        syncSlotHeightDelta();
+        return;
+      }
+
       const label = n > 0 ? t('masonry_new_posts_n', { n }) : t('masonry_new_posts_generic');
       const faceUrls = Array.isArray(avatars) ? avatars.filter(Boolean).slice(0, 3) : [];
-      const sig = `${n}|${showGeneric ? 1 : 0}|${label}|${faceUrls.join(',')}`;
-      if (newPostsSlot._xenhSig === sig && newPostsSlot.childNodes.length > 0) {
-        const existingBtn = newPostsSlot.firstElementChild;
-        if (existingBtn) existingBtn._xenhOnApply = onApply;
+      const facesSig = faceUrls.join(',');
+      const sig = `${n}|${showGeneric ? 1 : 0}|${label}|${facesSig}`;
+      const existingBtn = newPostsSlot.firstElementChild;
+      if (newPostsSlot._xenhSig === sig && existingBtn && !existingBtn.classList?.contains('is-refreshing')) {
+        existingBtn._xenhOnApply = onApply;
         return;
       }
       newPostsSlot._xenhSig = sig;
-      newPostsSlot.replaceChildren();
-      const pill = markMasonryOwn(document.createElement('button'));
-      pill.type = 'button';
-      pill.className = 'xenh-masonry-newposts-pill';
-      pill.setAttribute('data-xenh-masonry-newposts', '1');
-      const chevWrap = document.createElement('span');
-      chevWrap.className = 'xenh-masonry-newposts-chev';
-      chevWrap.setAttribute('aria-hidden', 'true');
-      chevWrap.appendChild(createSvgIcon(ICONS.chevronUp, '20px'));
-      pill.appendChild(chevWrap);
-      if (faceUrls.length > 0) {
+
+      const buildFacesEl = () => {
         const faces = document.createElement('span');
         faces.className = 'xenh-masonry-newposts-faces';
         faces.setAttribute('aria-hidden', 'true');
@@ -48034,7 +49584,47 @@
           item.appendChild(img);
           faces.appendChild(item);
         }
-        pill.appendChild(faces);
+        return faces;
+      };
+
+      // Update the existing pill in-place so count/avatar refreshes never replay the entrance animation.
+      if (
+        existingBtn &&
+        existingBtn.classList?.contains('xenh-masonry-newposts-pill') &&
+        !existingBtn.classList.contains('is-refreshing')
+      ) {
+        existingBtn._xenhOnApply = onApply;
+        const lblEl = existingBtn.querySelector('.xenh-masonry-newposts-label');
+        if (lblEl) lblEl.textContent = label;
+        if (existingBtn._xenhFacesSig !== facesSig) {
+          existingBtn._xenhFacesSig = facesSig;
+          const oldFaces = existingBtn.querySelector('.xenh-masonry-newposts-faces');
+          if (faceUrls.length > 0) {
+            const nextFaces = buildFacesEl();
+            if (oldFaces) oldFaces.replaceWith(nextFaces);
+            else if (lblEl) existingBtn.insertBefore(nextFaces, lblEl);
+            else existingBtn.appendChild(nextFaces);
+          } else if (oldFaces) {
+            oldFaces.remove();
+          }
+        }
+        syncSlotHeightDelta();
+        return;
+      }
+
+      newPostsSlot.replaceChildren();
+      const pill = markMasonryOwn(document.createElement('button'));
+      pill.type = 'button';
+      pill.className = 'xenh-masonry-newposts-pill';
+      pill.setAttribute('data-xenh-masonry-newposts', '1');
+      pill._xenhFacesSig = facesSig;
+      const chevWrap = document.createElement('span');
+      chevWrap.className = 'xenh-masonry-newposts-chev';
+      chevWrap.setAttribute('aria-hidden', 'true');
+      chevWrap.appendChild(createSvgIcon(ICONS.chevronUp, '20px'));
+      pill.appendChild(chevWrap);
+      if (faceUrls.length > 0) {
+        pill.appendChild(buildFacesEl());
       }
       const txt = document.createElement('span');
       txt.className = 'xenh-masonry-newposts-label';
@@ -48047,6 +49637,7 @@
         if (typeof pill._xenhOnApply === 'function') pill._xenhOnApply();
       });
       newPostsSlot.appendChild(pill);
+      syncSlotHeightDelta();
     };
 
     const scrollToTop = () => {
@@ -48114,6 +49705,9 @@
       setPreserveSidebarOnReplace: (on) => {
         preserveSidebarOnReplace = Boolean(on);
       },
+      setScrollToTopOnNextUpdate: (on) => {
+        scrollToTopOnNextUpdate = Boolean(on);
+      },
       setEmptyNativeMode: (on) => {
         const next = Boolean(on);
         if (emptyNativeMode === next && (!rootEl || rootEl.classList.contains('is-empty-native') === next)) {
@@ -48153,6 +49747,8 @@
   // ---- Phase 1B, Phase 2 & Phase 3: Multi-Route Timeline Adapters, Redux Hydrator & Classic Fiber Pager ----
   const MASONRY_TIMELINE_GQL_RE =
     /\/graphql\/[^/]+\/(HomeTimeline|HomeLatestTimeline(?:Query)?|UserOriginalsTimeline|UserTweets|UserRepliesTimeline|UserTweetsAndReplies|UserRepostsTimeline|UserHighlightsTweets|UserArticlesTweets|UserSuperFollowTweets|UserCreatorSubscriptionsTimeline|UserMedia|UserPhotoTimeline|UserVideoTimeline|UserLiveTimeline|Bookmarks|BookmarkTimeline|BookmarkFolderTimeline|SearchTimeline|SearchByRawQuery|ListLatestTweetsTimeline|ListTimeline|Likes(?:Query)?|communityTimeline(?:Ranked|Media)?Query|communities(?:HomeRanked|Explore)Query|Community(?:Tweets|Media)Timeline(?:Ranked|Latest)?|RankedCommunityTweetsTimeline|Communities(?:Ranked|Explore)Timeline|NotificationsTimeline)(?:[/?#]|$)/i;
+  const MASONRY_MUTATION_GQL_RE =
+    /\/(?:i\/api\/)?graphql\/[^/]+\/(FavoriteTweet|UnfavoriteTweet|favoriteTweet|unfavoriteTweet|likeButtonControlUnfavoriteMutation|CreateRetweet|DeleteRetweet|createRetweet|deleteRetweet|retweetButtonUnretweetMutation|CreateBookmark|DeleteBookmark|createBookmark|deleteBookmark|BookmarkAdd|BookmarkDelete|DeleteTweet|deleteTweetMutation|CreateTweet)(?:[/?#]|$)/i;
 
   function parseGqlVariablesFromUrl(urlStr) {
     try {
@@ -48211,6 +49807,84 @@
     );
   }
 
+  function extractSuggestionDetails(ce) {
+    if (!ce || typeof ce !== 'object') return null;
+    const det = ce.details;
+    if (!det || typeof det !== 'object') return null;
+    const td = det.timelinesDetails || det.timelines_details;
+    if (!td || typeof td !== 'object') return null;
+    const controllerData = String(td.controllerData || td.controller_data || '');
+    const suggestionType = String(td.injectionType || td.injection_type || '');
+    if (!controllerData && !suggestionType) return null;
+    const out = {};
+    if (controllerData) out.controller_data = controllerData;
+    if (suggestionType) out.suggestion_type = suggestionType;
+    return out;
+  }
+
+  function cloneToPageSafe(obj) {
+    if (!obj || typeof obj !== 'object') return obj;
+    try {
+      if (typeof cloneInto === 'function') {
+        const targetWin = typeof unsafeWindow !== 'undefined' && unsafeWindow ? unsafeWindow : window;
+        return cloneInto(obj, targetWin);
+      }
+    } catch (_) {}
+    return obj;
+  }
+
+  const relayImpressionSinkCache = new WeakMap();
+
+  function findRelayImpressionSink(section) {
+    if (!section || !section.isConnected) return null;
+    const cached = relayImpressionSinkCache.get(section);
+    if (cached && typeof cached.dispatch === 'function' && typeof cached.onLinger === 'function') {
+      return cached;
+    }
+    const row = section.querySelector('li[data-index]');
+    if (!row) return null;
+    try {
+      let fiber = getReactFiber(row);
+      for (let depth = 0; fiber && depth < 80; depth++, fiber = fiber.return) {
+        const p = fiber.memoizedProps;
+        if (
+          p &&
+          p.sink &&
+          typeof p.sink.dispatch === 'function' &&
+          typeof p.sink.onLinger === 'function'
+        ) {
+          relayImpressionSinkCache.set(section, p.sink);
+          return p.sink;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function buildRelayImpressionItem(entry, tweet, position, metaOverride = null) {
+    const tid = String((metaOverride && metaOverride.tweetId) || (tweet && tweet.id) || (entry && entry.tweetId) || '');
+    if (!tid) return null;
+    const item = {
+      id: tid,
+      item_type: 0,
+      position: typeof position === 'number' && position >= 0 ? position : 0,
+    };
+    const authorId = String((tweet && tweet.authorId) || '');
+    if (authorId) item.author_id = authorId;
+    const sortIdx = String((metaOverride && metaOverride.sortIndex) || (entry && entry.sortIndex) || '');
+    if (sortIdx) item.sort_index = sortIdx;
+    const rtId = String((metaOverride && metaOverride.retweetingTweetId) || (entry && entry.retweetingTweetId) || '');
+    if (rtId && rtId !== tid) item.retweeting_tweet_id = rtId;
+    const sd = (metaOverride && metaOverride.suggestionDetails) || (entry && entry.suggestionDetails) || null;
+    if (sd && (sd.controller_data || sd.suggestion_type)) {
+      item.suggestion_details = {
+        ...(sd.controller_data ? { controller_data: sd.controller_data } : {}),
+        ...(sd.suggestion_type ? { suggestion_type: sd.suggestion_type } : {}),
+      };
+    }
+    return item;
+  }
+
   function buildThreadAggregateNorm(norms, moduleEntryId, sortIndex, keyPrefix) {
     if (!Array.isArray(norms) || norms.length === 0) return null;
     if (norms.length === 1) {
@@ -48220,6 +49894,7 @@
     }
     const focal = norms[norms.length - 1];
     const threadTweetIds = [];
+    const threadEntryMeta = [];
     const extraTweets = [];
     const extraViewers = [];
     let mediaTweetId = '';
@@ -48227,6 +49902,13 @@
       const n = norms[i];
       if (!n || !n.tweet) continue;
       threadTweetIds.push(n.tweet.id);
+      threadEntryMeta.push({
+        tweetId: String(n.tweet.id),
+        nativeEntryId: String(n.entry?.nativeEntryId || `tweet-${n.tweet.id}`),
+        retweetingTweetId: String(n.entry?.retweetingTweetId || ''),
+        suggestionDetails: n.entry?.suggestionDetails || null,
+        sortIndex: String(n.entry?.sortIndex || sortIndex || ''),
+      });
       extraTweets.push(n.tweet);
       if (n.viewer) extraViewers.push(n.viewer);
       if (!mediaTweetId && Array.isArray(n.tweet.media) && n.tweet.media.length > 0) {
@@ -48244,6 +49926,7 @@
         mediaTweetId: mediaTweetId || focal.tweet.id,
         moduleId: String(moduleEntryId || ''),
         threadTweetIds,
+        threadEntryMeta,
         repostedBy: '',
       },
       tweet: focal.tweet,
@@ -48468,7 +50151,7 @@
     let topCursor = '';
     let hasTopCursorOnly = false;
 
-    const buildNormFromTid = (tid, entryId, sortIndex, pinned = false) => {
+    const buildNormFromTid = (tid, entryId, sortIndex, pinned = false, suggestionDetails = null) => {
       if (!tid) return null;
       if (isPromotedTimelineEntry(entryId, null, null, null)) return null;
       const rawTw = buildGqlLikeFromRedux(tid, 0);
@@ -48483,6 +50166,9 @@
       if (!norm) return null;
       if (sortIndex) norm.entry.sortIndex = String(sortIndex);
       if (pinned) norm.entry.pinned = true;
+      norm.entry.nativeEntryId = String(entryId || `tweet-${tid}`);
+      if (String(tid) !== String(model.tweetId)) norm.entry.retweetingTweetId = String(tid);
+      if (suggestionDetails) norm.entry.suggestionDetails = suggestionDetails;
       return norm;
     };
 
@@ -48505,7 +50191,8 @@
         return;
       }
       if (eType === 'tweet') {
-        const norm = buildNormFromTid(c.id || c.tweetId, eid, sortIdx, pinned);
+        const ceRaw = c.clientEventInfo ? clonePageDataToSandbox(c.clientEventInfo) : null;
+        const norm = buildNormFromTid(c.id || c.tweetId, eid, sortIdx, pinned, extractSuggestionDetails(ceRaw));
         if (norm) {
           const fbAct = pickReduxFeedback(entry.feedbackInfo || c.feedbackInfo);
           if (fbAct && norm.tweet) norm.tweet.feedbackAction = fbAct;
@@ -48516,6 +50203,8 @@
       if (eType === 'timelineModule' && isPageArray(c.items)) {
         if (isNonTweetTimelineModule(eid)) return;
         const isConv = isConversationModule(eid, c.displayType);
+        const modCeRaw = c.clientEventInfo ? clonePageDataToSandbox(c.clientEventInfo) : null;
+        const modSd = extractSuggestionDetails(modCeRaw);
         const modNorms = [];
         for (let j = 0; j < c.items.length; j++) {
           const it = c.items[j];
@@ -48525,7 +50214,10 @@
           const itType = String(it.type || (it.item && it.item.type) || '');
           if (!ic || isPromotedTimelineEntry(itEid, ic, null, null)) continue;
           if (itType === 'tweet') {
-            const norm = buildNormFromTid(ic.id || ic.tweetId, itEid, sortIdx, false);
+            const itCeRaw = (it.clientEventInfo || it.item?.clientEventInfo)
+              ? clonePageDataToSandbox(it.clientEventInfo || it.item?.clientEventInfo)
+              : null;
+            const norm = buildNormFromTid(ic.id || ic.tweetId, itEid, sortIdx, false, extractSuggestionDetails(itCeRaw) || modSd);
             if (norm) {
               const itFb = pickReduxFeedback(it.feedbackInfo || it.item?.feedbackInfo || ic.feedbackInfo);
               if (itFb && norm.tweet) norm.tweet.feedbackAction = itFb;
@@ -48607,7 +50299,7 @@
   function readRelayEntries(source, refs) {
     const seen = new Set();
     const skipRelayFieldRe =
-      /^(?:client_event_info|reply_to_results|reply_to_user_results|community_results|grok_(?!translated_post_with_availability$).*|profile_user_.*_timeline|profilemodules|business_account|work_experience|sports_profile|pinned_items|highlights_info|unmention_data|quick_promote_eligibility|previous_counts|edit_control|birdwatch_pivot|super_follows_conversation_user_results|live_event_post_context|sports_post_context)$/;
+      /^(?:client_event_info|reply_to_results|reply_to_user_results|community_results|grok_(?!translated_(?:post|community_note)_with_availability$).*|profile_user_.*_timeline|profilemodules|business_account|work_experience|sports_profile|pinned_items|highlights_info|unmention_data|quick_promote_eligibility|previous_counts|edit_control|super_follows_conversation_user_results|live_event_post_context|sports_post_context)$/;
     const expand = (value, depth) => {
       if (!value || typeof value !== 'object') return value;
       if (depth > 28) return null;
@@ -48627,7 +50319,7 @@
         if (skipRelayFieldRe.test(key)) continue;
         const expanded = expand(value[field], depth + 1);
         if (
-          key === 'grok_translated_post_with_availability' &&
+          (key === 'grok_translated_post_with_availability' || key === 'grok_translated_community_note_with_availability') &&
           result[key] &&
           result[key].data &&
           result[key].data.translation &&
@@ -48639,7 +50331,33 @@
       }
       return result;
     };
-    return Array.from(refs, id => expand({ __ref: id }, 0)).filter(Boolean);
+    const readLightweightClientEventInfo = (recObj) => {
+      try {
+        const ceRef = recObj && recObj.client_event_info && recObj.client_event_info.__ref;
+        const ce = ceRef ? source.get(ceRef) : recObj && recObj.client_event_info;
+        const detRef = ce && ce.details && ce.details.__ref;
+        const det = detRef ? source.get(detRef) : ce && ce.details;
+        const tdRef = det && det.timelines_details && det.timelines_details.__ref;
+        const td = tdRef ? source.get(tdRef) : det && det.timelines_details;
+        if (!td || typeof td !== 'object') return null;
+        const cd = String(td.controller_data || '');
+        const it = String(td.injection_type || '');
+        if (!cd && !it) return null;
+        return { details: { timelines_details: { controller_data: cd, injection_type: it } } };
+      } catch (_) {
+        return null;
+      }
+    };
+    return Array.from(refs, (id) => {
+      const expanded = expand({ __ref: id }, 0);
+      if (expanded && expanded.content && typeof expanded.content === 'object') {
+        const rawEntry = source.get(id);
+        const rawContent = rawEntry?.content?.__ref ? source.get(rawEntry.content.__ref) : rawEntry?.content;
+        const lightCe = readLightweightClientEventInfo(rawContent);
+        if (lightCe) expanded.content.client_event_info = lightCe;
+      }
+      return expanded;
+    }).filter(Boolean);
   }
 
   // Incrementally measure Relay timeline outer entries + in-place module item counts
@@ -48838,10 +50556,12 @@
     let topCursor = '';
     let hasTopCursorOnly = false;
     let hasShowAlert = false;
+    let hasClearCache = false;
     let sawTerminateBottom = false;
+    const removedEntryIds = [];
     const alertAvatars = [];
 
-    const buildNormFromRawTweet = (rawTw, entryId, sortIndex, pinned = false) => {
+    const buildNormFromRawTweet = (rawTw, entryId, sortIndex, pinned = false, suggestionDetails = null) => {
       if (!rawTw || typeof rawTw !== 'object') return null;
       if (isPromotedTimelineEntry(entryId, null, null, rawTw)) return null;
       const model = parseSingleTweetModel(rawTw, 0);
@@ -48858,6 +50578,10 @@
       if (!norm) return null;
       if (sortIndex) norm.entry.sortIndex = String(sortIndex);
       if (pinned) norm.entry.pinned = true;
+      const outerTid = String(unwrapped?.rest_id || unwrapped?.legacy?.id_str || '');
+      norm.entry.nativeEntryId = String(entryId || (outerTid ? `tweet-${outerTid}` : `tweet-${model.tweetId}`));
+      if (outerTid && outerTid !== String(model.tweetId)) norm.entry.retweetingTweetId = outerTid;
+      if (suggestionDetails) norm.entry.suggestionDetails = suggestionDetails;
       return norm;
     };
 
@@ -48880,6 +50604,7 @@
         return;
       }
       const targetArr = pinned ? pinnedItems : items;
+      const contentSd = extractSuggestionDetails(c.clientEventInfo || c.client_event_info);
       if (cType === 'TimelineTimelineModule' && Array.isArray(c.items)) {
         if (isNonTweetTimelineModule(eid)) return;
         const isConv = isConversationModule(eid, c.displayType || c.display_type);
@@ -48891,7 +50616,14 @@
           const ic = modIt?.item?.itemContent || modIt?.item?.content;
           if (!ic || isPromotedTimelineEntry(modEid, modIt && modIt.item, ic, null)) continue;
           const rawTw = ic.tweet_results && ic.tweet_results.result;
-          const norm = buildNormFromRawTweet(rawTw, modEid, sortIdx, false);
+          const itSd =
+            extractSuggestionDetails(
+              modIt?.item?.clientEventInfo ||
+                modIt?.item?.client_event_info ||
+                modIt?.clientEventInfo ||
+                modIt?.client_event_info
+            ) || contentSd;
+          const norm = buildNormFromRawTweet(rawTw, modEid, sortIdx, false, itSd);
           if (norm) {
             const itFb = pickDismissFeedbackAction(
               modIt?.item?.feedbackInfo ||
@@ -48922,7 +50654,7 @@
       }
       const ic = c.itemContent || c.content;
       if (!ic || isPromotedTimelineEntry(eid, c, ic, null)) return;
-      const norm = buildNormFromRawTweet(ic.tweet_results && ic.tweet_results.result, eid, sortIdx, pinned);
+      const norm = buildNormFromRawTweet(ic.tweet_results && ic.tweet_results.result, eid, sortIdx, pinned, contentSd);
       if (norm) {
         const fbAct = pickDismissFeedbackAction(c.feedbackInfo || c.feedback_info);
         if (fbAct && norm.tweet) norm.tweet.feedbackAction = fbAct;
@@ -48934,6 +50666,20 @@
       const instr = timeline.instructions[i];
       if (!instr || typeof instr !== 'object') continue;
       const iType = String(instr.type || instr.__typename || '');
+      if (iType === 'TimelineClearCache') {
+        hasClearCache = true;
+        continue;
+      }
+      if (iType === 'TimelineRemoveEntries') {
+        const remIds = instr.entryIds || instr.entry_ids;
+        if (Array.isArray(remIds)) {
+          for (let ri = 0; ri < remIds.length; ri++) {
+            const rid = String(remIds[ri] || '').trim();
+            if (rid) removedEntryIds.push(rid);
+          }
+        }
+        continue;
+      }
       if (iType === 'TimelineTerminateTimeline') {
         const dir = String(instr.direction || '').toLowerCase();
         if (dir === 'bottom' || dir === 'topandbottom') sawTerminateBottom = true;
@@ -49003,6 +50749,8 @@
       topCursor,
       hasTopCursorOnly,
       hasShowAlert,
+      hasClearCache,
+      removedEntryIds,
       alertAvatars,
       atBottom: sawTerminateBottom && !hasValidBottom,
       terminatedHint: sawTerminateBottom,
@@ -50178,8 +51926,64 @@
       return null;
     };
 
+    const recentCreatedTweetIds = new Map(); // tweetId -> createdAtMs
+    const markRecentCreatedTweetId = (tid) => {
+      const id = String(tid || '').trim();
+      if (!/^\d+$/.test(id)) return;
+      const now = Date.now();
+      for (const [k, ts] of recentCreatedTweetIds.entries()) {
+        if (now - ts > 30_000) recentCreatedTweetIds.delete(k);
+      }
+      recentCreatedTweetIds.set(id, now);
+    };
+    const isRecentCreatedTweetId = (tid) => {
+      const id = String(tid || '').trim();
+      if (!id) return false;
+      const ts = recentCreatedTweetIds.get(id);
+      if (!ts) return false;
+      if (Date.now() - ts > 30_000) {
+        recentCreatedTweetIds.delete(id);
+        return false;
+      }
+      return true;
+    };
+
+    const removeEntryIdsFromSession = (sess, entryIdSet) => {
+      if (!sess || !Array.isArray(sess.entries) || !entryIdSet || entryIdSet.size === 0) return false;
+      let removed = false;
+      const nextEntries = [];
+      for (let i = 0; i < sess.entries.length; i++) {
+        const en = sess.entries[i];
+        if (!en) continue;
+        const nEid = String(en.nativeEntryId || '');
+        const fallbackEid = en.tweetId ? `tweet-${en.tweetId}` : '';
+        const rtEid = en.retweetingTweetId ? `tweet-${en.retweetingTweetId}` : '';
+        if (
+          (nEid && entryIdSet.has(nEid)) ||
+          (fallbackEid && entryIdSet.has(fallbackEid)) ||
+          (rtEid && entryIdSet.has(rtEid))
+        ) {
+          removed = true;
+          continue;
+        }
+        nextEntries.push(en);
+      }
+      if (!removed) return false;
+      sess.entries = nextEntries;
+      if (sess.entryByKey instanceof Map) {
+        sess.entryByKey.clear();
+        for (let i = 0; i < nextEntries.length; i++) {
+          if (nextEntries[i] && nextEntries[i].key) sess.entryByKey.set(nextEntries[i].key, nextEntries[i]);
+        }
+      }
+      sess.orderVersion = (sess.orderVersion || 0) + 1;
+      sess.updatedAt = Date.now();
+      return true;
+    };
+
     const actions = createMasonryActions({
       store,
+      onBeforeOverlay: () => media.pauseAll(),
       getSpaContext: () => {
         if (activeMode === 'likes' && activeLikesCtx) {
           return {
@@ -50225,12 +52029,78 @@
             : { tweetId: String(rawArg || ''), actionKind: 'feedback', feedKey: '', accountUid: '' };
         const tid = String(ctx.tweetId || '');
         if (!tid) return null;
-        const actionKind = ctx.actionKind === 'delete' ? 'delete' : 'feedback';
+        const actionKind =
+          ctx.actionKind === 'delete' ? 'delete' : ctx.actionKind === 'mute' ? 'mute' : 'feedback';
         const targetFeedKey =
           String(ctx.feedKey || '') ||
           (activeMode === 'timeline' && activeTimelineCtx ? activeTimelineCtx.feedKey : '');
         const accountUid = String(ctx.accountUid || getLoggedInUserId() || '');
         if (accountUid && getLoggedInUserId() && accountUid !== String(getLoggedInUserId())) return null;
+
+        if (actionKind === 'mute') {
+          const mutedAuthorId = String(ctx.authorId || '').trim();
+          const mutedHandle = String(ctx.authorHandle || '').trim().toLowerCase();
+          if (!mutedAuthorId) return null;
+          for (const sess of timelineSessions.values()) {
+            if (!sess || !Array.isArray(sess.entries)) continue;
+            if (accountUid && sess.accountUid && sess.accountUid !== accountUid) continue;
+            // Leave the muted user's own profile page intact (matches native X behavior)
+            if (
+              sess.routeKind &&
+              sess.routeKind.startsWith('profile_') &&
+              mutedHandle &&
+              sess.feedKey.toLowerCase().includes(`:${mutedHandle}:`)
+            ) {
+              continue;
+            }
+            const twById = new Map();
+            for (let i = 0; i < sess.tweets.length; i++) {
+              const tw = sess.tweets[i];
+              if (tw && tw.id) twById.set(String(tw.id), tw);
+            }
+            let changed = false;
+            const nextEntries = [];
+            for (let i = 0; i < sess.entries.length; i++) {
+              const en = sess.entries[i];
+              if (!en) continue;
+              const tw = en.tweetId ? twById.get(String(en.tweetId)) : null;
+              if (tw && String(tw.authorId || '') === mutedAuthorId) {
+                changed = true;
+                continue;
+              }
+              nextEntries.push(en);
+            }
+            if (Array.isArray(sess.pendingTopItems) && sess.pendingTopItems.length > 0) {
+              const nextPending = sess.pendingTopItems.filter(
+                (norm) => !norm?.tweet || String(norm.tweet.authorId || '') !== mutedAuthorId
+              );
+              if (nextPending.length !== sess.pendingTopItems.length) {
+                sess.pendingTopItems = nextPending;
+                const boundedIds = new Set();
+                for (const norm of sess.pendingTopItems) {
+                  for (const id of collectNormTweetIds(norm)) boundedIds.add(id);
+                }
+                sess.pendingTopSeenIds = boundedIds;
+                changed = true;
+              }
+            }
+            if (changed) {
+              sess.entries = nextEntries;
+              if (sess.entryByKey instanceof Map) {
+                sess.entryByKey.clear();
+                for (let ei = 0; ei < nextEntries.length; ei++) {
+                  if (nextEntries[ei] && nextEntries[ei].key) sess.entryByKey.set(nextEntries[ei].key, nextEntries[ei]);
+                }
+              }
+              sess.orderVersion = (sess.orderVersion || 0) + 1;
+              if (activeMode === 'timeline' && activeTimelineCtx && activeTimelineCtx.feedKey === sess.feedKey) {
+                pushTimelineSessionToStore(sess, { forceReplace: true });
+                syncNewPostsNotice(sess);
+              }
+            }
+          }
+          return null;
+        }
 
         markTweetDismissed(targetFeedKey, tid, actionKind);
 
@@ -50561,7 +52431,7 @@
     const syncNewPostsNotice = (sess) => {
       if (!view.isMounted()) return;
       if (!sess || activeMode !== 'timeline' || !activeTimelineCtx || activeTimelineCtx.feedKey !== sess.feedKey) {
-        view.setNewPostsNotice({ count: 0, showGeneric: false, avatars: [] });
+        view.setNewPostsNotice({ count: 0, showGeneric: false, refreshing: false, avatars: [] });
         return;
       }
       const count = Array.isArray(sess.pendingTopItems) ? sess.pendingTopItems.length : 0;
@@ -50569,6 +52439,7 @@
       view.setNewPostsNotice({
         count,
         showGeneric,
+        refreshing: sess.homeRefresh === 'loading',
         avatars: collectNewPostAvatars(sess),
         onApply: () => applyPendingTopItems(sess),
       });
@@ -50718,6 +52589,19 @@
       document.addEventListener('visibilitychange', relayHomeVisHandler);
     };
 
+    const syncRelaySessionCursorState = (sess, adapter) => {
+      if (!sess || !adapter || adapter.id !== sess.relayId || !adapter.record?.entries?.__refs) return;
+      const rawRefs = Array.isArray(adapter.record.entries.__refs) ? adapter.record.entries.__refs : [];
+      sess.relayRefs = new Set(rawRefs);
+      sess.relayClearedCount = Array.isArray(adapter.record.cleared_cursors) ? adapter.record.cleared_cursors.length : 0;
+      sess.relayFirstRef = rawRefs.length > 0 ? rawRefs[0] : '';
+      sess.relayLastRef = rawRefs.length > 0 ? rawRefs[rawRefs.length - 1] : '';
+      const measure = measureRelayTimelineState(adapter.source, rawRefs, null);
+      sess.relayMeasure = measure;
+      sess.relayContentCount = measure.contentCount;
+      sess.relayModuleItemsCount = measure.moduleItemsCount;
+    };
+
     const applyPendingTopItems = (sess) => {
       if (!sess) return;
       const pending = Array.isArray(sess.pendingTopItems) ? sess.pendingTopItems : [];
@@ -50728,11 +52612,10 @@
             try {
               adapter.revealHeldEntries();
             } catch (_) {}
+            syncRelaySessionCursorState(sess, relayTimelineFor(activeTimelineCtx.nativeSec));
             setTimeout(() => {
               const latest = activeTimelineCtx?.nativeSec && relayTimelineFor(activeTimelineCtx.nativeSec);
-              if (latest && latest.id === sess.relayId && latest.record?.entries?.__refs) {
-                sess.relayRefs = new Set(latest.record.entries.__refs);
-              }
+              syncRelaySessionCursorState(sess, latest);
             }, 120);
           } else if (pending.length === 0 && typeof adapter.controller?.fetchInitialOrTop === 'function') {
             refreshRelayHomeFeed(sess, adapter);
@@ -50787,7 +52670,11 @@
             .concat(toPrepend.filter(norm => !norm.entry.pinned)));
         }
         sess.updatedAt = Date.now();
+        syncNewPostsNotice(sess);
+        view.setScrollToTopOnNextUpdate?.(true);
         pushTimelineSessionToStore(sess);
+        view.setScrollToTopOnNextUpdate?.(false);
+        return;
       }
       syncNewPostsNotice(sess);
       view.scrollToTop();
@@ -50820,6 +52707,9 @@
       if (parsed.topCursor) {
         sess.topCursor = parsed.topCursor;
         sess.knownTopCursors.add(parsed.topCursor);
+      }
+      if (Array.isArray(parsed.removedEntryIds) && parsed.removedEntryIds.length > 0) {
+        removeEntryIdsFromSession(sess, new Set(parsed.removedEntryIds.map(String)));
       }
 
       // Top poll / refresh isolation: buffer new posts for the top "Show N new posts" pill,
@@ -51042,18 +52932,322 @@
       }
     };
 
+    const resetTimelineSessionData = (sess) => {
+      if (!sess) return;
+      sess.entries = [];
+      sess.tweets = [];
+      sess.viewers = [];
+      sess.entryByKey = new Map();
+      sess.seenIds = new Set();
+      sess.bottomCursor = '';
+      sess.topCursor = '';
+      sess.knownBottomCursors = new Set();
+      sess.knownTopCursors = new Set();
+      sess.pendingTopItems = [];
+      sess.pendingTopSeenIds = new Set();
+      sess.pendingAlertAvatars = [];
+      sess.hasNewAlert = false;
+      sess.reachedEnd = false;
+      sess.loading = false;
+      sess.error = '';
+      sess.homeRefresh = '';
+      sess.savedAnchor = null;
+      sess.savedHeaderScrollTop = null;
+      sess.emptyPages = 0;
+      sess.emptyAfterDismiss = false;
+      sess.dismissAutoPageTries = 0;
+      sess.nativePendingUntil = 0;
+      sess.relayRefs = null;
+      sess.relayMeasure = null;
+      sess.relayContentCount = 0;
+      sess.relayModuleItemsCount = 0;
+      sess.relayClearedCount = 0;
+      sess.relayFirstRef = '';
+      sess.relayLastRef = '';
+      sess.relayHeldSig = '';
+      sess.orderVersion = (sess.orderVersion || 0) + 1;
+      sess.updatedAt = Date.now();
+    };
+
+    const detectRelayTimelineReset = (sess, adapter) => {
+      if (!sess || !adapter || !adapter.record) return false;
+      const curClearedLen = Array.isArray(adapter.record.cleared_cursors)
+        ? adapter.record.cleared_cursors.length
+        : 0;
+      if (typeof sess.relayClearedCount === 'number' && curClearedLen > sess.relayClearedCount) {
+        return true;
+      }
+      if (!sess.relayRefs || sess.relayRefs.size === 0) return false;
+      const curRefs = adapter.record.entries?.__refs;
+      if (!Array.isArray(curRefs) || curRefs.length === 0) return false;
+      let contentSeen = 0;
+      let overlap = 0;
+      for (let i = 0; i < curRefs.length; i++) {
+        const refId = curRefs[i];
+        const rec = adapter.source.get(refId);
+        const content = rec?.content?.__ref ? adapter.source.get(rec.content.__ref) : null;
+        if (content?.__typename === 'TimelineTimelineCursor') continue;
+        contentSeen++;
+        if (sess.relayRefs.has(refId)) {
+          overlap++;
+          break;
+        }
+      }
+      return contentSeen > 0 && overlap === 0;
+    };
+
+    const CLASSIC_SEEN_STORAGE_PREFIX = 'xenh_classic_home_seen_v1:';
+    const CLASSIC_SEEN_MAX_IDS = 600;
+    const classicSeenByUid = new Map(); // uid -> { pending: string[], known: Set<string> }
+
+    const getClassicSeenBucket = (uid) => {
+      const id = String(uid || '').trim();
+      if (!/^\d+$/.test(id)) return null;
+      let bucket = classicSeenByUid.get(id);
+      if (bucket) return bucket;
+      let pending = [];
+      let knownArr = [];
+      try {
+        const raw = sessionStorage.getItem(CLASSIC_SEEN_STORAGE_PREFIX + id);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed?.pending)) {
+            pending = parsed.pending.filter((v) => typeof v === 'string' && /^\d+$/.test(v)).slice(-CLASSIC_SEEN_MAX_IDS);
+          }
+          if (Array.isArray(parsed?.known)) {
+            knownArr = parsed.known.filter((v) => typeof v === 'string' && /^\d+$/.test(v)).slice(-CLASSIC_SEEN_MAX_IDS);
+          }
+        }
+      } catch (_) {}
+      bucket = { pending, known: new Set([...knownArr, ...pending]) };
+      classicSeenByUid.set(id, bucket);
+      return bucket;
+    };
+
+    const persistClassicSeenBucket = (uid, bucket) => {
+      if (!uid || !bucket) return;
+      try {
+        const knownTail = Array.from(bucket.known).slice(-CLASSIC_SEEN_MAX_IDS);
+        sessionStorage.setItem(
+          CLASSIC_SEEN_STORAGE_PREFIX + uid,
+          JSON.stringify({ pending: bucket.pending.slice(-CLASSIC_SEEN_MAX_IDS), known: knownTail })
+        );
+      } catch (_) {}
+    };
+
+    const recordClassicHomeSeenIds = (uid, ids) => {
+      if (!Array.isArray(ids) || ids.length === 0) return;
+      const bucket = getClassicSeenBucket(uid);
+      if (!bucket) return;
+      let changed = false;
+      for (let i = 0; i < ids.length; i++) {
+        const tid = String(ids[i] || '').trim();
+        if (!/^\d+$/.test(tid) || bucket.known.has(tid)) continue;
+        bucket.known.add(tid);
+        bucket.pending.push(tid);
+        if (bucket.pending.length > CLASSIC_SEEN_MAX_IDS) {
+          bucket.pending.splice(0, bucket.pending.length - CLASSIC_SEEN_MAX_IDS);
+        }
+        if (bucket.known.size > CLASSIC_SEEN_MAX_IDS * 2) {
+          const trimmed = Array.from(bucket.known).slice(-CLASSIC_SEEN_MAX_IDS);
+          bucket.known = new Set([...trimmed, ...bucket.pending]);
+        }
+        changed = true;
+      }
+      if (changed) persistClassicSeenBucket(uid, bucket);
+    };
+
+    const augmentHomeSeenTweetIds = (urlStr, sendBody, uid) => {
+      if (!urlStr || typeof sendBody !== 'string' || !sendBody.trim().startsWith('{')) return null;
+      if (!/\/graphql\/[^/]+\/(?:HomeTimeline|HomeLatestTimeline(?:Query)?)(?:[/?#]|$)/i.test(urlStr)) {
+        return null;
+      }
+      const acctUid = String(uid || getLoggedInUserId() || '').trim();
+      const bucket = getClassicSeenBucket(acctUid);
+      if (!bucket || bucket.pending.length === 0) return null;
+      try {
+        const bodyObj = JSON.parse(sendBody);
+        if (!bodyObj || typeof bodyObj !== 'object' || !bodyObj.variables || typeof bodyObj.variables !== 'object') {
+          return null;
+        }
+        const existing = Array.isArray(bodyObj.variables.seenTweetIds)
+          ? bodyObj.variables.seenTweetIds.map(String)
+          : [];
+        const existingSet = new Set(existing);
+        const batch = bucket.pending.slice(0, 200);
+        const merged = existing.slice();
+        const injectedIds = [];
+        for (let i = 0; i < batch.length; i++) {
+          const tid = batch[i];
+          injectedIds.push(tid);
+          if (!existingSet.has(tid)) {
+            existingSet.add(tid);
+            merged.push(tid);
+          }
+        }
+        if (injectedIds.length === 0) return null;
+        bodyObj.variables.seenTweetIds = merged.slice(-250);
+        return { body: JSON.stringify(bodyObj), injectedIds, uid: acctUid };
+      } catch (_) {
+        return null;
+      }
+    };
+
+    const confirmHomeSeenTweetIds = (uid, injectedIds) => {
+      if (!Array.isArray(injectedIds) || injectedIds.length === 0) return;
+      const acctUid = String(uid || '').trim();
+      const bucket = getClassicSeenBucket(acctUid);
+      if (!bucket || bucket.pending.length === 0) return;
+      const done = new Set(injectedIds.map(String));
+      const nextPending = bucket.pending.filter((id) => !done.has(id));
+      if (nextPending.length !== bucket.pending.length) {
+        bucket.pending = nextPending;
+        persistClassicSeenBucket(acctUid, bucket);
+      }
+    };
+
+    const collectImpressionRecordsForCard = ({ entry, tweet, position }) => {
+      if (!entry || !tweet) return [];
+      const out = [];
+      if (entry.kind === 'thread' && Array.isArray(entry.threadEntryMeta) && entry.threadEntryMeta.length > 0) {
+        for (let i = 0; i < entry.threadEntryMeta.length; i++) {
+          const meta = entry.threadEntryMeta[i];
+          if (!meta || !meta.tweetId) continue;
+          const tw = store.getTweet(meta.tweetId) || tweet;
+          const item = buildRelayImpressionItem(entry, tw, position, meta);
+          if (item) {
+            out.push({
+              entryId: String(meta.nativeEntryId || `tweet-${meta.tweetId}`),
+              tweetId: String(meta.tweetId),
+              retweetingTweetId: String(meta.retweetingTweetId || ''),
+              item,
+            });
+          }
+        }
+        return out;
+      }
+      const item = buildRelayImpressionItem(entry, tweet, position, null);
+      if (item) {
+        out.push({
+          entryId: String(entry.nativeEntryId || (entry.retweetingTweetId ? `tweet-${entry.retweetingTweetId}` : `tweet-${tweet.id}`)),
+          tweetId: String(tweet.id),
+          retweetingTweetId: String(entry.retweetingTweetId || ''),
+          item,
+        });
+      }
+      return out;
+    };
+
+    const reportHomeCardImpression = (payload) => {
+      if (activeMode !== 'timeline' || !activeTimelineCtx || activeTimelineCtx.route?.kind !== 'home') return;
+      const records = collectImpressionRecordsForCard(payload);
+      if (records.length === 0) return;
+      const sink = findRelayImpressionSink(activeTimelineCtx.nativeSec);
+      if (sink) {
+        try {
+          const impressions = records.map((r) => ({ id: r.entryId, item: r.item }));
+          sink.dispatch(cloneToPageSafe({ impressions, lingers: [] }));
+        } catch (_) {}
+      }
+    };
+
+    const reportHomeCardLinger = (payload) => {
+      if (activeMode !== 'timeline' || !activeTimelineCtx || activeTimelineCtx.route?.kind !== 'home') return;
+      const records = collectImpressionRecordsForCard(payload);
+      if (records.length === 0) return;
+      const sink = findRelayImpressionSink(activeTimelineCtx.nativeSec);
+      if (sink) {
+        try {
+          if (payload.phase === 'linger') {
+            for (let i = 0; i < records.length; i++) {
+              sink.onLinger(records[i].entryId, cloneToPageSafe(records[i].item));
+            }
+          } else if (payload.phase === 'flush') {
+            const startMs = Number(payload.startMs) || Date.now();
+            const endMs = Math.max(startMs, Number(payload.endMs) || Date.now());
+            const lingers = records.map((r) => ({
+              id: r.entryId,
+              item: r.item,
+              start: startMs,
+              end: endMs,
+            }));
+            sink.dispatch(cloneToPageSafe({ impressions: [], lingers }));
+          }
+        } catch (_) {}
+        return;
+      }
+      // Classic X fallback: queue seen tweet IDs so the next HomeTimeline / HomeLatestTimeline XHR sends them
+      const uid = activeTimelineCtx.route?.accountUid || getLoggedInUserId();
+      const ids = [];
+      for (let i = 0; i < records.length; i++) {
+        if (records[i].tweetId) ids.push(records[i].tweetId);
+        if (records[i].retweetingTweetId) ids.push(records[i].retweetingTweetId);
+      }
+      recordClassicHomeSeenIds(uid, ids);
+    };
+
     const readRelayPage = (sess, adapter, cursor = '', { rawContentAdded, forceTop = false } = {}) => {
       if (!adapter || (sess.relayId && adapter.id !== sess.relayId)) return false;
-      const page = relayTimelinePage(adapter, 'tl:' + sess.feedKey, sess.relayRefs);
-      if (!page || (!page.items.length && !sess.entries.length)) return false;
+      const rawRefs = Array.isArray(adapter.record.entries?.__refs) ? adapter.record.entries.__refs : [];
+      const clearedCount = Array.isArray(adapter.record.cleared_cursors) ? adapter.record.cleared_cursors.length : 0;
+      const prevRefs = sess.relayRefs;
+      const page = relayTimelinePage(adapter, 'tl:' + sess.feedKey, prevRefs);
+      let prunedNative = false;
+      if (prevRefs && prevRefs.size > 0 && sess.entries.length > 0) {
+        const curRefSet = new Set(rawRefs);
+        const checkRemoved = rawRefs.length < prevRefs.size;
+        const removedEids = new Set();
+        for (const oldRef of prevRefs) {
+          const rec = adapter.source.get(oldRef);
+          const eid = String(rec?.entry_id || '');
+          if (!eid) continue;
+          if (rec?.is_dismissed === true || (checkRemoved && !curRefSet.has(oldRef))) {
+            removedEids.add(eid);
+          }
+        }
+        if (removedEids.size > 0) {
+          prunedNative = removeEntryIdsFromSession(sess, removedEids);
+        }
+      }
+      if (!page || (!page.items.length && !sess.entries.length && !prunedNative)) return false;
       sess.relayId = adapter.id;
       sess.relayRefs = page.refs;
+      sess.relayClearedCount = clearedCount;
+      sess.relayFirstRef = rawRefs.length > 0 ? rawRefs[0] : '';
+      sess.relayLastRef = rawRefs.length > 0 ? rawRefs[rawRefs.length - 1] : '';
       const measure = measureRelayTimelineState(adapter.source, adapter.record.entries.__refs, sess.relayMeasure);
       sess.relayMeasure = measure;
       sess.relayContentCount = measure.contentCount;
       sess.relayModuleItemsCount = measure.moduleItemsCount;
       const top = forceTop || Boolean(!cursor && sess.entries.length && sess.routeKind === 'home' &&
         page.bottomCursor === sess.bottomCursor);
+      if (top && page.items.length > 0 && recentCreatedTweetIds.size > 0) {
+        const ownFresh = [];
+        const restItems = [];
+        for (let i = 0; i < page.items.length; i++) {
+          const it = page.items[i];
+          const tid = it?.tweet?.id ? String(it.tweet.id) : '';
+          if (tid && isRecentCreatedTweetId(tid)) ownFresh.push(it);
+          else restItems.push(it);
+        }
+        if (ownFresh.length > 0) {
+          const toInsert = [];
+          for (let i = 0; i < ownFresh.length; i++) {
+            const norm = filterNormForDismissals(sess.feedKey, ownFresh[i]);
+            if (!norm || !norm.entry || !norm.entry.key) continue;
+            const ids = collectNormTweetIds(norm);
+            if (ids.length === 0 || ids.every((id) => sess.seenIds.has(id))) continue;
+            for (let k = 0; k < ids.length; k++) sess.seenIds.add(ids[k]);
+            toInsert.push(norm);
+          }
+          if (toInsert.length > 0) {
+            insertBatch(sess, toInsert);
+            sess.emptyAfterDismiss = false;
+            sess.updatedAt = Date.now();
+          }
+          page.items = restItems;
+        }
+      }
       // Pass viewerRevision: 0 so cached Relay records never overwrite confirmed Masonry viewer actions.
       ingestParsedPayload(sess, page, cursor, { isTopPoll: top, viewerRevision: 0, rawContentAdded });
       return true;
@@ -51425,7 +53619,9 @@
 
       sess.homeRefresh = 'loading';
       pushTimelineSessionToStore(sess);
+      syncNewPostsNotice(sess);
       let outcome = 'error';
+      let didFullReset = false;
       let timer;
       try {
         const refresh = adapter.controller.fetchInitialOrTop({ requestContext: 'Refresh' });
@@ -51451,24 +53647,36 @@
             (latest.record.top_cursor || '') !== prevTopCursor ||
             (latest.record.entries?.__refs?.length || 0) !== prevRefsLen ||
             Number(latest.record.last_top_fetch_timestamp_ms || 0) !== prevTopTs ||
+            detectRelayTimelineReset(sess, latest) ||
             JSON.stringify([Boolean(latest.record.alert), Array.isArray(latest.record.held_entries?.__refs) ? latest.record.held_entries.__refs : []]) !== prevHeldSig;
           if (changed || (refresh && typeof refresh.then === 'function' && i >= 2)) break;
         }
         if (!latest || latest.id !== sess.relayId) return;
-        const heldChanged = syncRelayHeldEntries(sess, latest);
-        const readOk = readRelayPage(sess, latest, '', { forceTop: true });
-        if (sess.pendingTopItems.length > 0) {
-          outcome = '';
-          // If the feed had previously reachedEnd and Relay now provides a fresh valid bottom cursor, re-enable pagination
-          const freshBot = latest.record.bottom_cursor || '';
-          if (sess.reachedEnd && freshBot && !freshBot.startsWith('0|') && !freshBot.startsWith('-1|') && latest.record.is_terminated_at_bottom !== true) {
-            sess.bottomCursor = freshBot;
-            sess.reachedEnd = false;
+        if (detectRelayTimelineReset(sess, latest)) {
+          resetTimelineSessionData(sess);
+          const readOk = readRelayPage(sess, latest, '', { forceTop: false });
+          if (readOk && sess.entries.length > 0) {
+            didFullReset = true;
+            outcome = '';
+          } else {
+            outcome = 'empty';
           }
-        } else if (readOk || heldChanged) {
-          outcome = 'empty';
         } else {
-          outcome = 'error';
+          const heldChanged = syncRelayHeldEntries(sess, latest);
+          const readOk = readRelayPage(sess, latest, '', { forceTop: true });
+          if (sess.pendingTopItems.length > 0) {
+            outcome = '';
+            // If the feed had previously reachedEnd and Relay now provides a fresh valid bottom cursor, re-enable pagination
+            const freshBot = latest.record.bottom_cursor || '';
+            if (sess.reachedEnd && freshBot && !freshBot.startsWith('0|') && !freshBot.startsWith('-1|') && latest.record.is_terminated_at_bottom !== true) {
+              sess.bottomCursor = freshBot;
+              sess.reachedEnd = false;
+            }
+          } else if (readOk || heldChanged) {
+            outcome = 'empty';
+          } else {
+            outcome = 'error';
+          }
         }
       } catch (_) {
         const postCd = getTimelineCooldownUntil(sess.accountUid);
@@ -51479,8 +53687,16 @@
         clearTimeout(timer);
         if (owns(sess, epoch) && activeTimelineCtx?.feedKey === sess.feedKey) {
           sess.homeRefresh = outcome;
-          if (!outcome) applyPendingTopItems(sess);
-          pushTimelineSessionToStore(sess);
+          if (didFullReset) {
+            syncNewPostsNotice(sess);
+            view.setScrollToTopOnNextUpdate?.(true);
+            pushTimelineSessionToStore(sess, { forceReplace: true });
+            view.setScrollToTopOnNextUpdate?.(false);
+          } else {
+            if (!outcome) applyPendingTopItems(sess);
+            pushTimelineSessionToStore(sess);
+            syncNewPostsNotice(sess);
+          }
         }
       }
     };
@@ -51506,6 +53722,8 @@
           requestTimelineNextPage({ fromUserClick: true });
         }
       },
+      onCardImpression: reportHomeCardImpression,
+      onCardLinger: reportHomeCardLinger,
       onRefreshFeed: () => {
         if (activeMode !== 'timeline' || !activeTimelineCtx) return;
         const sess = timelineSessions.get(activeTimelineCtx.feedKey);
@@ -51652,6 +53870,194 @@
       if (route && isPageEnabled(route.pageKey) && opMatchesRoute(m[1], route)) return true;
       const pk = pageKeyForGqlOp(m[1]);
       return Boolean(pk && isPageEnabled(pk));
+    };
+
+    const wantsObserveMutationUrl = (urlStr) => {
+      if (!urlStr || !state.config.enableMasonryFeed) return false;
+      if (timelineSessions.size === 0 && activeMode !== 'timeline' && activeMode !== 'likes') return false;
+      return MASONRY_MUTATION_GQL_RE.test(urlStr);
+    };
+
+    const reconcileViewerAcrossSessions = (accountUid, tweetId, field, wanted) => {
+      const tid = String(tweetId || '').trim();
+      const uid = String(accountUid || '').trim();
+      if (!/^\d+$/.test(tid) || !field || !viewerActions[field]) return;
+      const countProp = viewerActions[field][0];
+      if (!uid || store.getAccountUid() === uid) {
+        const curV = store.getViewer(tid);
+        if (curV) {
+          const prevBool = Boolean(curV[field]);
+          const nextCount =
+            typeof curV[countProp] === 'number' && prevBool !== Boolean(wanted)
+              ? Math.max(0, curV[countProp] + (wanted ? 1 : -1))
+              : curV[countProp];
+          store.reconcile({
+            id: tid,
+            [field]: Boolean(wanted),
+            ...(typeof nextCount === 'number' ? { [countProp]: nextCount } : {}),
+            revision: store.revision(),
+          });
+        }
+      }
+      for (const sess of timelineSessions.values()) {
+        if (!sess || (uid && sess.accountUid && sess.accountUid !== uid)) continue;
+        if (Array.isArray(sess.viewers)) {
+          for (let i = 0; i < sess.viewers.length; i++) {
+            const vw = sess.viewers[i];
+            if (!vw || String(vw.id) !== tid) continue;
+            const prevBool = Boolean(vw[field]);
+            vw[field] = Boolean(wanted);
+            if (typeof vw[countProp] === 'number' && prevBool !== Boolean(wanted)) {
+              vw[countProp] = Math.max(0, vw[countProp] + (wanted ? 1 : -1));
+            }
+          }
+        }
+        // Remove unbookmarked posts from cached Bookmarks sessions & unliked posts from cached Likes sessions
+        if (
+          (field === 'bookmarked' && !wanted && sess.routeKind === 'bookmarks') ||
+          (field === 'favorited' && !wanted && sess.routeKind === 'history_likes')
+        ) {
+          const removed = removeEntryIdsFromSession(sess, new Set([`tweet-${tid}`]));
+          if (removed && activeMode === 'timeline' && activeTimelineCtx?.feedKey === sess.feedKey) {
+            pushTimelineSessionToStore(sess, { forceReplace: true });
+          }
+        }
+      }
+    };
+
+    const removeDeletedTweetAcrossSessions = (accountUid, tweetId) => {
+      const tid = String(tweetId || '').trim();
+      const uid = String(accountUid || '').trim();
+      if (!/^\d+$/.test(tid)) return;
+      deletedTweetIds.add(tid);
+      for (const sess of timelineSessions.values()) {
+        if (!sess || (uid && sess.accountUid && sess.accountUid !== uid)) continue;
+        let changed = false;
+        const nextEntries = [];
+        for (let i = 0; i < sess.entries.length; i++) {
+          const en = sess.entries[i];
+          if (!en) continue;
+          if (en.kind === 'thread' && Array.isArray(en.threadTweetIds) && en.threadTweetIds.includes(tid)) {
+            const keptIds = en.threadTweetIds.filter((id) => String(id) !== tid);
+            changed = true;
+            if (keptIds.length === 0) continue;
+            const focalId = String(keptIds[keptIds.length - 1]);
+            nextEntries.push(
+              keptIds.length === 1
+                ? { ...en, kind: 'tweet', tweetId: focalId, mediaTweetId: focalId, threadTweetIds: undefined }
+                : { ...en, tweetId: focalId, threadTweetIds: keptIds }
+            );
+            continue;
+          }
+          if (String(en.tweetId || '') === tid || String(en.retweetingTweetId || '') === tid) {
+            changed = true;
+            continue;
+          }
+          nextEntries.push(en);
+        }
+        if (changed) {
+          sess.entries = nextEntries;
+          if (sess.entryByKey instanceof Map) {
+            sess.entryByKey.clear();
+            for (let i = 0; i < nextEntries.length; i++) {
+              if (nextEntries[i] && nextEntries[i].key) sess.entryByKey.set(nextEntries[i].key, nextEntries[i]);
+            }
+          }
+          sess.orderVersion = (sess.orderVersion || 0) + 1;
+          if (activeMode === 'timeline' && activeTimelineCtx?.feedKey === sess.feedKey) {
+            pushTimelineSessionToStore(sess, { forceReplace: true });
+            syncNewPostsNotice(sess);
+          }
+        }
+      }
+    };
+
+    const observeMutationResponse = (urlStr, raw, sendBody) => {
+      if (!wantsObserveMutationUrl(urlStr)) return;
+      const m = urlStr.match(MASONRY_MUTATION_GQL_RE);
+      const opName = m ? m[1] : '';
+      if (!opName) return;
+      let json = null;
+      try {
+        json = typeof raw === 'string' ? JSON.parse(raw) : clonePageDataToSandbox(raw);
+      } catch (_) {
+        return;
+      }
+      if (!json || typeof json !== 'object') return;
+      const vars = parseGqlRequestVariables(urlStr, sendBody) || {};
+      const uid = String(getLoggedInUserId() || '');
+
+      if (/^CreateTweet$/i.test(opName)) {
+        if (hasGraphqlErrors(json)) return;
+        const rawTw =
+          json?.data?.create_tweet?.tweet_results?.result ||
+          json?.data?.create_tweet?.tweet_result?.result ||
+          json?.data?.createTweet?.tweet_results?.result ||
+          null;
+        if (!rawTw || typeof rawTw !== 'object') return;
+        const model = parseSingleTweetModel(rawTw, 0);
+        if (!model || !model.tweetId) return;
+        const createdId = String(model.tweetId);
+        markRecentCreatedTweetId(createdId);
+        // Only auto-insert top-level posts (not replies to other users) directly at top of Home / own Profile
+        const isReplyToOther = Boolean(vars.reply && vars.reply.in_reply_to_tweet_id);
+        if (isReplyToOther) return;
+        if (activeMode === 'timeline' && activeTimelineCtx) {
+          const r = activeTimelineCtx.route;
+          const ownHandle = String(getLoggedInHandle() || '').toLowerCase();
+          const isHomeTarget = r && r.kind === 'home' && (r.homeTab === 'for_you' || r.homeTab === 'following');
+          const isOwnProfileTarget =
+            r && r.kind === 'profile_posts' && ownHandle && String(r.handle || '').toLowerCase() === ownHandle;
+          if (isHomeTarget || isOwnProfileTarget) {
+            const sess = timelineSessions.get(activeTimelineCtx.feedKey);
+            if (sess && !sess.seenIds.has(createdId)) {
+              const norm = normalizeLegacyTweetToMasonry(model, `tl:${sess.feedKey}`);
+              if (norm && norm.entry) {
+                norm.entry.nativeEntryId = `tweet-${createdId}`;
+                sess.seenIds.add(createdId);
+                insertBatch(sess, [norm]);
+                sess.emptyAfterDismiss = false;
+                sess.updatedAt = Date.now();
+                pushTimelineSessionToStore(sess);
+              }
+            }
+          }
+        }
+        return;
+      }
+
+      if (/^(?:DeleteTweet|deleteTweetMutation)$/i.test(opName)) {
+        if (hasGraphqlErrors(json)) return;
+        const tid = String(vars.tweet_id || vars.tweetId || '');
+        if (tid) removeDeletedTweetAcrossSessions(uid, tid);
+        return;
+      }
+
+      let field = '';
+      let wanted = false;
+      if (/^(?:FavoriteTweet|favoriteTweet)$/i.test(opName)) {
+        field = 'favorited';
+        wanted = true;
+      } else if (/^(?:UnfavoriteTweet|unfavoriteTweet|likeButtonControlUnfavoriteMutation)$/i.test(opName)) {
+        field = 'favorited';
+        wanted = false;
+      } else if (/^(?:CreateRetweet|createRetweet)$/i.test(opName)) {
+        field = 'retweeted';
+        wanted = true;
+      } else if (/^(?:DeleteRetweet|deleteRetweet|retweetButtonUnretweetMutation)$/i.test(opName)) {
+        field = 'retweeted';
+        wanted = false;
+      } else if (/^(?:CreateBookmark|createBookmark|BookmarkAdd)$/i.test(opName)) {
+        field = 'bookmarked';
+        wanted = true;
+      } else if (/^(?:DeleteBookmark|deleteBookmark|BookmarkDelete)$/i.test(opName)) {
+        field = 'bookmarked';
+        wanted = false;
+      }
+      if (!field) return;
+      if (hasGraphqlErrors(json) && !isIdempotentViewerError(json, field, wanted)) return;
+      const tid = String(vars.tweet_id || vars.source_tweet_id || vars.tweetId || '');
+      if (tid) reconcileViewerAcrossSessions(uid, tid, field, wanted);
     };
 
     const tickets = new Map();
@@ -52036,16 +54442,25 @@
       const parsed = parseMasonryTimelinePayload(raw, `tl:${sess.feedKey}`);
       if (!parsed) return;
 
+      const isClearCacheReplace = Boolean(parsed.hasClearCache && parsed.items.length > 0);
+      if (isClearCacheReplace) {
+        resetTimelineSessionData(sess);
+      }
+
       // Distinguish Top polling (cursorType: Top / GET refresh / ptr) from Bottom pagination
       // so background Home top polls never pollute the bottom tail or cause mid-reading jumps.
       const isKnownTopCursor = Boolean(
-        reqCursor && (reqCursor === sess.topCursor || sess.knownTopCursors.has(reqCursor))
+        !isClearCacheReplace &&
+          reqCursor &&
+          (reqCursor === sess.topCursor || sess.knownTopCursors.has(reqCursor))
       );
       const isKnownBottomCursor = Boolean(
-        reqCursor && (reqCursor === sess.bottomCursor || sess.knownBottomCursors.has(reqCursor))
+        !isClearCacheReplace &&
+          reqCursor &&
+          (reqCursor === sess.bottomCursor || sess.knownBottomCursors.has(reqCursor))
       );
       let isNewerSortOrder = false;
-      if (sess.entries.length > 0 && parsed.items.length > 0 && !isKnownBottomCursor) {
+      if (!isClearCacheReplace && sess.entries.length > 0 && parsed.items.length > 0 && !isKnownBottomCursor) {
         const existingTopEntry = sess.entries.find((e) => e && !e.pinned) || sess.entries[0];
         const incomingFirst = parsed.items.find((it) => it && it.entry && !it.entry.pinned);
         if (existingTopEntry && incomingFirst && incomingFirst.entry) {
@@ -52060,20 +54475,23 @@
           reqContext !== 'poll' &&
           (!isHomeOp || reqMethod === 'POST')
       );
-      const isTopPoll = ticket.lane === 'top' || Boolean(
+      const isTopPoll = !isClearCacheReplace && (ticket.lane === 'top' || Boolean(
         sess.entries.length > 0 &&
           !isActiveBottomFetch &&
           (isKnownTopCursor ||
             (isHomeOp && !isKnownBottomCursor && (reqContext === 'ptr' || reqContext === 'poll')) ||
             (isHomeOp && reqCursor && !isKnownBottomCursor && reqMethod === 'GET') ||
             (isHomeOp && !isKnownBottomCursor && isNewerSortOrder))
-      );
+      ));
 
       if (!isTopPoll) {
         sess.lastReqMeta = { url: urlStr, method: reqMethod, opName, sendBody: typeof sendBody === 'string' ? sendBody : '' };
       }
       const prevCursor = sess.bottomCursor;
-      const added = ingestParsedPayload(sess, parsed, reqCursor, { isTopPoll, viewerRevision: ticket.viewerRevision });
+      const added = ingestParsedPayload(sess, parsed, isClearCacheReplace ? '' : reqCursor, {
+        isTopPoll,
+        viewerRevision: ticket.viewerRevision,
+      });
       if (!activeTimelineCtx || activeTimelineCtx.feedKey !== feedKey) {
         setTimeout(() => { if (owns(sess, ticket.generation)) syncTimelinePage(); }, 40);
       }
@@ -52082,7 +54500,15 @@
         if (!isTopPoll) {
           const hadTransition = Boolean(scrollTransition && scrollTransition.targetFeedKey === feedKey);
           if (hadTransition) view.setPreserveSidebarOnReplace(scrollTransition.sameShell);
-          pushTimelineSessionToStore(sess);
+          if (isClearCacheReplace && !hadTransition) view.setScrollToTopOnNextUpdate?.(true);
+          pushTimelineSessionToStore(sess, { forceReplace: isClearCacheReplace });
+          if (isClearCacheReplace && !hadTransition) {
+            view.setScrollToTopOnNextUpdate?.(false);
+            if (!view.isMounted()) {
+              const sc = resolveMasonryScrollerEl();
+              if (sc) sc.scrollTop = 0;
+            }
+          }
           if (hadTransition) {
             view.setPreserveSidebarOnReplace(false);
             if (sess.entries.length > 0) {
@@ -53180,6 +55606,7 @@
       const relay = relayTimelineFor(nativeSec);
       let sess = getOrCreateTimelineSession(tlRoute.feedKey, tlRoute.accountUid, tlRoute);
       let isEmptyTerminatedTab = false;
+      let forceReplaceSession = false;
       if (nativeSec.querySelector('li[data-index]')) {
         const matches = relay && opMatchesRoute(relay.operation, tlRoute);
         if (!matches || (!relay.controller && typeof relay.fetchPage !== 'function' && !relay.record.is_terminated_at_bottom)) {
@@ -53215,28 +55642,43 @@
           if (activeMode === 'timeline') deactivate({ restoreWindowScroll: false });
           return;
         }
-        if (sess.relayId && sess.relayId !== relay.id) {
+        const relayReset = Boolean(
+          sess.homeRefresh !== 'loading' &&
+            sess.relayId &&
+            sess.relayId === relay.id &&
+            detectRelayTimelineReset(sess, relay)
+        );
+        if ((sess.relayId && sess.relayId !== relay.id) || relayReset) {
           timelineSessions.delete(sess.feedKey);
           sess = getOrCreateTimelineSession(tlRoute.feedKey, tlRoute.accountUid, tlRoute);
+          forceReplaceSession = true;
         }
-        const relayMeasure = measureRelayTimelineState(relay.source, relay.record.entries.__refs, sess.relayMeasure);
+        const curRefs = relay.record.entries.__refs;
+        const curClearedLen = Array.isArray(relay.record.cleared_cursors) ? relay.record.cleared_cursors.length : 0;
+        const curFirstRef = curRefs.length > 0 ? curRefs[0] : '';
+        const curLastRef = curRefs.length > 0 ? curRefs[curRefs.length - 1] : '';
+        const relayMeasure = measureRelayTimelineState(relay.source, curRefs, sess.relayMeasure);
         const shouldReadRelay =
           !sess.loading &&
           sess.homeRefresh !== 'loading' &&
-          (sess.reachedEnd
-            ? relayMeasure.contentCount > (sess.relayContentCount || 0) ||
-              relayMeasure.moduleItemsCount > (sess.relayModuleItemsCount || 0)
-            : sess.relayRefs?.size !== relay.record.entries.__refs.length ||
-              relayMeasure.moduleItemsCount !== (sess.relayModuleItemsCount || 0) ||
-              relay.record.bottom_cursor !== sess.bottomCursor ||
-              (relay.record.top_cursor || '') !== sess.topCursor);
+          (forceReplaceSession ||
+            curClearedLen !== (sess.relayClearedCount || 0) ||
+            curFirstRef !== (sess.relayFirstRef || '') ||
+            curLastRef !== (sess.relayLastRef || '') ||
+            (sess.reachedEnd
+              ? relayMeasure.contentCount > (sess.relayContentCount || 0) ||
+                relayMeasure.moduleItemsCount > (sess.relayModuleItemsCount || 0)
+              : sess.relayRefs?.size !== curRefs.length ||
+                relayMeasure.moduleItemsCount !== (sess.relayModuleItemsCount || 0) ||
+                relay.record.bottom_cursor !== sess.bottomCursor ||
+                (relay.record.top_cursor || '') !== sess.topCursor));
         if (shouldReadRelay) {
           readRelayPage(sess, relay);
         }
         if (tlRoute.kind === 'home') {
           syncRelayHeldEntries(sess, relay);
         }
-        if (!sess.entries.length && relay.record.is_terminated_at_bottom === true && relay.record.entries.__refs.length === 0) {
+        if (!sess.entries.length && relay.record.is_terminated_at_bottom === true && curRefs.length === 0) {
           isEmptyTerminatedTab = true;
         }
       } else if (!sess.entries.length && !sess.emptyAfterDismiss) {
@@ -53247,6 +55689,28 @@
         }
         if (!sess.entries.length && !isEmptyTerminatedTab && isConfirmedEmptyNativeSection(nativeSec)) {
           isEmptyTerminatedTab = true;
+        }
+      } else if (
+        sess.entries.length > 0 &&
+        (!view.isMounted() || activeMode !== 'timeline' || activeTimelineCtx?.feedKey !== tlRoute.feedKey)
+      ) {
+        // Re-entering a Classic X timeline whose Redux store was replaced while Masonry was unmounted
+        const tlId = String(tlRoute.expectedTimelineId || sess.classicTimelineId || '');
+        if (tlId) {
+          const liveRedux = parseClassicReduxTimeline(tlId, `tl:${sess.feedKey}`);
+          if (liveRedux && liveRedux.items.length > 0) {
+            const sample = liveRedux.items.slice(0, 10);
+            const hasAnyOverlap = sample.some((it) => {
+              const ids = collectNormTweetIds(it);
+              return ids.some((id) => sess.seenIds.has(id));
+            });
+            if (!hasAnyOverlap) {
+              resetTimelineSessionData(sess);
+              sess.classicTimelineId = tlId;
+              ingestParsedPayload(sess, liveRedux, '');
+              forceReplaceSession = true;
+            }
+          }
         }
       }
       clearTransientRecovery();
@@ -53352,7 +55816,7 @@
       }
       // Mount reads the store synchronously. Never paint the previous route's media.
       view.setPreserveSidebarOnReplace(Boolean(scrollTransition && scrollTransition.sameShell));
-      pushTimelineSessionToStore(sess, { forceReplace: switchedFeed || justMounted || wasLoadingPlaceholder });
+      pushTimelineSessionToStore(sess, { forceReplace: switchedFeed || justMounted || wasLoadingPlaceholder || forceReplaceSession });
       view.setPreserveSidebarOnReplace(false);
       if (justMounted) view.mount(hostEl);
       view.syncShellDecorations();
@@ -53387,7 +55851,7 @@
             view.restoreAnchor(saved);
           }
         });
-      } else if ((switchedFeed || wasLoadingPlaceholder) && !sess.savedAnchor) {
+      } else if ((switchedFeed || wasLoadingPlaceholder || forceReplaceSession) && !sess.savedAnchor) {
         const sc = resolveMasonryScrollerEl();
         if (sc) sc.scrollTop = 0;
       }
@@ -53507,7 +55971,8 @@
       const effLoc = getEffectiveMasonryLocation();
       if (effLoc.isOverlay) {
         // Native overlay modal (compose, reply, lists, report, analytics, etc.) over current page:
-        // preserve active Masonry timeline or inline likes without teardown or request invalidation.
+        // pause any playing Masonry videos immediately and preserve active view without teardown.
+        media.pauseAll();
         if (activeMode === 'likes' && isActiveForLikes() && activeLikesCtx?.hostEl?.isConnected) {
           return;
         }
@@ -53522,6 +55987,9 @@
             return;
           }
         }
+      } else if (activeMode === 'timeline' && view.isMounted()) {
+        // Returning from a native overlay modal onto the same Masonry timeline: resume video evaluation.
+        media.scheduleEvaluate({ immediate: true });
       }
       revealedTweets.clear();
       clearTransientRecovery();
@@ -53625,6 +56093,14 @@
         invalidateRequests();
         clearTransientRecovery();
         failedSections = new WeakMap();
+        if (changedKey === 'enableMasonryFeed' || changedKey === 'all') {
+          // Discard cached sessions on Masonry toggle so re-enabling always hydrates the latest native feed
+          timelineSessions.clear();
+        } else if (changedKey === 'masonryPages') {
+          for (const [fk, s] of Array.from(timelineSessions.entries())) {
+            if (s && s.pageKey && !isPageEnabled(s.pageKey)) timelineSessions.delete(fk);
+          }
+        }
         if (!state.config.enableMasonryFeed) {
           deactivate({ restoreWindowScroll: true });
         } else if (activeMode === 'likes' && !isPageEnabled('profile')) {
@@ -53698,8 +56174,12 @@
       },
       isFreshLikesSync,
       wantsObserveGqlUrl,
+      wantsObserveMutationUrl,
+      augmentHomeSeenTweetIds,
+      confirmHomeSeenTweetIds,
       beginRequest,
       observeGqlResponse,
+      observeMutationResponse,
       onTimelineNetworkStatus,
       syncLikes,
       syncTimelinePage,

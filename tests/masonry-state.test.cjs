@@ -1290,3 +1290,111 @@ test('round-3 audit regressions: same-batch & multi-poll thread fragments, undo 
   assert.equal(rtMedia.length, 1);
   assert.ok(rtMedia[0].url.includes('rt_photo.jpg'));
 });
+
+test('poll and Community Notes parsers extract choices, Grok translation, entities, and Relay birdwatch_pivot', () => {
+  const parserApi = new Function(`
+    ${region('  function readCardBindingMap(', '  function extractTweetLinkCard(')}
+    return { readCardBindingMap, extractTweetPoll, extractTweetCommunityNote, normalizeBirdwatchUrl };
+  `)();
+
+  // 1. Poll with Relay array binding_values
+  const poll = parserApi.extractTweetPoll({
+    card: {
+      legacy: {
+        name: '12345:poll2choice_text_only',
+        url: 'card://1604617641297051648',
+        binding_values: [
+          { key: 'choice1_label', value: { string_value: 'Yes' } },
+          { key: 'choice2_label', value: { string_value: 'No' } },
+          { key: 'choice1_count', value: { string_value: '100' } },
+          { key: 'choice2_count', value: { string_value: '50' } },
+          { key: 'counts_are_final', value: { boolean_value: true } },
+          { key: 'end_datetime_utc', value: { string_value: '2022-12-19T11:20:32Z' } },
+          { key: 'selected_choice', value: { string_value: '1' } },
+        ],
+      },
+    },
+  });
+  assert.ok(poll);
+  assert.equal(poll.choices.length, 2);
+  assert.equal(poll.choices[0].label, 'Yes');
+  assert.equal(poll.choices[0].count, 100);
+  assert.equal(poll.choices[1].count, 50);
+  assert.equal(poll.isFinal, true);
+  assert.equal(poll.selectedChoiceIndex, 1);
+  assert.equal(poll.cardUri, 'card://1604617641297051648');
+
+  // 2. CAPI object binding_values map
+  const capiMap = parserApi.readCardBindingMap({
+    binding_values: { choice1_count: { string_value: '101' }, selected_choice: { string_value: '1' } },
+  });
+  assert.equal(capiMap.choice1_count.string_value, '101');
+
+  // 3. Community Note with Grok translation + rich_text_entities + SPA destination URL normalization
+  const cn = parserApi.extractTweetCommunityNote(null, {
+    birdwatch_pivot: {
+      title: '读者添加了他们认为大家可能想知道的背景信息',
+      shorttitle: '读者添加了背景信息',
+      destination_url: 'https://twitter.com/i/birdwatch/n/2138874947212579014',
+      call_to_action: {
+        prompt: '你觉得此信息是否有帮助？',
+        title: '请进行评价',
+        destination_url: 'https://x.com/i/birdwatch/n/2138874947212579014',
+      },
+      subtitle: {
+        text: 'Original text x.com/foo',
+        entities: [{ from_index: 14, to_index: 23, ref: { url: 'https://t.co/orig' } }],
+      },
+      note: {
+        rest_id: '2138874947212579014',
+        language: 'en',
+        grok_translated_community_note_with_availability: {
+          is_available: true,
+          data: {
+            source_language: 'en',
+            translation: '@foo 翻译内容 https://t.co/tr',
+            rich_text_entities: [
+              { from_index: '0', to_index: '4', ref: { screen_name: 'foo' } },
+              { from_index: '10', to_index: '25', ref: { url: 'https://t.co/tr', display_url: 'x.com/foo' } },
+            ],
+          },
+        },
+      },
+    },
+  });
+  assert.ok(cn);
+  assert.equal(cn.translated, true);
+  assert.equal(cn.text, '@foo 翻译内容 https://t.co/tr');
+  assert.equal(cn.destinationUrl, '/i/birdwatch/n/2138874947212579014');
+  assert.equal(cn.ctaTitle, '请进行评价');
+  assert.equal(cn.entities.length, 2);
+  assert.equal(cn.entities[0].screenName, 'foo');
+  assert.equal(cn.entities[1].displayUrl, 'x.com/foo');
+
+  // 4. readRelayEntries preserves birdwatch_pivot + grok_translated_community_note_with_availability
+  const relayReader = new Function(`
+    const getPageObjectKeys = (o) => Object.keys(o);
+    ${region('  function readRelayEntries(', '  // Incrementally measure Relay timeline outer entries')}
+    return { readRelayEntries };
+  `)();
+  const src = new Map([
+    ['e1', { entry_id: 'tweet-1', content: { __ref: 'c1' } }],
+    ['c1', { itemContent: { __ref: 'ic1' } }],
+    ['ic1', { tweet_results: { result: { __ref: 'tw1' } } }],
+    ['tw1', { rest_id: '1', birdwatch_pivot: { __ref: 'bw1' }, edit_control: { __ref: 'skip1' } }],
+    ['bw1', { shorttitle: '读者添加了背景信息', note: { __ref: 'n1' } }],
+    ['n1', {
+      rest_id: '999',
+      'grok_translated_community_note_with_availability(lang:"zh")': { __ref: 'g1' },
+      'grok_translated_community_note_with_availability(lang:"en")': { __ref: 'g0' },
+    }],
+    ['g1', { is_available: true, data: { translation: '中文附注' } }],
+    ['g0', { is_available: false, data: null }],
+    ['skip1', { ignored: true }],
+  ]);
+  const [expanded] = relayReader.readRelayEntries(src, ['e1']);
+  const twOut = expanded.content.itemContent.tweet_results.result;
+  assert.equal(twOut.edit_control, undefined);
+  assert.equal(twOut.birdwatch_pivot.shorttitle, '读者添加了背景信息');
+  assert.equal(twOut.birdwatch_pivot.note.grok_translated_community_note_with_availability.data.translation, '中文附注');
+});

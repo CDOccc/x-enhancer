@@ -230,8 +230,7 @@ async function interactions(page, classic) {
   });
   await card.locator('[data-xenh-mc-act=reply]').click();
   if (classic) {
-    await page.waitForTimeout(300);
-    assert.ok(await page.locator('.xenh-toast').count() > 0);
+    await page.locator('#xenh-toast.show').waitFor();
   } else {
     await page.waitForURL(/\/compose\/post(?:\?|$)/);
     await page.goBack();

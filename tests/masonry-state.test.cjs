@@ -947,3 +947,228 @@ test('injectDownloadButton preserves data-only/card media while skipping pure te
     true
   );
 });
+
+test('round-2 audit regressions: menu/undo cross-account guard, top-refresh thread merge & O(1) ingest, filter event, and real hasMediaHint extractors', async () => {
+  // 1. R2 P0-01: Menu feedback + undo toast bound to account A must block writes if live account becomes B or empty
+  const menuApi = new Function(`
+    const state = { uid: '11', accountSwitchGeneration: 0, likesQueryMeta: {}, blockedUserIds: new Set(), unblockedInSession: new Set() };
+    const location = new URL('https://x.com/home');
+    const document = { querySelector: () => null, querySelectorAll: () => [] };
+    const t = (k) => k;
+    const ICONS = new Proxy({}, { get: () => '<svg></svg>' });
+    const getLoggedInUserId = () => state.uid;
+    const getLoggedInHandle = () => 'alice';
+    const isNewXWebFrontend = () => false;
+    const canShowTweet = () => true;
+    const isSafeHttpUrl = () => true;
+    const isUserBlockedNow = () => false;
+    const openConfirmDialog = () => {};
+    const callFollowApi = async () => ({ ok: true });
+    const executeBlockUser = async () => ({ ok: true });
+    const executeUnblockUser = async () => ({ ok: true });
+    const findLiveRelayEnvForAction = () => null;
+    const hasGraphqlErrors = () => false;
+    const scanXWebScriptsForQueryIds = async () => ({});
+    const sendViewerIntent = async () => true;
+    const copyText = async () => true;
+    const runMediaDownload = () => {};
+    const findMasonryReplyButton = () => null;
+    const openXwebReplyModal = () => false;
+    const hasNativeOverlayDialog = () => false;
+    const buildDownloadBundle = () => null;
+    const createViewerQueue = () => ({ toggle: () => {}, clear: () => {} });
+    const toasts = [];
+    const showToast = (msg, btnLabel, onAction) => { toasts.push({ msg, btnLabel, onAction }); };
+    const apiCalls = [];
+    const xApi = async (url, opts) => {
+      if (opts.expectedAccountUid && !isWriteAccountStillActive(opts.expectedAccountUid, opts.expectedAccountGen)) {
+        return { ok: false, status: 0, accountMismatch: true, error: 'err_acct_switched' };
+      }
+      apiCalls.push({ url, body: opts.body, expectedAccountUid: opts.expectedAccountUid, liveUid: state.uid });
+      return { ok: true, status: 200, data: {} };
+    };
+    const store = { getAccountUid: () => '11', getTweet: () => null, getViewer: () => null, setViewerState: () => ({ ok: true, version: 1 }), reconcile: () => {}, revision: () => 0 };
+    ${region('  function isWriteAccountStillActive(', '  /**\n   * Authenticated request to x.com')}
+    ${region('  function createMasonryActions(', '  function createMediaPlaybackController(')}
+    const actions = createMasonryActions({
+      store,
+      getSpaContext: () => ({}),
+      getActionContext: (tid) => ({ mode: 'timeline', accountUid: '11', feedKey: 'home:for_you:11', tweetId: tid }),
+      onDismissTweet: () => ({ feedKey: 'home:for_you:11', entry: { key: 'e1' }, index: 0, tweetId: '500', accountUid: '11' }),
+      onUndoDismissTweet: () => {},
+    });
+    return { state, actions, apiCalls, toasts };
+  `)();
+
+  const fbTweet = {
+    id: '500',
+    authorId: '999',
+    authorHandle: 'other',
+    tweetPath: '/other/status/500',
+    feedbackAction: {
+      feedbackType: 'DontLike',
+      feedbackUrl: '/2/timeline/feedback.json?feedback_type=DontLike',
+      prompt: 'Not interested',
+      confirmation: 'Hidden',
+      hasUndoAction: true,
+    },
+  };
+  const itemsA = menuApi.actions.buildMoreMenuItems(fbTweet);
+  const notIntItem = itemsA.find((it) => it.label === 'Not interested');
+  assert.ok(notIntItem);
+
+  // Switch live cookie to account B BEFORE clicking Not interested (onAccountChange hasn't fired yet)
+  menuApi.state.uid = '22';
+  await notIntItem.onSelect();
+  assert.equal(menuApi.apiCalls.length, 0);
+
+  // Restore A, execute Not interested -> get Undo toast -> switch to B -> click Undo -> MUST NOT send under B
+  menuApi.state.uid = '11';
+  await notIntItem.onSelect();
+  assert.equal(menuApi.apiCalls.length, 1);
+  const undoToast = menuApi.toasts.find((x) => typeof x.onAction === 'function');
+  assert.ok(undoToast);
+  menuApi.state.uid = '22';
+  menuApi.state.accountSwitchGeneration++;
+  await undoToast.onAction();
+  assert.equal(menuApi.apiCalls.length, 1);
+
+  // 2. R2 P1-01 + R2 P1-02 + R2 P2-03: Top-refresh merges growing thread in-place, filter emits 'filter' (not 'replace'), and 5000-item ingest stays O(1)
+  const feedApi = new Function(`
+    const state = { config: { enableMasonryFeed: true, hideBlockedTweetsInDom: true }, uid: '11', blockedUserIds: new Set(), unblockedInSession: new Set() };
+    const location = new URL('https://x.com/home');
+    const getLoggedInUserId = () => state.uid, t = (s) => s, showToast = () => {};
+    const isInlineLikesViewRequested = () => false, parseProfileRoute = () => null;
+    const getAccountCooldownUntil = () => 0;
+    const MAX_CACHED_SESSIONS = 5;
+    const viewerActions = {
+      favorited: ['favoriteCount', 'FavoriteTweet', 'UnfavoriteTweet'],
+      bookmarked: ['bookmarkCount', 'CreateBookmark', 'DeleteBookmark'],
+      retweeted: ['retweetCount', 'CreateRetweet', 'DeleteRetweet'],
+    };
+    ${region('  function createFeedStore(', '  function computeMasonryAutoColumns(')}
+    const store = createFeedStore();
+    const events = [];
+    store.subscribe((ev) => events.push(ev));
+    const syncNewPostsNotice = () => {};
+    const scheduleScan = () => {};
+    const syncTimelinePage = () => {};
+    const view = { isMounted: () => false, setNewPostsNotice: () => {}, scrollToTop: () => {} };
+    const findClassicTimelineController = () => null;
+    const relayTimelineFor = () => null;
+    const refreshRelayHomeFeed = () => {};
+    ${region('    const timelineSessions = new Map()', '    const actions = createMasonryActions(')}
+    activeMode = 'timeline';
+    activeTimelineCtx = { feedKey: 'home:for_you:11', nativeSec: null };
+    const pushTimelineSessionToStore = (sess, { forceReplace = false } = {}) => store.syncSession(sess, forceReplace);
+    ${region('    const collectNormTweetIds =', '    const collectNewPostAvatars =')}
+    ${region('    const applyPendingTopItems =', '    const compareSortIndexDesc =')}
+    ${region('    const ingestParsedPayload =', '    const ingestParsedTimelinePage =')}
+    return { state, store, events, getOrCreateTimelineSession, ingestParsedPayload, applyPendingTopItems, pushTimelineSessionToStore };
+  `)();
+
+  const sess = feedApi.getOrCreateTimelineSession('home:for_you:11', '11', { kind: 'home' });
+  const mkTw = (id, authorId = 'u2') => ({ id, authorId, media: [] });
+  feedApi.ingestParsedPayload(sess, {
+    items: [
+      {
+        entry: { key: 'th:M', kind: 'thread', tweetId: '2', mediaTweetId: '2', threadTweetIds: ['1', '2'] },
+        tweet: mkTw('2'),
+        viewer: { id: '2' },
+        extraTweets: [mkTw('1'), mkTw('2')],
+        extraViewers: [{ id: '1' }, { id: '2' }],
+      },
+    ],
+  });
+  feedApi.pushTimelineSessionToStore(sess);
+  assert.deepEqual(feedApi.store.getEntry('th:M').threadTweetIds, ['1', '2']);
+
+  // Top poll brings grown [1, 2, 3] for the SAME thread key th:M
+  feedApi.ingestParsedPayload(
+    sess,
+    {
+      items: [
+        {
+          entry: { key: 'th:M', kind: 'thread', tweetId: '3', mediaTweetId: '3', threadTweetIds: ['1', '2', '3'] },
+          tweet: mkTw('3'),
+          viewer: { id: '3' },
+          extraTweets: [mkTw('1'), mkTw('2'), mkTw('3')],
+          extraViewers: [{ id: '1' }, { id: '2' }, { id: '3' }],
+        },
+      ],
+    },
+    '',
+    { isTopPoll: true }
+  );
+  feedApi.applyPendingTopItems(sess);
+  assert.equal(sess.entries.length, 1);
+  assert.deepEqual(sess.entries[0].threadTweetIds, ['1', '2', '3']);
+  assert.deepEqual(feedApi.store.getEntry('th:M').threadTweetIds, ['1', '2', '3']);
+
+  // R2 P1-02: Blocking author emits 'filter' (not 'replace') and preserves rawAllCount
+  feedApi.state.blockedUserIds.add('u2');
+  assert.equal(feedApi.store.refreshBlockedFilter(), true);
+  assert.equal(feedApi.events[feedApi.events.length - 1].type, 'filter');
+  assert.equal(feedApi.store.getRawAllCount(), 1);
+  assert.equal(feedApi.store.getAllCount(), 0);
+  feedApi.state.blockedUserIds.delete('u2');
+  assert.equal(feedApi.store.refreshBlockedFilter(), true);
+  assert.equal(feedApi.store.getAllCount(), 1);
+
+  // R2 P2-03: 4,000-entry incremental ingest remains O(1) per item
+  const bulkItems = [];
+  for (let i = 1000; i < 5000; i++) {
+    const id = String(i);
+    bulkItems.push({
+      entry: { key: `tw:${id}`, kind: 'tweet', tweetId: id, mediaTweetId: id },
+      tweet: mkTw(id, 'u9'),
+      viewer: { id },
+    });
+  }
+  const t0 = performance.now();
+  feedApi.ingestParsedPayload(sess, { items: bulkItems });
+  const dt = performance.now() - t0;
+  assert.equal(sess.entries.length, 4001);
+  assert.ok(dt < 500, `4000-item ingest should stay fast O(1)/item, got ${dt.toFixed(1)}ms`);
+
+  // 3. R2 P1-03: Real Classic & Relay metadata extractors set hasMediaHint accurately across all shapes
+  const metaApi = new Function(`
+    const getMediaForTweetObject = () => [];
+    const extractMediaFromRelayTweet = () => [];
+    const getRelayRecord = (src, ref) => (ref && ref.__ref ? src.get(ref.__ref) : ref);
+    ${region('  function normalizeTweetMetaFromFiberProps(', '  function findRelayEnvOnFiber(')}
+    ${region('  function extractTweetMetaFromRelay(', '  const tweetMetaFiberCache =')}
+    return { normalizeTweetMetaFromFiberProps, extractTweetMetaFromRelay };
+  `)();
+
+  const classicTopExt = metaApi.normalizeTweetMetaFromFiberProps({
+    tweet: {
+      id_str: '1',
+      extended_entities: { media: [{ type: 'photo', media_url_https: 'https://pbs.twimg.com/media/a.jpg' }] },
+      user: { id_str: 'u1', screen_name: 'a', name: 'A' },
+    },
+  });
+  assert.equal(classicTopExt.hasMediaHint, true);
+
+  const classicLegacyCard = metaApi.normalizeTweetMetaFromFiberProps({
+    tweet: {
+      id_str: '2',
+      legacy: { card: { name: 'summary_large_image' } },
+      user: { id_str: 'u1', screen_name: 'a', name: 'A' },
+    },
+  });
+  assert.equal(classicLegacyCard.hasMediaHint, true);
+
+  const classicPureText = metaApi.normalizeTweetMetaFromFiberProps({
+    tweet: { id_str: '3', legacy: { full_text: 'just text' }, user: { id_str: 'u1', screen_name: 'a', name: 'A' } },
+  });
+  assert.equal(classicPureText.hasMediaHint, false);
+
+  const relayDirectArrSrc = new Map([
+    ['t1', { rest_id: '10', media_entities2: [{ type: 'photo' }], core: { __ref: 'c1' }, legacy: { full_text: 'hi' } }],
+    ['t2', { rest_id: '11', core: { __ref: 'c1' }, legacy: { full_text: 'plain text' } }],
+    ['c1', { user_results: { result: { rest_id: 'u1', core: { screen_name: 'a', name: 'A' } } } }],
+  ]);
+  assert.equal(metaApi.extractTweetMetaFromRelay(relayDirectArrSrc, 't1').hasMediaHint, true);
+  assert.equal(metaApi.extractTweetMetaFromRelay(relayDirectArrSrc, 't2').hasMediaHint, false);
+});

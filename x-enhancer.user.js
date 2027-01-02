@@ -19994,12 +19994,18 @@
     const createdAt = legacy.created_at || tweet.created_at || '';
     const text = String(noteText || legacy.full_text || tweet.full_text || tweet.text || '');
     const hasMediaHint = Boolean(
-      (legacy.extended_entities && legacy.extended_entities.media && legacy.extended_entities.media.length) ||
+      (tweet.extended_entities && tweet.extended_entities.media && tweet.extended_entities.media.length) ||
+        (legacy.extended_entities && legacy.extended_entities.media && legacy.extended_entities.media.length) ||
+        (tweet.entities && tweet.entities.media && tweet.entities.media.length) ||
         (legacy.entities && legacy.entities.media && legacy.entities.media.length) ||
         tweet.card ||
+        legacy.card ||
         tweet.quoted_status ||
         tweet.quoted_status_result ||
         tweet.quoted_tweet_results ||
+        tweet.retweeted_status ||
+        tweet.retweeted_status_result ||
+        tweet.retweeted_status_results ||
         legacy.retweeted_status ||
         legacy.retweeted_status_result ||
         legacy.retweeted_status_results ||
@@ -20322,19 +20328,24 @@
       const noteInner = noteRes ? getRelayRecord(src, noteRes.result) : null;
       const text = String((noteInner && noteInner.text) || recLegacy.full_text || rec.full_text || rec.text || '');
       const srcMeta = { tweetId, screenName, name: displayName, createdAt, text };
-      const recMediaRefs =
-        (rec.media_entities2 && rec.media_entities2.__refs) ||
-        (rec.media_entities && rec.media_entities.__refs);
+      const hasRelayList = (h) =>
+        Boolean(h && ((Array.isArray(h.__refs) && h.__refs.length > 0) || (Array.isArray(h) && h.length > 0)));
+      const recLegacyExt = recLegacy.extended_entities ? getRelayRecord(src, recLegacy.extended_entities) : null;
       const recLegacyEnt = recLegacy.entities ? getRelayRecord(src, recLegacy.entities) : null;
       const hasMediaHint = Boolean(
-        (Array.isArray(recMediaRefs) && recMediaRefs.length > 0) ||
+        hasRelayList(rec.media_entities2) ||
+          hasRelayList(rec.media_entities) ||
           rec.card ||
+          recLegacy.card ||
           rec.quoted_tweet_results ||
           rec.quoted_status_result ||
-          recLegacy.extended_entities ||
+          rec.retweeted_status_results ||
+          rec.retweeted_status_result ||
           recLegacy.retweeted_status_results ||
           recLegacy.retweeted_status_result ||
-          (recLegacyEnt && recLegacyEnt.media)
+          hasRelayList(recLegacyExt && recLegacyExt.media) ||
+          hasRelayList(recLegacyEnt && recLegacyEnt.media) ||
+          Boolean(recLegacy.extended_entities)
       );
       let mediaMemo = null;
       return {
@@ -38166,7 +38177,7 @@
       if (!changed) return false;
       version++;
       emit({
-        type: 'replace',
+        type: 'filter',
         version,
         appendedKeys: [],
         updatedKeys: [],
@@ -38286,6 +38297,14 @@
         const existingRaw = rawEntryByKey.get(entry.key);
         if (existingRaw) {
           if (isSameEntryShape(existingRaw, entry)) continue;
+          // During prepend rebuilds, never let a stale older duplicate overwrite a newer/richer entry already placed.
+          if (
+            !switched &&
+            mode === 'prepend' &&
+            (Number(entry.layoutRevision) || 0) < (Number(existingRaw.layoutRevision) || 0)
+          ) {
+            continue;
+          }
           const nextEntry =
             (Number(entry.layoutRevision) || 0) <= (Number(existingRaw.layoutRevision) || 0)
               ? { ...entry, layoutRevision: (Number(existingRaw.layoutRevision) || 0) + 1 }
@@ -38428,7 +38447,9 @@
       getVersion: () => version,
       getMeta: () => ({ ...meta }),
       getEntries,
+      getRawEntries: () => rawEntries,
       getAllCount: () => entries.length,
+      getRawAllCount: () => rawEntries.length,
       getMediaCount: () => mediaEntries.length,
       getEntry: (k) => entryByKey.get(k) || null,
       getTweet: (id) => tweetsById.get(id) || null,
@@ -39797,11 +39818,13 @@
     } catch (_) {}
   }
 
-  async function sendViewerIntent(uid, id, field, wanted) {
+  async function sendViewerIntent(uid, id, field, wanted, expectedAccountGenOverride) {
     const expectedAccountGen =
-      typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
-        ? state.accountSwitchGeneration
-        : 0;
+      typeof expectedAccountGenOverride === 'number'
+        ? expectedAccountGenOverride
+        : typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+          ? state.accountSwitchGeneration
+          : 0;
     if (!isWriteAccountStillActive(uid, expectedAccountGen)) return false;
     const op = viewerActions[field][wanted ? 1 : 2];
     const xwebDef = DEFAULT_XWEB_ENGAGEMENT_OPS[op];
@@ -40242,8 +40265,17 @@
       const cur = userRelationOverrides.get(k) || {};
       userRelationOverrides.set(k, { ...cur, ...patch });
     };
-    const callMuteUserApi = async (action, userId) => {
-      const ownerUid = getLoggedInUserId();
+    const callMuteUserApi = async (action, userId, expectedAccountUid = '', expectedAccountGenOverride) => {
+      const ownerUid = String(expectedAccountUid || getLoggedInUserId() || '');
+      const expectedAccountGen =
+        typeof expectedAccountGenOverride === 'number'
+          ? expectedAccountGenOverride
+          : typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+            ? state.accountSwitchGeneration
+            : 0;
+      if (!ownerUid || !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+        return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
+      }
       const endpoint =
         action === 'destroy'
           ? `${location.origin}/i/api/1.1/mutes/users/destroy.json`
@@ -40253,22 +40285,31 @@
         contentType: 'application/x-www-form-urlencoded',
         body: `user_id=${encodeURIComponent(String(userId))}`,
         expectedAccountUid: ownerUid,
+        expectedAccountGen,
       });
       if (r.accountMismatch) return { ok: false, accountMismatch: true, error: r.error };
       return { ok: Boolean(r.ok), status: r.status, error: r.error || '' };
     };
-    const callTimelineFeedbackApi = async (fbAction, { undo = false } = {}) => {
+    const callTimelineFeedbackApi = async (
+      fbAction,
+      { undo = false, expectedAccountUid = '', expectedAccountGen: expectedAccountGenOverride } = {}
+    ) => {
       if (!fbAction) return { ok: false };
-      const ownerUid = getLoggedInUserId();
+      const ownerUid = String(expectedAccountUid || getLoggedInUserId() || '');
       const expectedAccountGen =
-        typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
-          ? state.accountSwitchGeneration
-          : 0;
+        typeof expectedAccountGenOverride === 'number'
+          ? expectedAccountGenOverride
+          : typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+            ? state.accountSwitchGeneration
+            : 0;
+      if (!ownerUid || !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+        return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
+      }
       const encodedReq = String(fbAction.encodedFeedbackRequest || '').trim();
       const rawUrl = String(fbAction.feedbackUrl || '').trim();
 
       if (encodedReq && isNewXWebFrontend()) {
-        if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+        if (!isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
           return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
         }
         const env = findLiveRelayEnvForAction();
@@ -40279,7 +40320,7 @@
               { id: qid, name: 'feedbackContextApplyMutation', operationKind: 'mutation', metadata: {}, text: null },
               { encodedFeedbackRequest: encodedReq, undo: Boolean(undo) },
               15_000,
-              ownerUid ? { expectedAccountUid: ownerUid, expectedAccountGen } : null
+              { expectedAccountUid: ownerUid, expectedAccountGen }
             );
           const fbMeta = state.likesQueryMeta?.feedbackContextApplyMutation;
           let qid = (fbMeta && fbMeta.isXweb && fbMeta.queryId) || '_RwW3rlRHIrKcaLlyDQJTw';
@@ -40289,7 +40330,7 @@
               delete state.likesQueryMeta.feedbackContextApplyMutation;
             }
             const healed = await scanXWebScriptsForQueryIds(['feedbackContextApplyMutation'], true);
-            if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+            if (!isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
               return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
             }
             if (healed && healed.feedbackContextApplyMutation && healed.feedbackContextApplyMutation !== qid) {
@@ -40297,7 +40338,7 @@
               res = await runFbMut(qid);
             }
           }
-          if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+          if (!isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
             return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
           }
           if (res.accountMismatch) {
@@ -40310,7 +40351,7 @@
         }
       }
 
-      if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+      if (!isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
         return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
       }
       if (!rawUrl) return { ok: false };
@@ -40344,15 +40385,17 @@
       }
       return { ok: true, status: r.status, transport: 'rest' };
     };
-    const callDeleteTweetApi = async (tweetId, expectedAccountUid = '') => {
+    const callDeleteTweetApi = async (tweetId, expectedAccountUid = '', expectedAccountGenOverride) => {
       const id = String(tweetId || '');
       const ownerUid = String(expectedAccountUid || getLoggedInUserId() || '');
       const expectedAccountGen =
-        typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
-          ? state.accountSwitchGeneration
-          : 0;
+        typeof expectedAccountGenOverride === 'number'
+          ? expectedAccountGenOverride
+          : typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+            ? state.accountSwitchGeneration
+            : 0;
       if (!/^\d+$/.test(id)) return { ok: false };
-      if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+      if (!ownerUid || !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
         return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
       }
       if (isNewXWebFrontend()) {
@@ -40364,7 +40407,7 @@
               { id: qid, name: 'deleteTweetMutation', operationKind: 'mutation', metadata: {}, text: null },
               { tweetId: id },
               15_000,
-              ownerUid ? { expectedAccountUid: ownerUid, expectedAccountGen } : null
+              { expectedAccountUid: ownerUid, expectedAccountGen }
             );
           const delMeta = state.likesQueryMeta?.deleteTweetMutation;
           let qid = (delMeta && delMeta.isXweb && delMeta.queryId) || '6DqoQrCrai4VWFRVzm9pDg';
@@ -40374,7 +40417,7 @@
               delete state.likesQueryMeta.deleteTweetMutation;
             }
             const healed = await scanXWebScriptsForQueryIds(['deleteTweetMutation'], true);
-            if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+            if (!isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
               return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
             }
             if (healed && healed.deleteTweetMutation && healed.deleteTweetMutation !== qid) {
@@ -40382,7 +40425,7 @@
               res = await runDel(qid);
             }
           }
-          if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+          if (!isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
             return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
           }
           if (res.accountMismatch) {
@@ -40392,7 +40435,7 @@
           if (res.dispatched && res.status !== 404) return { ok: false, status: res.status, error: res.error || '' };
         }
       }
-      if (ownerUid && !isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
+      if (!isWriteAccountStillActive(ownerUid, expectedAccountGen)) {
         return { ok: false, accountMismatch: true, error: t('err_acct_switched') };
       }
       const r = await xApi(`${location.origin}/i/api/1.1/statuses/destroy/${encodeURIComponent(id)}.json`, {
@@ -40405,11 +40448,31 @@
       if (r.accountMismatch) return { ok: false, accountMismatch: true, error: r.error };
       return { ok: Boolean(r.ok), status: r.status, error: r.error || '' };
     };
-    const buildMoreMenuItems = (targetTweet, { navigate = navigateSpa, extraItems = [] } = {}) => {
+    const buildMoreMenuItems = (targetTweet, { navigate = navigateSpa, extraItems = [], accountUid: boundAccountUid = '', accountGen: boundAccountGen } = {}) => {
       if (!targetTweet) return [];
       const items = [];
       const isXweb = isNewXWebFrontend();
-      const myUid = getLoggedInUserId();
+      const storeUid = store && typeof store.getAccountUid === 'function' ? String(store.getAccountUid() || '') : '';
+      const menuAccountUid = String(boundAccountUid || storeUid || getLoggedInUserId() || '');
+      const menuAccountGen =
+        typeof boundAccountGen === 'number'
+          ? boundAccountGen
+          : typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+            ? state.accountSwitchGeneration
+            : 0;
+      const assertMenuAccount = () => {
+        const curStoreUid = store && typeof store.getAccountUid === 'function' ? String(store.getAccountUid() || '') : '';
+        if (
+          !menuAccountUid ||
+          !isWriteAccountStillActive(menuAccountUid, menuAccountGen) ||
+          (curStoreUid && curStoreUid !== menuAccountUid)
+        ) {
+          showToast(t('err_acct_switched'));
+          return false;
+        }
+        return true;
+      };
+      const myUid = menuAccountUid || getLoggedInUserId();
       const myHandle = getLoggedInHandle();
       const isSelf =
         (myUid && targetTweet.authorId && targetTweet.authorId === myUid) ||
@@ -40429,22 +40492,25 @@
           label: t('masonry_delete_post'),
           danger: !isXweb,
           onSelect: () => {
-            const actCtx =
+            if (!assertMenuAccount()) return;
+            const rawCtx =
               typeof getActionContext === 'function'
                 ? getActionContext(targetTweet.id)
-                : { accountUid: getLoggedInUserId() || '', feedKey: '', tweetId: targetTweet.id };
+                : { accountUid: menuAccountUid, feedKey: '', tweetId: targetTweet.id };
+            const actCtx = { ...rawCtx, accountUid: menuAccountUid, accountGen: menuAccountGen };
             openConfirmDialog({
               title: t('masonry_delete_confirm_title'),
               message: t('masonry_delete_confirm_msg'),
               confirmText: t('masonry_delete_post'),
               onConfirm: async () => {
+                if (!assertMenuAccount()) return;
                 const delKey = `del:${actCtx.accountUid || ''}:${targetTweet.id}`;
                 if (inFlightFeedbackKeys.has(delKey)) return;
                 inFlightFeedbackKeys.add(delKey);
                 try {
-                  const res = await callDeleteTweetApi(targetTweet.id, actCtx.accountUid);
+                  const res = await callDeleteTweetApi(targetTweet.id, actCtx.accountUid, actCtx.accountGen);
                   if (res && res.ok) {
-                    if (actCtx.accountUid && getLoggedInUserId() !== actCtx.accountUid) return;
+                    if (!isWriteAccountStillActive(actCtx.accountUid, actCtx.accountGen)) return;
                     try {
                       if (typeof onDismissTweet === 'function') {
                         onDismissTweet({ ...actCtx, tweetId: targetTweet.id, actionKind: 'delete' });
@@ -40507,17 +40573,23 @@
             icon: ICONS.notInterested,
             label: fb.prompt || t('masonry_not_interested'),
             onSelect: async () => {
-              const actCtx =
+              if (!assertMenuAccount()) return;
+              const rawCtx =
                 typeof getActionContext === 'function'
                   ? getActionContext(targetTweet.id)
-                  : { accountUid: getLoggedInUserId() || '', feedKey: '', tweetId: targetTweet.id };
+                  : { accountUid: menuAccountUid, feedKey: '', tweetId: targetTweet.id };
+              const actCtx = { ...rawCtx, accountUid: menuAccountUid, accountGen: menuAccountGen };
               const dedupeKey = `fb:${actCtx.accountUid || ''}:${actCtx.feedKey || ''}:${targetTweet.id}`;
               if (inFlightFeedbackKeys.has(dedupeKey)) return;
               inFlightFeedbackKeys.add(dedupeKey);
               try {
-                const res = await callTimelineFeedbackApi(fb, { undo: false });
+                const res = await callTimelineFeedbackApi(fb, {
+                  undo: false,
+                  expectedAccountUid: actCtx.accountUid,
+                  expectedAccountGen: actCtx.accountGen,
+                });
                 if (res && res.ok) {
-                  if (actCtx.accountUid && getLoggedInUserId() !== actCtx.accountUid) return;
+                  if (!isWriteAccountStillActive(actCtx.accountUid, actCtx.accountGen)) return;
                   let undoSnap = null;
                   try {
                     if (typeof onDismissTweet === 'function') {
@@ -40533,13 +40605,18 @@
                   const toastMsg = fb.confirmation || t('masonry_not_interested_toast');
                   if (canUndo) {
                     showToast(toastMsg, t('masonry_undo'), async () => {
+                      if (!assertMenuAccount()) return;
                       const undoKey = `undo:${dedupeKey}`;
                       if (inFlightFeedbackKeys.has(undoKey)) return;
                       inFlightFeedbackKeys.add(undoKey);
                       try {
-                        const undoRes = await callTimelineFeedbackApi(fb, { undo: true });
+                        const undoRes = await callTimelineFeedbackApi(fb, {
+                          undo: true,
+                          expectedAccountUid: actCtx.accountUid,
+                          expectedAccountGen: actCtx.accountGen,
+                        });
                         if (undoRes && undoRes.ok) {
-                          if (actCtx.accountUid && getLoggedInUserId() !== actCtx.accountUid) return;
+                          if (!isWriteAccountStillActive(actCtx.accountUid, actCtx.accountGen)) return;
                           try {
                             onUndoDismissTweet(undoSnap);
                           } catch (_) {}
@@ -40576,13 +40653,16 @@
               ? t('masonry_unfollow_user', { handle: hLbl })
               : t('masonry_follow_user', { handle: hLbl }),
             onSelect: async () => {
+              if (!assertMenuAccount()) return;
               const cur = getAuthorRelationState(targetTweet);
               const action = cur.following ? 'destroy' : 'create';
               const res = await callFollowApi(action, targetTweet.authorId, {
                 screenName: targetTweet.authorHandle || '',
                 name: targetTweet.authorName || '',
+                expectedAccountUid: menuAccountUid,
               });
               if (res && res.ok) {
+                if (!isWriteAccountStillActive(menuAccountUid, menuAccountGen)) return;
                 const nextVal = action === 'create';
                 setAuthorRelationOverride(targetTweet.authorId, { following: nextVal });
                 targetTweet.authorFollowing = nextVal;
@@ -40609,10 +40689,12 @@
               ? t('masonry_unmute_user', { handle: hLbl })
               : t('masonry_mute_user', { handle: hLbl }),
             onSelect: async () => {
+              if (!assertMenuAccount()) return;
               const cur = getAuthorRelationState(targetTweet);
               const action = cur.muting ? 'destroy' : 'create';
-              const res = await callMuteUserApi(action, targetTweet.authorId);
+              const res = await callMuteUserApi(action, targetTweet.authorId, menuAccountUid, menuAccountGen);
               if (res && res.ok) {
+                if (!isWriteAccountStillActive(menuAccountUid, menuAccountGen)) return;
                 const nextVal = action === 'create';
                 setAuthorRelationOverride(targetTweet.authorId, { muting: nextVal });
                 targetTweet.authorMuting = nextVal;
@@ -40632,6 +40714,7 @@
             userId: targetTweet.authorId,
             screenName: targetTweet.authorHandle,
             name: targetTweet.authorName,
+            accountUid: menuAccountUid,
           };
           const alreadyBlocked = isUserBlockedNow(blockInfo);
           items.push({
@@ -40640,6 +40723,7 @@
               ? t('masonry_unblock_user', { handle: hLbl })
               : t('masonry_block_user', { handle: hLbl }),
             onSelect: async () => {
+              if (!assertMenuAccount()) return;
               if (isUserBlockedNow(blockInfo)) {
                 await executeUnblockUser(blockInfo);
               } else {
@@ -44444,6 +44528,23 @@
       }
       renderedTweetKey = tweetSig;
       const seq = ++loadSeq;
+      const sessionAccountUid = String((store && typeof store.getAccountUid === 'function' && store.getAccountUid()) || getLoggedInUserId() || '');
+      const sessionAccountGen =
+        typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
+          ? state.accountSwitchGeneration
+          : 0;
+      const assertSessionAccount = () => {
+        const curStoreUid = store && typeof store.getAccountUid === 'function' ? String(store.getAccountUid() || '') : '';
+        if (
+          !sessionAccountUid ||
+          !isWriteAccountStillActive(sessionAccountUid, sessionAccountGen) ||
+          (curStoreUid && curStoreUid !== sessionAccountUid)
+        ) {
+          showToast(t('err_acct_switched'));
+          return false;
+        }
+        return true;
+      };
       if (activeVideo) {
         media.releaseLightbox(activeVideo, true);
         activeVideo = null;
@@ -44704,7 +44805,12 @@
         }
         actions.openPopover(
           moreBtn,
-          actions.buildMoreMenuItems(tweet, { navigate: navigateAndClose, extraItems }),
+          actions.buildMoreMenuItems(tweet, {
+            navigate: navigateAndClose,
+            extraItems,
+            accountUid: sessionAccountUid,
+            accountGen: sessionAccountGen,
+          }),
           { align: 'end' }
         );
       });
@@ -45072,7 +45178,11 @@
           hideHoverTooltip();
           actions.openPopover(
             rMore,
-            actions.buildMoreMenuItems(rTw, { navigate: navigateAndClose }),
+            actions.buildMoreMenuItems(rTw, {
+              navigate: navigateAndClose,
+              accountUid: sessionAccountUid,
+              accountGen: sessionAccountGen,
+            }),
             { align: 'end' }
           );
         });
@@ -45195,8 +45305,7 @@
         rRtBtn.addEventListener('click', async (e) => {
           e.stopPropagation();
           if (rtBusy) return;
-          const uid = getLoggedInUserId();
-          if (!uid) return;
+          if (!assertSessionAccount()) return;
           rtBusy = true;
           const prev = Boolean(rV.retweeted);
           const next = !prev;
@@ -45205,14 +45314,14 @@
           rV.retweetCount = Math.max(0, prevCnt + (next ? 1 : -1));
           rRtBtn.classList.toggle('is-retweeted', next);
           rtCnt.textContent = formatCompactNumber(rV.retweetCount);
-          const ok = await sendViewerIntent(uid, rTw.id, 'retweeted', next);
+          const ok = await sendViewerIntent(sessionAccountUid, rTw.id, 'retweeted', next, sessionAccountGen);
           if (!ok) {
             rV.retweeted = prev;
             rV.retweetCount = prevCnt;
             rRtBtn.classList.toggle('is-retweeted', prev);
             rtCnt.textContent = formatCompactNumber(prevCnt);
             showToast(t(next ? 'masonry_repost_fail' : 'masonry_unrepost_fail'));
-          } else {
+          } else if (isWriteAccountStillActive(sessionAccountUid, sessionAccountGen)) {
             store.reconcile({ id: rTw.id, retweeted: next, retweetCount: rV.retweetCount, revision: store.revision() });
           }
           rtBusy = false;
@@ -45234,8 +45343,7 @@
         rLikeBtn.addEventListener('click', async (e) => {
           e.stopPropagation();
           if (likeBusy) return;
-          const uid = getLoggedInUserId();
-          if (!uid) return;
+          if (!assertSessionAccount()) return;
           likeBusy = true;
           const prev = Boolean(rV.favorited);
           const next = !prev;
@@ -45245,7 +45353,7 @@
           rLikeBtn.classList.toggle('is-liked', next);
           rlIco.replaceChildren(createSvgIcon(next ? ICONS.heartFilled : icons.like, '18px'));
           rlCnt.textContent = formatCompactNumber(rV.favoriteCount);
-          const ok = await sendViewerIntent(uid, rTw.id, 'favorited', next);
+          const ok = await sendViewerIntent(sessionAccountUid, rTw.id, 'favorited', next, sessionAccountGen);
           if (!ok) {
             rV.favorited = prev;
             rV.favoriteCount = prevCnt;
@@ -45253,7 +45361,7 @@
             rlIco.replaceChildren(createSvgIcon(prev ? ICONS.heartFilled : icons.like, '18px'));
             rlCnt.textContent = formatCompactNumber(prevCnt);
             showToast(t(next ? 'likes_like_fail' : 'likes_unlike_fail'));
-          } else {
+          } else if (isWriteAccountStillActive(sessionAccountUid, sessionAccountGen)) {
             store.reconcile({ id: rTw.id, favorited: next, favoriteCount: rV.favoriteCount, revision: store.revision() });
           }
           likeBusy = false;
@@ -45615,11 +45723,9 @@
         if (replySending) return;
         const textVal = compInput.value.trim();
         if (!textVal) return;
-        const submittedUid = getLoggedInUserId() || '';
-        const submittedAccountGen =
-          typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
-            ? state.accountSwitchGeneration
-            : 0;
+        if (!assertSessionAccount()) return;
+        const submittedUid = sessionAccountUid;
+        const submittedAccountGen = sessionAccountGen;
         const submittedTargetId = replyTarget.id || tweet.id;
         replySending = true;
         syncComposerUi();
@@ -45938,6 +46044,7 @@
       open,
       close,
       isOpen: () => Boolean(overlay && overlay.isConnected),
+      getCurrentEntryKey: () => (overlay && overlay.isConnected ? currentEntryKey : ''),
     };
   }
 
@@ -47708,7 +47815,19 @@
           for (const m of cardsByTweet.get(ev.tweetId) || []) m.syncViewer();
           return;
         }
-        if (ev.type === 'reset' || ev.type === 'replace') {
+        if (ev.type === 'filter') {
+          if (lightbox?.isOpen?.()) {
+            const curKey = lightbox.getCurrentEntryKey?.() || '';
+            if (curKey && !store.getEntry(curKey)) {
+              lightbox.close({ immediate: true, navigateBack: false });
+            }
+          }
+          for (const [k, mounted] of Array.from(mountedCards.entries())) {
+            if (!store.getEntry(k)) destroyCard(k, mounted);
+          }
+          lastRenderedStoreVersion = store.getVersion();
+          reflowLayout({ reason: 'filter', force: true, preserveAnchor: true, paintNow: true });
+        } else if (ev.type === 'reset' || ev.type === 'replace') {
           restored = null;
           lightbox?.close({ immediate: true, navigateBack: false });
           // Keep measured heightCache across tab/page switches (keys already include entryKey + colWidth + expanded + revision);
@@ -50162,6 +50281,12 @@
           }
           if (snap) {
             sess.entries = nextEntries;
+            if (sess.entryByKey instanceof Map) {
+              sess.entryByKey.clear();
+              for (let ei = 0; ei < nextEntries.length; ei++) {
+                if (nextEntries[ei] && nextEntries[ei].key) sess.entryByKey.set(nextEntries[ei].key, nextEntries[ei]);
+              }
+            }
             sess.orderVersion = (sess.orderVersion || 0) + 1;
             if (sess.entries.length === 0) {
               sess.emptyAfterDismiss = true;
@@ -50225,6 +50350,9 @@
           const insertAt = Math.max(0, Math.min(Number(snap.index) || 0, sess.entries.length));
           sess.entries.splice(insertAt, 0, snap.entry);
         }
+        if (sess.entryByKey instanceof Map && snap.entry.key) {
+          sess.entryByKey.set(snap.entry.key, snap.entry);
+        }
         sess.emptyAfterDismiss = false;
         sess.orderVersion = (sess.orderVersion || 0) + 1;
         if (activeMode === 'timeline' && activeTimelineCtx && activeTimelineCtx.feedKey === sess.feedKey) {
@@ -50269,12 +50397,75 @@
       sess.viewers.push(...vwList);
     };
 
+    const ensureSessionEntryMap = (sess) => {
+      if (!(sess.entryByKey instanceof Map)) {
+        sess.entryByKey = new Map();
+        for (let i = 0; i < sess.entries.length; i++) {
+          const en = sess.entries[i];
+          if (en && en.key) sess.entryByKey.set(en.key, en);
+        }
+      }
+      return sess.entryByKey;
+    };
+
+    const mergeExistingSessionEntry = (sess, norm) => {
+      if (!sess || !norm || !norm.entry || !norm.entry.key) return false;
+      const entryMap = ensureSessionEntryMap(sess);
+      const prevEntry = entryMap.get(norm.entry.key);
+      if (!prevEntry) return false;
+      const existingIdx = sess.entries.indexOf(prevEntry);
+      if (existingIdx === -1) {
+        entryMap.delete(norm.entry.key);
+        return false;
+      }
+      let mergedEntry = norm.entry;
+      if (
+        prevEntry.kind === 'thread' &&
+        norm.entry.kind === 'thread' &&
+        Array.isArray(prevEntry.threadTweetIds) &&
+        Array.isArray(norm.entry.threadTweetIds)
+      ) {
+        const normSet = new Set(norm.entry.threadTweetIds);
+        const missingPrev = prevEntry.threadTweetIds.filter((tid) => !normSet.has(tid));
+        if (missingPrev.length > 0) {
+          mergedEntry = {
+            ...norm.entry,
+            threadTweetIds: [...missingPrev, ...norm.entry.threadTweetIds],
+          };
+        }
+      }
+      mergedEntry = {
+        ...mergedEntry,
+        pinned: Boolean(prevEntry.pinned || mergedEntry.pinned),
+        layoutRevision: (Number(prevEntry.layoutRevision) || 0) + 1,
+      };
+      sess.entries[existingIdx] = mergedEntry;
+      entryMap.set(mergedEntry.key, mergedEntry);
+      appendNormTweetsAndViewers(sess, norm);
+      sess.orderVersion = (sess.orderVersion || 0) + 1;
+      return true;
+    };
+
     const insertBatch = (sess, batch) => {
+      const entryMap = ensureSessionEntryMap(sess);
       let at = 0;
       while (sess.entries[at]?.pinned) at++;
-      sess.entries.splice(at, 0, ...batch.map(norm => norm.entry));
-      for (const norm of batch) appendNormTweetsAndViewers(sess, norm);
-      sess.orderVersion = (sess.orderVersion || 0) + 1;
+      const entriesToInsert = [];
+      for (let i = 0; i < batch.length; i++) {
+        const norm = batch[i];
+        if (!norm || !norm.entry) continue;
+        if (norm.entry.key && entryMap.has(norm.entry.key)) {
+          mergeExistingSessionEntry(sess, norm);
+          continue;
+        }
+        entriesToInsert.push(norm.entry);
+        if (norm.entry.key) entryMap.set(norm.entry.key, norm.entry);
+        appendNormTweetsAndViewers(sess, norm);
+      }
+      if (entriesToInsert.length > 0) {
+        sess.entries.splice(at, 0, ...entriesToInsert);
+        sess.orderVersion = (sess.orderVersion || 0) + 1;
+      }
     };
 
     const collectNewPostAvatars = (sess) => {
@@ -50487,11 +50678,17 @@
         return;
       }
       const toPrepend = [];
+      let updatedExisting = false;
       for (let i = 0; i < pending.length; i++) {
         const norm = filterNormForDismissals(sess.feedKey, pending[i]);
-        if (!norm) continue;
+        if (!norm || !norm.entry || !norm.entry.key) continue;
         const ids = collectNormTweetIds(norm);
         if (ids.length === 0 || ids.every((id) => sess.seenIds.has(id))) continue;
+        if (mergeExistingSessionEntry(sess, norm)) {
+          for (let k = 0; k < ids.length; k++) sess.seenIds.add(ids[k]);
+          updatedExisting = true;
+          continue;
+        }
         for (let k = 0; k < ids.length; k++) sess.seenIds.add(ids[k]);
         toPrepend.push(norm);
       }
@@ -50501,12 +50698,14 @@
       sess.hasNewAlert = false;
       sess.relayHeldSig = '';
 
-      if (toPrepend.length > 0) {
+      if (toPrepend.length > 0 || updatedExisting) {
         if (sess.homeRefresh !== 'loading') sess.homeRefresh = '';
         sess.emptyAfterDismiss = false;
         sess.dismissAutoPageTries = 0;
-        insertBatch(sess, toPrepend.filter(norm => norm.entry.pinned)
-          .concat(toPrepend.filter(norm => !norm.entry.pinned)));
+        if (toPrepend.length > 0) {
+          insertBatch(sess, toPrepend.filter(norm => norm.entry.pinned)
+            .concat(toPrepend.filter(norm => !norm.entry.pinned)));
+        }
         sess.updatedAt = Date.now();
         pushTimelineSessionToStore(sess);
       }
@@ -50589,38 +50788,13 @@
 
       let added = 0;
       const newPinned = [];
+      const entryMap = ensureSessionEntryMap(sess);
       for (let i = 0; i < parsed.items.length; i++) {
         const norm = filterNormForDismissals(sess.feedKey, parsed.items[i]);
         if (!norm || !norm.entry || !norm.entry.key) continue;
         const ids = collectNormTweetIds(norm);
         if (ids.length === 0 || ids.every((id) => sess.seenIds.has(id))) continue;
-        const existingIdx = sess.entries.findIndex((e) => e && e.key === norm.entry.key);
-        if (existingIdx !== -1) {
-          const prevEntry = sess.entries[existingIdx];
-          let mergedEntry = norm.entry;
-          if (
-            prevEntry.kind === 'thread' &&
-            norm.entry.kind === 'thread' &&
-            Array.isArray(prevEntry.threadTweetIds) &&
-            Array.isArray(norm.entry.threadTweetIds)
-          ) {
-            const normSet = new Set(norm.entry.threadTweetIds);
-            const missingPrev = prevEntry.threadTweetIds.filter((tid) => !normSet.has(tid));
-            if (missingPrev.length > 0) {
-              mergedEntry = {
-                ...norm.entry,
-                threadTweetIds: [...missingPrev, ...norm.entry.threadTweetIds],
-              };
-            }
-          }
-          mergedEntry = {
-            ...mergedEntry,
-            pinned: Boolean(prevEntry.pinned || mergedEntry.pinned),
-            layoutRevision: (Number(prevEntry.layoutRevision) || 0) + 1,
-          };
-          sess.entries[existingIdx] = mergedEntry;
-          appendNormTweetsAndViewers(sess, norm);
-          sess.orderVersion = (sess.orderVersion || 0) + 1;
+        if (mergeExistingSessionEntry(sess, norm)) {
           for (let k = 0; k < ids.length; k++) sess.seenIds.add(ids[k]);
           added++;
           continue;
@@ -50629,6 +50803,7 @@
           newPinned.push(norm);
         } else {
           sess.entries.push(norm.entry);
+          entryMap.set(norm.entry.key, norm.entry);
           appendNormTweetsAndViewers(sess, norm);
         }
         for (let k = 0; k < ids.length; k++) sess.seenIds.add(ids[k]);
@@ -50863,6 +51038,7 @@
             clearTimeout(timer);
           }
         }
+        let missingSectionTries = 0;
         for (let i = 0; i < 80; i++) {
           await new Promise(resolve => setTimeout(resolve, i === 0 ? 60 : 150));
           if (!owns(sess, epoch) || !sess.loading) return;
@@ -50882,7 +51058,11 @@
               }
             }
           }
-          if (!next || next.id !== adapter.id) break;
+          if (!next || next.id !== adapter.id) {
+            if (++missingSectionTries <= 12) continue;
+            break;
+          }
+          missingSectionTries = 0;
           const nextMeasure = measureRelayTimelineState(next.source, next.record.entries.__refs, sess.relayMeasure);
           const rawContentAdded = Math.max(
             0,
@@ -52144,11 +52324,12 @@
         const normalizedEntries = [];
         const tweets = [];
         const viewers = [];
-        const count = store.getAllCount();
+        const rawEntries = store.getRawEntries();
+        const count = store.getRawAllCount();
         const needReplace = needsMount || store.getFeedKey() !== feedKey ||
           store.getAccountUid() !== myUid || il.items.length < count ||
-          (count > 0 && (store.getEntries()[0].tweetId !== firstId ||
-            store.getEntries()[count - 1].tweetId !== il.items[count - 1]?.tweetId));
+          (count > 0 && (rawEntries[0].tweetId !== firstId ||
+            rawEntries[count - 1].tweetId !== il.items[count - 1]?.tweetId));
         for (let i = needReplace ? 0 : count; i < il.items.length; i++) {
           const norm = normalizeLegacyTweetToMasonry(il.items[i], 'likes');
           if (!norm) continue;
@@ -53134,7 +53315,13 @@
         ) {
           return;
         }
-        if (document.hidden || getEffectiveMasonryLocation().isOverlay || sess.emptyAfterDismiss) {
+        const isLegitFilteredEmpty = store.getRawAllCount() > 0 && store.getAllCount() === 0;
+        if (
+          document.hidden ||
+          getEffectiveMasonryLocation().isOverlay ||
+          sess.emptyAfterDismiss ||
+          isLegitFilteredEmpty
+        ) {
           if (needHide && nativeSec.isConnected) sectionGuard.hide(nativeSec);
           return;
         }

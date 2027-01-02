@@ -1172,3 +1172,121 @@ test('round-2 audit regressions: menu/undo cross-account guard, top-refresh thre
   assert.equal(metaApi.extractTweetMetaFromRelay(relayDirectArrSrc, 't1').hasMediaHint, true);
   assert.equal(metaApi.extractTweetMetaFromRelay(relayDirectArrSrc, 't2').hasMediaHint, false);
 });
+
+test('round-3 audit regressions: same-batch & multi-poll thread fragments, undo merge, and Relay legacy.card/top-level RT media extraction', () => {
+  // 1. R3 P1-01 & P2-02: Same-batch duplicate-key fragments + reverse-ordered multi-poll fragments + undo merge
+  const api = new Function(`
+    const state = { config: { enableMasonryFeed: true, hideBlockedTweetsInDom: true }, uid: '11', blockedUserIds: new Set(), unblockedInSession: new Set() };
+    const location = new URL('https://x.com/home');
+    const getLoggedInUserId = () => state.uid, t = (s) => s, showToast = () => {};
+    const isInlineLikesViewRequested = () => false, parseProfileRoute = () => null;
+    const getAccountCooldownUntil = () => 0;
+    const MAX_CACHED_SESSIONS = 5;
+    const viewerActions = {
+      favorited: ['favoriteCount', 'FavoriteTweet', 'UnfavoriteTweet'],
+      bookmarked: ['bookmarkCount', 'CreateBookmark', 'DeleteBookmark'],
+      retweeted: ['retweetCount', 'CreateRetweet', 'DeleteRetweet'],
+    };
+    ${region('  function createFeedStore(', '  function computeMasonryAutoColumns(')}
+    const store = createFeedStore();
+    const syncNewPostsNotice = () => {};
+    const scheduleScan = () => {};
+    const syncTimelinePage = () => {};
+    const view = { isMounted: () => false, setNewPostsNotice: () => {}, scrollToTop: () => {} };
+    const findClassicTimelineController = () => null;
+    const relayTimelineFor = () => null;
+    const refreshRelayHomeFeed = () => {};
+    ${region('    const timelineSessions = new Map()', '    const actions = createMasonryActions(')}
+    activeMode = 'timeline';
+    activeTimelineCtx = { feedKey: 'home:for_you:11', nativeSec: null };
+    const pushTimelineSessionToStore = (sess, { forceReplace = false } = {}) => store.syncSession(sess, forceReplace);
+    ${region('    const collectNormTweetIds =', '    const collectNewPostAvatars =')}
+    ${region('    const applyPendingTopItems =', '    const compareSortIndexDesc =')}
+    ${region('    const ingestParsedPayload =', '    const ingestParsedTimelinePage =')}
+    return { store, getOrCreateTimelineSession, ingestParsedPayload, applyPendingTopItems, pushTimelineSessionToStore, mergeEntryRecords };
+  `)();
+
+  const mkTw = (id) => ({ id, authorId: 'u1', media: [] });
+  const mkThread = (key, ids) => ({
+    entry: { key, kind: 'thread', tweetId: ids[ids.length - 1], mediaTweetId: ids[ids.length - 1], threadTweetIds: ids },
+    tweet: mkTw(ids[ids.length - 1]),
+    viewer: { id: ids[ids.length - 1] },
+    extraTweets: ids.map(mkTw),
+    extraViewers: ids.map((id) => ({ id })),
+  });
+
+  // Scenario A: New thread arrives in ONE top poll as two same-key fragments [1,2] and [3,4]
+  const sessA = api.getOrCreateTimelineSession('home:for_you:11', '11', { kind: 'home' });
+  api.ingestParsedPayload(sessA, { items: [mkThread('th:batch', ['1', '2']), mkThread('th:batch', ['3', '4'])] }, '', { isTopPoll: true });
+  api.applyPendingTopItems(sessA);
+  assert.equal(sessA.entries.length, 1);
+  assert.deepEqual(sessA.entries[0].threadTweetIds, ['1', '2', '3', '4']);
+  assert.equal(sessA.entries[0].tweetId, '4');
+  assert.equal(sessA.entryByKey.get('th:batch'), sessA.entries[0]);
+  assert.deepEqual(api.store.getEntry('th:batch').threadTweetIds, ['1', '2', '3', '4']);
+
+  // Scenario B: Two separate top polls deliver [10, 11] then [11, 12], then applyPendingTopItems runs once
+  const sessB = api.getOrCreateTimelineSession('home:following:11', '11', { kind: 'home' });
+  api.ingestParsedPayload(sessB, { items: [mkThread('th:multi', ['10', '11'])] }, '', { isTopPoll: true });
+  api.ingestParsedPayload(sessB, { items: [mkThread('th:multi', ['11', '12'])] }, '', { isTopPoll: true });
+  api.applyPendingTopItems(sessB);
+  assert.equal(sessB.entries.length, 1);
+  assert.deepEqual(sessB.entries[0].threadTweetIds, ['10', '11', '12']);
+  assert.equal(sessB.entries[0].tweetId, '12');
+  assert.equal(sessB.entryByKey.get('th:multi'), sessB.entries[0]);
+
+  // Scenario C (R3 P2-02): Undo dismiss merges restored [1, 2] with current grown [1, 3] -> [1, 2, 3]
+  const mergedUndo = api.mergeEntryRecords(
+    { key: 'th:u', kind: 'thread', tweetId: '3', mediaTweetId: '3', threadTweetIds: ['1', '3'], layoutRevision: 1 },
+    { key: 'th:u', kind: 'thread', tweetId: '2', mediaTweetId: '2', threadTweetIds: ['1', '2'], layoutRevision: 0 }
+  );
+  assert.deepEqual(mergedUndo.threadTweetIds, ['1', '2', '3']);
+  assert.equal(mergedUndo.tweetId, '3');
+  assert.equal(mergedUndo.layoutRevision, 2);
+
+  // 2. R3 P2-04: Real extractMediaFromRelayTweet extracts media from legacy.card AND top-level retweeted_status_results
+  const relayMediaApi = new Function(`
+    const relayTweetMediaCache = new WeakMap();
+    const getRelayRecord = (src, ref) => (ref && ref.__ref ? src.get(ref.__ref) : ref);
+    const buildOrigPhotoRecord = (url, mediaId, meta) => ({ kind: 'photo', url, ext: 'jpg', mediaId, ...(meta || {}) });
+    const collectMediaEntriesFromArray = (arr, out, seen, meta) => {
+      if (!Array.isArray(arr)) return;
+      for (const m of arr) {
+        if (m && m.media_url_https && !seen.has(m.media_url_https)) {
+          seen.add(m.media_url_https);
+          out.push({ kind: 'photo', url: m.media_url_https, ext: 'jpg', ...(meta || {}) });
+        }
+      }
+    };
+    ${region('  function extractRelayCardMedia(', '  function extractTweetMetaFromRelay(')}
+    return { extractMediaFromRelayTweet };
+  `)();
+
+  const legacyCardSrc = new Map([
+    ['t_card', {
+      rest_id: '201',
+      legacy: {
+        card: {
+          binding_values: [
+            { key: 'photo_image_full_size_original', value: { image_value: { url: 'https://pbs.twimg.com/card_img/999/photo?format=jpg' } } },
+          ],
+        },
+      },
+    }],
+    ['t_rt', {
+      rest_id: '202',
+      retweeted_status_results: {
+        result: {
+          rest_id: '203',
+          media_entities2: [{ type: 'photo', media_url_https: 'https://pbs.twimg.com/media/rt_photo.jpg' }],
+        },
+      },
+    }],
+  ]);
+  const cardMedia = relayMediaApi.extractMediaFromRelayTweet(legacyCardSrc, legacyCardSrc.get('t_card'), { tweetId: '201' });
+  assert.equal(cardMedia.length, 1);
+  assert.ok(cardMedia[0].url.includes('pbs.twimg.com/card_img/999'));
+  const rtMedia = relayMediaApi.extractMediaFromRelayTweet(legacyCardSrc, legacyCardSrc.get('t_rt'), { tweetId: '202' });
+  assert.equal(rtMedia.length, 1);
+  assert.ok(rtMedia[0].url.includes('rt_photo.jpg'));
+});

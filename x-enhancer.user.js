@@ -8419,6 +8419,7 @@
     targetUid,
     prevStrikes = 0,
     applyDirectSideEffects = false,
+    expectedAccountGen,
   }) {
     const normalizedAction = action === 'destroy' ? 'destroy' : 'create';
     const endpoint =
@@ -8436,6 +8437,7 @@
       body: `user_id=${encodeURIComponent(targetUid)}`,
       parseJson: false,
       expectedAccountUid: ownerUid,
+      expectedAccountGen,
     });
     if (r.accountMismatch) {
       return { ok: false, status: 0, accountMismatch: true, error: r.error };
@@ -9222,6 +9224,8 @@
     const uid = String(userId);
     const ownerUid = String(expectedAccountUid || getLoggedInUserId() || '');
     const removeFromPool = normalizedAction === 'destroy' && Boolean(opts && opts.removeFromPool);
+    const expectedAccountGen =
+      opts && typeof opts.expectedAccountGen === 'number' ? opts.expectedAccountGen : undefined;
 
     for (let attempt = 0; attempt < 5; attempt++) {
       const res = await enqueueCoordinatedBlockWrite({
@@ -9236,6 +9240,7 @@
             ownerUid,
             targetUid: uid,
             applyDirectSideEffects: true,
+            expectedAccountGen,
           }),
       });
       if (res && (res.superseded || res.leaseLost)) {
@@ -9392,7 +9397,9 @@
       accountUid: ownerUid,
       accountHandle: ownerHandle,
     };
-    const res = await callBlockApi('create', uid, ownerUid);
+    const res = await callBlockApi('create', uid, ownerUid, {
+      expectedAccountGen: typeof info.accountGen === 'number' ? info.accountGen : undefined,
+    });
     if (!res.ok) {
       if (res.isRateLimit && ownerUid && isRetryEnabledForCategory('block')) {
         enqueueRateLimitRetry({
@@ -9433,6 +9440,7 @@
     };
     const res = await callBlockApi('destroy', uid, ownerUid, {
       removeFromPool: Boolean(opts.removeFromPool),
+      expectedAccountGen: typeof info.accountGen === 'number' ? info.accountGen : undefined,
     });
     if (!res.ok) {
       if (res.isRateLimit && ownerUid && isRetryEnabledForCategory('block')) {
@@ -20230,30 +20238,32 @@
     const collectFromRec = (rec, meta) => {
       if (!rec || typeof rec !== 'object') return;
       extractRelayMediaArray(src, rec.media_entities2 || rec.media_entities, out, seen, meta);
-      if (out.length === 0 && rec.legacy) {
-        const leg = getRelayRecord(src, rec.legacy);
-        if (leg) {
-          const ext = getRelayRecord(src, leg.extended_entities);
-          if (ext && ext.media) extractRelayMediaArray(src, ext.media, out, seen, meta);
-          if (out.length === 0) {
-            const ent = getRelayRecord(src, leg.entities);
-            if (ent && ent.media) extractRelayMediaArray(src, ent.media, out, seen, meta);
-          }
+      const leg = rec.legacy ? getRelayRecord(src, rec.legacy) : null;
+      if (out.length === 0 && leg) {
+        const ext = getRelayRecord(src, leg.extended_entities);
+        if (ext && ext.media) extractRelayMediaArray(src, ext.media, out, seen, meta);
+        if (out.length === 0) {
+          const ent = getRelayRecord(src, leg.entities);
+          if (ent && ent.media) extractRelayMediaArray(src, ent.media, out, seen, meta);
         }
       }
-      if (out.length === 0 && rec.card) {
-        extractRelayCardMedia(src, rec.card, out, seen, meta);
+      const cardRef = rec.card || (leg && leg.card);
+      if (out.length === 0 && cardRef) {
+        extractRelayCardMedia(src, cardRef, out, seen, meta);
       }
     };
 
     collectFromRec(tweetRec, srcMeta);
 
     // Retweet fallback
-    if (out.length === 0 && tweetRec.legacy) {
-      const leg = getRelayRecord(src, tweetRec.legacy);
-      const rtRes = leg
-        ? getRelayRecord(src, leg.retweeted_status_results || leg.retweeted_status_result)
-        : null;
+    if (out.length === 0) {
+      const leg = tweetRec.legacy ? getRelayRecord(src, tweetRec.legacy) : null;
+      const rtRef =
+        tweetRec.retweeted_status_results ||
+        tweetRec.retweeted_status_result ||
+        (leg && (leg.retweeted_status_results || leg.retweeted_status_result)) ||
+        null;
+      const rtRes = rtRef ? getRelayRecord(src, rtRef) : null;
       const rtTweet = rtRes ? getRelayRecord(src, rtRes.result) : null;
       if (rtTweet) {
         const rtInner = rtTweet.tweet ? getRelayRecord(src, rtTweet.tweet) : rtTweet;
@@ -27222,7 +27232,11 @@
   }
 
   async function callFollowApi(action, userId, targetMeta = null) {
-    const ownerUid = getLoggedInUserId();
+    const ownerUid = String((targetMeta && targetMeta.expectedAccountUid) || getLoggedInUserId() || '');
+    const expectedAccountGen =
+      targetMeta && typeof targetMeta.expectedAccountGen === 'number'
+        ? targetMeta.expectedAccountGen
+        : undefined;
     const ownerHandle = getLoggedInHandle();
     const endpoint =
       action === 'destroy'
@@ -27235,6 +27249,7 @@
       contentType: 'application/x-www-form-urlencoded',
       body: `user_id=${encodeURIComponent(String(userId))}`,
       expectedAccountUid: ownerUid,
+      expectedAccountGen,
     });
     if (r.accountMismatch) {
       return { ok: false, status: 0, accountMismatch: true, error: r.error };
@@ -40660,6 +40675,7 @@
                 screenName: targetTweet.authorHandle || '',
                 name: targetTweet.authorName || '',
                 expectedAccountUid: menuAccountUid,
+                expectedAccountGen: menuAccountGen,
               });
               if (res && res.ok) {
                 if (!isWriteAccountStillActive(menuAccountUid, menuAccountGen)) return;
@@ -40715,6 +40731,7 @@
             screenName: targetTweet.authorHandle,
             name: targetTweet.authorName,
             accountUid: menuAccountUid,
+            accountGen: menuAccountGen,
           };
           const alreadyBlocked = isUserBlockedNow(blockInfo);
           items.push({
@@ -50344,14 +50361,16 @@
         const sess = timelineSessions.get(snap.feedKey);
         if (!sess || !Array.isArray(sess.entries)) return;
         const existingIdx = sess.entries.findIndex((en) => en && en.key === snap.entry.key);
+        let restoredEntry = snap.entry;
         if (existingIdx !== -1) {
-          sess.entries[existingIdx] = snap.entry;
+          restoredEntry = mergeEntryRecords(sess.entries[existingIdx], snap.entry);
+          sess.entries[existingIdx] = restoredEntry;
         } else {
           const insertAt = Math.max(0, Math.min(Number(snap.index) || 0, sess.entries.length));
-          sess.entries.splice(insertAt, 0, snap.entry);
+          sess.entries.splice(insertAt, 0, restoredEntry);
         }
-        if (sess.entryByKey instanceof Map && snap.entry.key) {
-          sess.entryByKey.set(snap.entry.key, snap.entry);
+        if (sess.entryByKey instanceof Map && restoredEntry.key) {
+          sess.entryByKey.set(restoredEntry.key, restoredEntry);
         }
         sess.emptyAfterDismiss = false;
         sess.orderVersion = (sess.orderVersion || 0) + 1;
@@ -50408,6 +50427,76 @@
       return sess.entryByKey;
     };
 
+    const compareNumericIdAsc = (a, b) => {
+      const sa = String(a || '').trim();
+      const sb = String(b || '').trim();
+      if (/^\d+$/.test(sa) && /^\d+$/.test(sb)) {
+        if (sa.length !== sb.length) return sa.length < sb.length ? -1 : 1;
+        if (sa === sb) return 0;
+        return sa < sb ? -1 : 1;
+      }
+      return 0;
+    };
+
+    const mergeEntryRecords = (prevEntry, incomingEntry) => {
+      if (!prevEntry) return incomingEntry;
+      if (!incomingEntry) return prevEntry;
+      const prevIds =
+        prevEntry.kind === 'thread' && Array.isArray(prevEntry.threadTweetIds) && prevEntry.threadTweetIds.length > 0
+          ? prevEntry.threadTweetIds.map(String)
+          : prevEntry.tweetId
+            ? [String(prevEntry.tweetId)]
+            : [];
+      const incIds =
+        incomingEntry.kind === 'thread' && Array.isArray(incomingEntry.threadTweetIds) && incomingEntry.threadTweetIds.length > 0
+          ? incomingEntry.threadTweetIds.map(String)
+          : incomingEntry.tweetId
+            ? [String(incomingEntry.tweetId)]
+            : [];
+      const isThreadResult =
+        prevEntry.kind === 'thread' || incomingEntry.kind === 'thread' || new Set([...prevIds, ...incIds]).size > 1;
+      let mergedEntry;
+      if (isThreadResult && prevIds.length > 0 && incIds.length > 0) {
+        const prevFocal = prevIds[prevIds.length - 1];
+        const incFocal = incIds[incIds.length - 1];
+        const cmp = compareNumericIdAsc(prevFocal, incFocal);
+        // Determine which fragment is the newer tail vs older prefix (handles both same-batch tail and reverse-ordered top polls)
+        const incomingIsNewer = cmp <= 0;
+        const newerEntry = incomingIsNewer ? incomingEntry : prevEntry;
+        const newerIds = incomingIsNewer ? incIds : prevIds;
+        const olderIds = incomingIsNewer ? prevIds : incIds;
+        const newerSet = new Set(newerIds);
+        const missingOlder = olderIds.filter((tid) => !newerSet.has(tid));
+        let combinedIds;
+        if (missingOlder.length === 0) {
+          combinedIds = newerIds;
+        } else {
+          const allNumeric = [...missingOlder, ...newerIds].every((id) => /^\d+$/.test(id));
+          if (allNumeric) {
+            combinedIds = Array.from(new Set([...olderIds, ...newerIds])).sort(compareNumericIdAsc);
+          } else {
+            combinedIds = [...missingOlder, ...newerIds];
+          }
+        }
+        const focalId = combinedIds[combinedIds.length - 1] || newerEntry.tweetId;
+        mergedEntry = {
+          ...newerEntry,
+          kind: combinedIds.length > 1 ? 'thread' : 'tweet',
+          tweetId: focalId,
+          mediaTweetId: newerEntry.mediaTweetId || prevEntry.mediaTweetId || focalId,
+          threadTweetIds: combinedIds.length > 1 ? combinedIds : undefined,
+        };
+      } else {
+        mergedEntry = incomingEntry;
+      }
+      return {
+        ...mergedEntry,
+        pinned: Boolean(prevEntry.pinned || mergedEntry.pinned),
+        layoutRevision:
+          Math.max(Number(prevEntry.layoutRevision) || 0, Number(incomingEntry.layoutRevision) || 0) + 1,
+      };
+    };
+
     const mergeExistingSessionEntry = (sess, norm) => {
       if (!sess || !norm || !norm.entry || !norm.entry.key) return false;
       const entryMap = ensureSessionEntryMap(sess);
@@ -50418,27 +50507,7 @@
         entryMap.delete(norm.entry.key);
         return false;
       }
-      let mergedEntry = norm.entry;
-      if (
-        prevEntry.kind === 'thread' &&
-        norm.entry.kind === 'thread' &&
-        Array.isArray(prevEntry.threadTweetIds) &&
-        Array.isArray(norm.entry.threadTweetIds)
-      ) {
-        const normSet = new Set(norm.entry.threadTweetIds);
-        const missingPrev = prevEntry.threadTweetIds.filter((tid) => !normSet.has(tid));
-        if (missingPrev.length > 0) {
-          mergedEntry = {
-            ...norm.entry,
-            threadTweetIds: [...missingPrev, ...norm.entry.threadTweetIds],
-          };
-        }
-      }
-      mergedEntry = {
-        ...mergedEntry,
-        pinned: Boolean(prevEntry.pinned || mergedEntry.pinned),
-        layoutRevision: (Number(prevEntry.layoutRevision) || 0) + 1,
-      };
+      const mergedEntry = mergeEntryRecords(prevEntry, norm.entry);
       sess.entries[existingIdx] = mergedEntry;
       entryMap.set(mergedEntry.key, mergedEntry);
       appendNormTweetsAndViewers(sess, norm);
@@ -50451,19 +50520,30 @@
       let at = 0;
       while (sess.entries[at]?.pinned) at++;
       const entriesToInsert = [];
+      const pendingByKey = new Map(); // entry.key -> index in entriesToInsert
       for (let i = 0; i < batch.length; i++) {
         const norm = batch[i];
         if (!norm || !norm.entry) continue;
-        if (norm.entry.key && entryMap.has(norm.entry.key)) {
-          mergeExistingSessionEntry(sess, norm);
+        const key = norm.entry.key;
+        if (key && pendingByKey.has(key)) {
+          const pIdx = pendingByKey.get(key);
+          entriesToInsert[pIdx] = mergeEntryRecords(entriesToInsert[pIdx], norm.entry);
+          appendNormTweetsAndViewers(sess, norm);
+          continue;
+        }
+        if (key && entryMap.has(key) && mergeExistingSessionEntry(sess, norm)) {
           continue;
         }
         entriesToInsert.push(norm.entry);
-        if (norm.entry.key) entryMap.set(norm.entry.key, norm.entry);
+        if (key) pendingByKey.set(key, entriesToInsert.length - 1);
         appendNormTweetsAndViewers(sess, norm);
       }
       if (entriesToInsert.length > 0) {
         sess.entries.splice(at, 0, ...entriesToInsert);
+        for (let j = 0; j < entriesToInsert.length; j++) {
+          const en = entriesToInsert[j];
+          if (en && en.key) entryMap.set(en.key, en);
+        }
         sess.orderVersion = (sess.orderVersion || 0) + 1;
       }
     };
@@ -51039,10 +51119,12 @@
           }
         }
         let missingSectionTries = 0;
+        let settledEmptyChecks = 0;
         for (let i = 0; i < 80; i++) {
           await new Promise(resolve => setTimeout(resolve, i === 0 ? 60 : 150));
           if (!owns(sess, epoch) || !sess.loading) return;
           let next = relayTimelineFor(liveSection);
+          let reboundNow = false;
           if (!next || next.id !== adapter.id) {
             const primary = getPrimaryColumn() || document.querySelector('main');
             const refound =
@@ -51055,14 +51137,17 @@
                 liveSection = refound.nativeSec;
                 if (activeTimelineCtx) activeTimelineCtx.nativeSec = liveSection;
                 next = nextAdapter;
+                reboundNow = true;
               }
             }
           }
           if (!next || next.id !== adapter.id) {
+            settledEmptyChecks = 0;
             if (++missingSectionTries <= 12) continue;
             break;
           }
           missingSectionTries = 0;
+          if (reboundNow) settledEmptyChecks = 0;
           const nextMeasure = measureRelayTimelineState(next.source, next.record.entries.__refs, sess.relayMeasure);
           const rawContentAdded = Math.max(
             0,
@@ -51071,7 +51156,12 @@
           );
           const cursorChanged = next.record.bottom_cursor !== cursor;
           const newlyTerminated = !wasTerminated && next.record.is_terminated_at_bottom === true;
-          const settledEmptyAfterFetch = Boolean(pending && i >= 2 && rawContentAdded === 0);
+          if (pending && rawContentAdded === 0 && !cursorChanged && !newlyTerminated) {
+            settledEmptyChecks++;
+          } else {
+            settledEmptyChecks = 0;
+          }
+          const settledEmptyAfterFetch = Boolean(pending && settledEmptyChecks >= 3 && rawContentAdded === 0);
           if (rawContentAdded > 0 || cursorChanged || newlyTerminated || settledEmptyAfterFetch) {
             if (rawContentAdded === 0 && (next.record.is_terminated_at_bottom === true || !next.record.bottom_cursor || !cursorChanged)) {
               sess.relayRefs = new Set(next.record.entries.__refs);

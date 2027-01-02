@@ -1418,13 +1418,20 @@ test('pre-release audit regressions: poll account binding & strict response vali
       apiCalls++;
       return nextApiRes;
     };
-    const store = { getAccountUid: () => storeUid };
+    const store = {
+      getAccountUid: () => storeUid,
+      getTweet: (id) => storeTweets.get(String(id)) || null,
+    };
+    const storeTweets = new Map();
     ${region('  function readCardBindingMap(', '  function extractTweetPoll(')}
     ${region('    const inFlightPollVotes = new Set();', '    return {\n      reply, cancelReply,')}
     return {
       votePoll,
+      subscribePollUpdate,
       setEnv(u, g, su) { currentUid = u; currentGen = g; storeUid = su; },
       setRes(r) { nextApiRes = r; },
+      setStoreTweet(tw) { storeTweets.set(String(tw.id), tw); },
+      getStoreTweet(id) { return storeTweets.get(String(id)); },
       getCalls: () => apiCalls,
       toasts,
     };
@@ -1438,7 +1445,7 @@ test('pre-release audit regressions: poll account binding & strict response vali
       isFinal: false,
       selectedChoiceIndex: 0,
       choices: [
-        { index: 1, label: 'A', count: 1 },
+        { index: 1, label: 'A', count: 4 },
         { index: 2, label: 'B', count: 2 },
       ],
     },
@@ -1446,6 +1453,7 @@ test('pre-release audit regressions: poll account binding & strict response vali
 
   // 1. P0-01: Store belongs to account 11, cookie switched to account 22 -> MUST block write
   const t1 = makeTweet();
+  harness.setStoreTweet(t1);
   const r1 = await harness.votePoll(t1, 1);
   assert.equal(r1.ok, false);
   assert.equal(harness.getCalls(), 0);
@@ -1463,22 +1471,35 @@ test('pre-release audit regressions: poll account binding & strict response vali
   assert.equal(r3.ok, false);
   assert.equal(harness.getCalls(), 1);
   assert.equal(t1.poll.selectedChoiceIndex, 0);
-  assert.equal(t1.poll.choices[0].count, 1);
+  assert.equal(t1.poll.choices[0].count, 4);
 
-  // 4. P1-04: HTTP 200 with null/empty data -> MUST NOT mark selected
-  harness.setRes({ ok: true, data: null });
-  const r4 = await harness.votePoll(t1, 1, { expectedAccountUid: '11', expectedAccountGen: 1 });
-  assert.equal(r4.ok, false);
-  assert.equal(t1.poll.selectedChoiceIndex, 0);
-  assert.equal(t1.poll.choices[0].count, 1);
-
-  // 5. Valid CAPI card response updates counts and marks selected choice
+  // 4. P1-04 / R2 P1-02: HTTP 200 with counts only and selected_choice=0 -> MUST NOT mark selected
   harness.setRes({
     ok: true,
     data: {
       card: {
         binding_values: {
-          choice1_count: { string_value: '2' },
+          choice1_count: { string_value: '4' },
+          selected_choice: { string_value: '0' },
+        },
+      },
+    },
+  });
+  const r4 = await harness.votePoll(t1, 1, { expectedAccountUid: '11', expectedAccountGen: 1 });
+  assert.equal(r4.ok, false);
+  assert.equal(t1.poll.selectedChoiceIndex, 0);
+
+  // 5. R2 P1-01: Store replaces tweet with fresh object before vote; voting via old closure updates LIVE store tweet and notifies subscribers
+  const tFresh = makeTweet();
+  harness.setStoreTweet(tFresh);
+  let notified = 0;
+  harness.subscribePollUpdate('9001', () => notified++);
+  harness.setRes({
+    ok: true,
+    data: {
+      card: {
+        binding_values: {
+          choice1_count: { string_value: '5' },
           choice2_count: { string_value: '2' },
           selected_choice: { string_value: '1' },
         },
@@ -1487,8 +1508,10 @@ test('pre-release audit regressions: poll account binding & strict response vali
   });
   const r5 = await harness.votePoll(t1, 1, { expectedAccountUid: '11', expectedAccountGen: 1 });
   assert.equal(r5.ok, true);
+  assert.equal(tFresh.poll.selectedChoiceIndex, 1);
+  assert.equal(tFresh.poll.choices[0].count, 5);
   assert.equal(t1.poll.selectedChoiceIndex, 1);
-  assert.equal(t1.poll.choices[0].count, 2);
+  assert.equal(notified, 1);
 });
 
 test('pre-release audit regressions: Community Notes URL security, trim-safe entities, legacy fallback & multi-lang Relay (P2-02, P2-07, P2-08)', () => {
@@ -1724,9 +1747,19 @@ test('pre-release audit regressions: mutation A-B/A-B-A isolation, card contentS
     const hasGraphqlErrors = (j) => Boolean(j && Array.isArray(j.errors) && j.errors.length > 0);
     const isIdempotentViewerError = () => false;
     const clonePageDataToSandbox = (x) => x;
-    const parseGqlRequestVariables = (u, b) => { try { return JSON.parse(b).variables; } catch (_) { return null; } };
-    const parseSingleTweetModel = (tw) => ({ tweetId: tw.rest_id, authorId: tw.author_id });
-    const markRecentCreatedTweetId = () => {};
+    const location = { origin: 'https://x.com' };
+    ${region('  function parseGqlVariablesFromUrl(', '  function isPromotedTimelineEntry(')}
+    const parseSingleTweetModel = (tw) => ({
+      tweetId: tw.rest_id,
+      authorUid: String(tw.core?.user_results?.result?.rest_id || tw.author_uid || ''),
+      inReplyToScreenName: String(
+        tw.legacy?.in_reply_to_screen_name ||
+          tw.reply_to_user_results?.result?.core?.screen_name ||
+          ''
+      ),
+    });
+    const recentCreated = [];
+    const markRecentCreatedTweetId = (id) => recentCreated.push(id);
     const normalizeLegacyTweetToMasonry = (m) => ({ entry: { key: 'e-' + m.tweetId, tweetId: m.tweetId }, tweet: { id: m.tweetId } });
     const insertBatch = (sess, arr) => { sess.entries.unshift(...arr.map((n) => n.entry)); };
     const pushTimelineSessionToStore = () => {};
@@ -1766,6 +1799,7 @@ test('pre-release audit regressions: mutation A-B/A-B-A isolation, card contentS
     return {
       observeMutationResponse,
       reconciled,
+      recentCreated,
       sessB,
       sessHome,
       setEnv(u, g) { currentUid = u; currentGen = g; },
@@ -1791,7 +1825,7 @@ test('pre-release audit regressions: mutation A-B/A-B-A isolation, card contentS
   assert.equal(mutApi.reconciled[0].advanceRevision, true);
   assert.equal(mutApi.sessB.entries.length, 0);
 
-  // CreateTweet with missing sendBody but legacy.in_reply_to_status_id_str MUST NOT insert into Home
+  // R2 P2-01: CreateTweet authored by 11 while active is 22 MUST be rejected (and NOT marked recent)
   const createUrl = 'https://x.com/i/api/graphql/xyz/CreateTweet';
   mutApi.observeMutationResponse(
     createUrl,
@@ -1799,7 +1833,30 @@ test('pre-release audit regressions: mutation A-B/A-B-A isolation, card contentS
       data: {
         create_tweet: {
           tweet_results: {
-            result: { rest_id: '777', author_id: '22', legacy: { in_reply_to_status_id_str: '123' } },
+            result: { rest_id: '776', core: { user_results: { result: { rest_id: '11' } } }, legacy: {} },
+          },
+        },
+      },
+    }),
+    JSON.stringify({ variables: { tweet_text: 'wrong author' } }),
+    { accountUid: '22', accountGen: 1 }
+  );
+  assert.equal(mutApi.sessHome.entries.length, 0);
+  assert.equal(mutApi.recentCreated.length, 0);
+
+  // R2 P2-02: Reply via reply_to_user_results with empty sendBody MUST NOT insert OR markRecentCreatedTweetId
+  mutApi.observeMutationResponse(
+    createUrl,
+    JSON.stringify({
+      data: {
+        create_tweet: {
+          tweet_results: {
+            result: {
+              rest_id: '777',
+              core: { user_results: { result: { rest_id: '22' } } },
+              reply_to_user_results: { result: { core: { screen_name: 'alice' } } },
+              legacy: {},
+            },
           },
         },
       },
@@ -1808,8 +1865,27 @@ test('pre-release audit regressions: mutation A-B/A-B-A isolation, card contentS
     { accountUid: '22', accountGen: 1 }
   );
   assert.equal(mutApi.sessHome.entries.length, 0);
+  assert.equal(mutApi.recentCreated.length, 0);
 
-  // P1-03: computeEntryContentSig detects poll, communityNote, media, and sensitive mask changes
+  // Valid top-level post by 22 inserts and marks recent
+  mutApi.observeMutationResponse(
+    createUrl,
+    JSON.stringify({
+      data: {
+        create_tweet: {
+          tweet_results: {
+            result: { rest_id: '778', core: { user_results: { result: { rest_id: '22' } } }, legacy: {} },
+          },
+        },
+      },
+    }),
+    JSON.stringify({ variables: { tweet_text: 'hello world' } }),
+    { accountUid: '22', accountGen: 1 }
+  );
+  assert.equal(mutApi.sessHome.entries.length, 1);
+  assert.deepEqual(mutApi.recentCreated, ['778']);
+
+  // P1-03 / R2 P2-07: computeEntryContentSig detects viewsCount, CN entity URL, balancedVideoUrl, poll & mask changes
   const sigApi = new Function(`
     let allowSensitive = true;
     const canShowTweet = (tw) => (tw && tw.possiblySensitive ? allowSensitive : true);
@@ -1823,15 +1899,37 @@ test('pre-release audit regressions: mutation A-B/A-B-A isolation, card contentS
     };
   `)();
   const entry = { key: 'e1', kind: 'tweet', tweetId: '1', mediaTweetId: '1', layoutRevision: 0 };
-  sigApi.setTweet({ id: '1', text: 'hello', media: [], possiblySensitive: true, poll: { isFinal: false, selectedChoiceIndex: 0, choices: [{ index: 1, label: 'A', count: 1 }] } });
+  const baseTw = () => ({
+    id: '1',
+    text: 'hello',
+    viewsCount: 2,
+    media: [{ type: 'video', videoUrl: 'https://v/hi.mp4', balancedVideoUrl: 'https://v/mid1.mp4' }],
+    possiblySensitive: true,
+    poll: { isFinal: false, selectedChoiceIndex: 0, choices: [{ index: 1, label: 'A', count: 1 }] },
+    communityNote: {
+      noteId: 'n1',
+      text: 'See link',
+      entities: [{ fromIndex: 4, toIndex: 8, url: 'https://t.co/old', displayUrl: 'x.com/old' }],
+    },
+  });
+  sigApi.setTweet(baseTw());
   const sig1 = sigApi.computeEntryContentSig(entry);
   sigApi.setAllowSensitive(false);
-  const sigMaskChanged = sigApi.computeEntryContentSig(entry);
-  assert.notEqual(sig1, sigMaskChanged);
+  assert.notEqual(sig1, sigApi.computeEntryContentSig(entry));
   sigApi.setAllowSensitive(true);
-  sigApi.setTweet({ id: '1', text: 'hello', media: [], possiblySensitive: true, poll: { isFinal: true, selectedChoiceIndex: 1, choices: [{ index: 1, label: 'A', count: 2 }] } });
-  const sigPollChanged = sigApi.computeEntryContentSig(entry);
-  assert.notEqual(sig1, sigPollChanged);
+  sigApi.setTweet({ ...baseTw(), viewsCount: 20 });
+  assert.notEqual(sig1, sigApi.computeEntryContentSig(entry));
+  sigApi.setTweet({ ...baseTw(), media: [{ type: 'video', videoUrl: 'https://v/hi.mp4', balancedVideoUrl: 'https://v/mid2.mp4' }] });
+  assert.notEqual(sig1, sigApi.computeEntryContentSig(entry));
+  sigApi.setTweet({
+    ...baseTw(),
+    communityNote: {
+      noteId: 'n1',
+      text: 'See link',
+      entities: [{ fromIndex: 4, toIndex: 8, url: 'https://t.co/new', displayUrl: 'x.com/new' }],
+    },
+  });
+  assert.notEqual(sig1, sigApi.computeEntryContentSig(entry));
 
   // P2-03: collectImpressionRecordsForCard only reports displayed first+last tweets for >3-tweet threads
   const impApi = new Function(`
@@ -1863,4 +1961,195 @@ test('pre-release audit regressions: mutation A-B/A-B-A isolation, card contentS
     position: 0,
   });
   assert.deepEqual(recs.map((r) => r.tweetId), ['1', '4']);
+});
+
+test('round-2 audit regressions: real buildThreadAggregateNorm focal removal, persistent mute filter, seenResponseOk, Relay middle replace, visSig, and shared poll ticker (R2 P1-03, P2-03, P2-04, P2-05, P2-06, P2-08, P3-01)', () => {
+  // 1. R2 P1-03 + P2-05 + P2-06: Use REAL buildThreadAggregateNorm, removeEntryIdsFromSession, filterNormForDismissals, mergeEntryRecords
+  const realThreadApi = new Function(`
+    const state = { config: { enableMasonryFeed: true }, uid: '11' };
+    const location = new URL('https://x.com/home');
+    const getLoggedInUserId = () => state.uid, t = (s) => s, showToast = () => {};
+    const isInlineLikesViewRequested = () => false, parseProfileRoute = () => null;
+    const getAccountCooldownUntil = () => 0;
+    const store = { getAccountUid: () => '11', reconcile: () => {}, revision: () => 0 };
+    const MAX_CACHED_SESSIONS = 5;
+    const collectNormTweetIds = (norm) => norm?.entry?.threadTweetIds?.length ? norm.entry.threadTweetIds.map(String) : norm?.tweet?.id ? [String(norm.tweet.id)] : [];
+    const appendNormTweetsAndViewers = (sess, norm) => { sess.tweets.push(...(norm.extraTweets || [norm.tweet])); };
+    const insertBatch = () => {};
+    const syncNewPostsNotice = () => {};
+    const scheduleScan = () => {};
+    const syncTimelinePage = () => {};
+    const compareNumericIdAsc = (a, b) => (a.length !== b.length ? a.length - b.length : a < b ? -1 : a > b ? 1 : 0);
+    ${region('  function buildThreadAggregateNorm(', '  function normalizeFeedbackAction(')}
+    ${region('    const timelineSessions = new Map()', '    const actions = createMasonryActions(')}
+    ${region('    const mergeEntryRecords =', '    const mergeExistingSessionEntry =')}
+    return {
+      buildThreadAggregateNorm,
+      removeEntryIdsFromSession,
+      markAuthorMuted,
+      unmarkAuthorMuted,
+      filterNormForDismissals,
+      mergeEntryRecords,
+    };
+  `)();
+
+  const mkNorm = (id, authorId, authorHandle = 'u' + authorId, hasMedia = false) => ({
+    entry: {
+      key: `k:${id}`,
+      kind: 'tweet',
+      tweetId: id,
+      mediaTweetId: id,
+      nativeEntryId: `child-${id}`,
+      retweetingTweetId: '',
+      suggestionDetails: { suggestion_type: `sug-${id}` },
+      sortIndex: id,
+    },
+    tweet: { id, authorId, authorHandle, media: hasMedia ? [{ type: 'photo' }] : [] },
+    viewer: { id },
+  });
+
+  const agg = realThreadApi.buildThreadAggregateNorm(
+    [mkNorm('1', 'A', 'authora'), mkNorm('2', 'B', 'authorb'), mkNorm('3', 'B', 'authorb')],
+    'module-1',
+    '100',
+    'tl:home:for_you:11'
+  );
+  // Real aggregate inherits focal nativeEntryId='child-3' alongside moduleId='module-1'
+  assert.equal(agg.entry.moduleId, 'module-1');
+  assert.equal(agg.entry.nativeEntryId, 'child-3');
+
+  // Removing focal child-3 MUST prune only 3 (keeping [1, 2]) and update top-level nativeEntryId to child-2!
+  const sess1 = { entries: [agg.entry], entryByKey: new Map([[agg.entry.key, agg.entry]]), tweets: agg.extraTweets, pendingTopItems: [], orderVersion: 0 };
+  assert.equal(realThreadApi.removeEntryIdsFromSession(sess1, new Set(['child-3'])), true);
+  assert.equal(sess1.entries.length, 1);
+  assert.deepEqual(sess1.entries[0].threadTweetIds, ['1', '2']);
+  assert.equal(sess1.entries[0].tweetId, '2');
+  assert.equal(sess1.entries[0].nativeEntryId, 'child-2');
+  assert.equal(sess1.entries[0].suggestionDetails.suggestion_type, 'sug-2');
+
+  // Removing middle child-2 leaves [1, 3]
+  const sessMid = { entries: [agg.entry], entryByKey: new Map([[agg.entry.key, agg.entry]]), tweets: agg.extraTweets, pendingTopItems: [], orderVersion: 0 };
+  assert.equal(realThreadApi.removeEntryIdsFromSession(sessMid, new Set(['child-2'])), true);
+  assert.deepEqual(sessMid.entries[0].threadTweetIds, ['1', '3']);
+
+  // Removing module-1 deletes the entire thread
+  const sessMod = { entries: [agg.entry], entryByKey: new Map([[agg.entry.key, agg.entry]]), tweets: agg.extraTweets, pendingTopItems: [], orderVersion: 0 };
+  assert.equal(realThreadApi.removeEntryIdsFromSession(sessMod, new Set(['module-1'])), true);
+  assert.equal(sessMod.entries.length, 0);
+
+  // R2 P2-05: Muting author A prevents member 1 from resurrecting when growing thread [1, 2, 3, 4] arrives
+  realThreadApi.markAuthorMuted('11', 'A');
+  const filteredInitial = realThreadApi.filterNormForDismissals('home:for_you:11', agg);
+  assert.deepEqual(filteredInitial.entry.threadTweetIds, ['2', '3']);
+  const growingAgg = realThreadApi.buildThreadAggregateNorm(
+    [mkNorm('1', 'A', 'authora'), mkNorm('2', 'B', 'authorb'), mkNorm('3', 'B', 'authorb'), mkNorm('4', 'B', 'authorb')],
+    'module-1',
+    '101',
+    'tl:home:for_you:11'
+  );
+  const filteredGrowing = realThreadApi.filterNormForDismissals('home:for_you:11', growingAgg);
+  const mergedAfterMute = realThreadApi.mergeEntryRecords(filteredInitial.entry, filteredGrowing.entry);
+  assert.deepEqual(mergedAfterMute.threadTweetIds, ['2', '3', '4']);
+  // Author A's own profile page remains intact while muted
+  const profileKeep = realThreadApi.filterNormForDismissals('profile_posts:authora:11', mkNorm('1', 'A', 'authora'));
+  assert.ok(profileKeep);
+  // Unmuting author A lifts filter
+  realThreadApi.unmarkAuthorMuted('11', 'A');
+  assert.ok(realThreadApi.filterNormForDismissals('home:for_you:11', mkNorm('1', 'A', 'authora')));
+
+  // 2. R2 P2-03: Exact seenResponseOk validation rejects empty/null/{}/partial-error and accepts valid HomeTimeline
+  const seenCheckRegion = region('                    if (meta.injectedSeenIds) {', '                    // Snapshot rate-limit headers');
+  const evalSeenOk = new Function('status', 'responseType', 'responseText', 'response', `
+    const meta = { injectedSeenIds: ['1'] };
+    const clonePageDataToSandbox = (x) => x;
+    const hasGraphqlErrors = (j) => Boolean(j && Array.isArray(j.errors) && j.errors.length > 0);
+    const ctx = { responseType, responseText, response };
+    (function() {
+      ${seenCheckRegion}
+    }).call(ctx);
+    return meta.seenResponseOk;
+  `);
+  assert.equal(evalSeenOk(200, 'text', '', null), false);
+  assert.equal(evalSeenOk(200, 'text', 'null', null), false);
+  assert.equal(evalSeenOk(200, 'text', '{}', null), false);
+  assert.equal(evalSeenOk(200, 'text', JSON.stringify({ errors: [{ message: 'err' }], data: { home: {} } }), null), false);
+  assert.equal(evalSeenOk(200, 'text', JSON.stringify({ errors: [{ message: 'err' }] }), null), false);
+  assert.equal(
+    evalSeenOk(200, 'text', JSON.stringify({ data: { home: { home_timeline_urt: { instructions: [] } } } }), null),
+    true
+  );
+
+  // 3. R2 P2-04: Relay middle same-length replacement [a,b,c] -> [a,d,c] sets shouldReadRelay = true
+  const shouldReadRegion = region('        let hasUnseenRelayRef = false;', '        if (shouldReadRelay) {');
+  const evalShouldRead = new Function('sess', 'relay', 'curRefs', `
+    const forceReplaceSession = false;
+    const curClearedLen = 0;
+    const curFirstRef = curRefs[0] || '';
+    const curLastRef = curRefs[curRefs.length - 1] || '';
+    const relayMeasure = { contentCount: 3, moduleItemsCount: 0 };
+    ${shouldReadRegion}
+    return shouldReadRelay;
+  `);
+  assert.equal(
+    evalShouldRead(
+      {
+        loading: false,
+        homeRefresh: '',
+        reachedEnd: false,
+        relayClearedCount: 0,
+        relayFirstRef: 'a',
+        relayLastRef: 'c',
+        relayContentCount: 3,
+        relayModuleItemsCount: 0,
+        relayRefs: new Set(['a', 'b', 'c']),
+        bottomCursor: 'bot',
+        topCursor: 'top',
+      },
+      { record: { bottom_cursor: 'bot', top_cursor: 'top' } },
+      ['a', 'd', 'c']
+    ),
+    true
+  );
+
+  // 4. R2 P2-08: getCardVisibilitySig distinguishes growing threads under the same entryKey
+  const visSigApi = new Function(`
+    const store = { getEntry: () => null };
+    ${region('    const getCardVisibilitySig =', '    const finishCardVisibility =')}
+    return { getCardVisibilitySig };
+  `)();
+  const sA = visSigApi.getCardVisibilitySig('th:1', { kind: 'thread', tweetId: '2', threadTweetIds: ['1', '2'] });
+  const sB = visSigApi.getCardVisibilitySig('th:1', { kind: 'thread', tweetId: '3', threadTweetIds: ['1', '2', '3'] });
+  assert.notEqual(sA, sB);
+
+  // 5. R2 P3-01: Shared poll ticker refreshes BOTH feed and lightbox views sharing the same poll object upon expiry
+  const tickerApi = new Function(`
+    let tickFn = null;
+    let cleared = 0;
+    const setInterval = (fn) => { tickFn = fn; return 1; };
+    const clearInterval = () => { cleared++; tickFn = null; };
+    const formatPollRemaining = () => 'final';
+    ${region('    const activeLivePolls = new Set();', '    const buildPollCard =')}
+    return { activeLivePolls, ensureLivePollTicker, runTick: () => tickFn && tickFn(), getCleared: () => cleared };
+  `)();
+  const sharedPoll = { isFinal: false, endAtMs: Date.now() - 1000 };
+  const refreshed = [];
+  tickerApi.activeLivePolls.add({
+    box: { isConnected: true },
+    poll: sharedPoll,
+    getPoll: () => sharedPoll,
+    renderPollState: () => refreshed.push('feed'),
+    renderedFinal: false,
+  });
+  tickerApi.activeLivePolls.add({
+    box: { isConnected: true },
+    poll: sharedPoll,
+    getPoll: () => sharedPoll,
+    renderPollState: () => refreshed.push('lightbox'),
+    renderedFinal: false,
+  });
+  tickerApi.ensureLivePollTicker();
+  tickerApi.runTick();
+  assert.deepEqual(refreshed, ['feed', 'lightbox']);
+  assert.equal(tickerApi.activeLivePolls.size, 0);
+  assert.equal(tickerApi.getCleared(), 1);
 });

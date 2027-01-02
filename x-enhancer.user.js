@@ -5761,6 +5761,7 @@
       if (!isTrustedXApiUrl(urlStr)) return '';
       if (NATIVE_FOLLOW_WRITE_RE.test(urlStr)) return 'follow_write';
       if (NATIVE_BLOCK_WRITE_RE.test(urlStr)) return 'block_write';
+      if (/\/1\.1\/mutes\/users\/(?:create|destroy)\.json(?:[?#]|$)/i.test(urlStr)) return 'mute_write';
       return '';
     }
     if (hasM3u8 && VIDEO_M3U8_RE.test(urlStr)) return 'm3u8';
@@ -6090,7 +6091,8 @@
               meta &&
               (meta.kind === 'profile_gql' ||
                 meta.kind === 'explore_page' ||
-                meta.kind === 'other_gql')
+                meta.kind === 'other_gql' ||
+                meta.kind === 'mute_write')
             ) {
               meta.sendBody = serializeRequestBodySafe(body);
               const sendAccountUid = getLoggedInUserId();
@@ -6221,10 +6223,12 @@
                           }
                           const homeObj =
                             parsedSeen && typeof parsedSeen === 'object' ? parsedSeen.data?.home : null;
+                          const tlObj =
+                            homeObj && typeof homeObj === 'object'
+                              ? homeObj.home_timeline_urt || homeObj.homeTimelineUrt || homeObj.timeline || null
+                              : null;
                           const hasValidHomeTimeline = Boolean(
-                            homeObj &&
-                              typeof homeObj === 'object' &&
-                              (homeObj.home_timeline_urt || homeObj.homeTimelineUrt || homeObj.timeline)
+                            tlObj && typeof tlObj === 'object' && Array.isArray(tlObj.instructions)
                           );
                           if (hasValidHomeTimeline && !hasGraphqlErrors(parsedSeen)) {
                             seenOk = true;
@@ -6345,7 +6349,7 @@
               if (
                 rt === 'json' &&
                 !meta.masonryMutObserved &&
-                (meta.kind === 'profile_gql' || meta.kind === 'other_gql') &&
+                (meta.kind === 'profile_gql' || meta.kind === 'other_gql' || meta.kind === 'mute_write') &&
                 (Number(this.status) || 0) >= 200 &&
                 (Number(this.status) || 0) < 400 &&
                 raw &&
@@ -6422,7 +6426,7 @@
             }
             if (
               !meta.masonryMutObserved &&
-              (meta.kind === 'profile_gql' || meta.kind === 'other_gql') &&
+              (meta.kind === 'profile_gql' || meta.kind === 'other_gql' || meta.kind === 'mute_write') &&
               typeof masonryFeature !== 'undefined' &&
               masonryFeature &&
               typeof masonryFeature.wantsObserveMutationUrl === 'function' &&
@@ -6504,7 +6508,7 @@
             if (init && init.body !== undefined) {
               sendBody = serializeRequestBodySafe(init.body);
             } else if (
-              isGqlKind &&
+              (isGqlKind || kind === 'mute_write') &&
               reqMethod !== 'GET' &&
               reqMethod !== 'HEAD' &&
               input &&
@@ -6552,7 +6556,7 @@
             masonryFeature &&
             masonryFeature.wantsObserveGqlUrl(urlStr);
           const masonryMutWanted =
-            (kind === 'profile_gql' || kind === 'other_gql') &&
+            (kind === 'profile_gql' || kind === 'other_gql' || kind === 'mute_write') &&
             typeof masonryFeature !== 'undefined' &&
             masonryFeature &&
             typeof masonryFeature.wantsObserveMutationUrl === 'function' &&
@@ -38767,7 +38771,78 @@
     const mediaOrderByKey = new Map();
     const tweetsById = new Map();
     const viewerById = new Map();
+    const confirmedPollsByKey = new Map(); // `${accountUid}|${tweetId}` -> { cardUri, selectedChoiceIndex, isFinal, counts }
     const listeners = new Set();
+
+    const applyPollConfirmationRecord = (pollObj, rec) => {
+      if (!pollObj || !rec || !Array.isArray(pollObj.choices)) return false;
+      if (rec.cardUri && pollObj.cardUri && String(pollObj.cardUri) !== String(rec.cardUri)) return false;
+      let changed = false;
+      if (rec.counts instanceof Map) {
+        for (let i = 0; i < pollObj.choices.length; i++) {
+          const ch = pollObj.choices[i];
+          if (!rec.counts.has(ch.index)) continue;
+          const nextC = rec.counts.get(ch.index);
+          if (typeof nextC === 'number' && Number.isFinite(nextC) && nextC > (Number(ch.count) || 0)) {
+            ch.count = nextC;
+            changed = true;
+          }
+        }
+      }
+      if (rec.selectedChoiceIndex > 0 && !(pollObj.selectedChoiceIndex > 0)) {
+        pollObj.selectedChoiceIndex = rec.selectedChoiceIndex;
+        changed = true;
+      }
+      if (rec.isFinal && !pollObj.isFinal) {
+        pollObj.isFinal = true;
+        changed = true;
+      }
+      return changed;
+    };
+
+    const applyConfirmedPollsToTweet = (tw, acctUid) => {
+      if (!tw || !acctUid || confirmedPollsByKey.size === 0) return;
+      if (tw.poll && tw.id) {
+        const rec = confirmedPollsByKey.get(`${acctUid}|${tw.id}`);
+        if (rec) applyPollConfirmationRecord(tw.poll, rec);
+      }
+      if (tw.quoted && tw.quoted.poll && tw.quoted.id) {
+        const qRec = confirmedPollsByKey.get(`${acctUid}|${tw.quoted.id}`);
+        if (qRec) applyPollConfirmationRecord(tw.quoted.poll, qRec);
+      }
+    };
+
+    const recordConfirmedPoll = (acctUid, tweetId, { cardUri = '', selectedChoiceIndex = 0, isFinal = false, counts = null } = {}) => {
+      const uid = String(acctUid || '').trim();
+      const tid = String(tweetId || '').trim();
+      if (!uid || !tid) return;
+      const key = `${uid}|${tid}`;
+      const prev = confirmedPollsByKey.get(key);
+      const mergedCounts = new Map(prev && prev.counts instanceof Map ? prev.counts : []);
+      if (counts instanceof Map) {
+        for (const [k, v] of counts.entries()) {
+          if (typeof v === 'number' && Number.isFinite(v)) mergedCounts.set(k, v);
+        }
+      }
+      const rec = {
+        cardUri: String(cardUri || prev?.cardUri || ''),
+        selectedChoiceIndex: selectedChoiceIndex > 0 ? selectedChoiceIndex : prev?.selectedChoiceIndex || 0,
+        isFinal: Boolean(isFinal || prev?.isFinal),
+        counts: mergedCounts,
+      };
+      if (confirmedPollsByKey.size >= 300 && !confirmedPollsByKey.has(key)) {
+        const oldest = confirmedPollsByKey.keys().next().value;
+        if (oldest !== undefined) confirmedPollsByKey.delete(oldest);
+      }
+      confirmedPollsByKey.set(key, rec);
+      if (uid === accountUid) {
+        for (const tw of tweetsById.values()) {
+          applyConfirmedPollsToTweet(tw, uid);
+        }
+      }
+    };
+
+    const clearConfirmedPolls = () => confirmedPollsByKey.clear();
     let meta = {
       bottomCursor: '',
       reachedEnd: false,
@@ -38884,6 +38959,7 @@
       mediaOrderByKey.clear();
       tweetsById.clear();
       viewerById.clear();
+      confirmedPollsByKey.clear();
       meta = { bottomCursor: '', reachedEnd: false, loading: false, error: '', errorKind: '', homeRefresh: '' };
       version++;
       emit({ type: 'reset', version, feedKey, accountUid });
@@ -38974,6 +39050,7 @@
         tweetsById.clear();
         if (acctChanged) {
           viewerById.clear();
+          confirmedPollsByKey.clear();
         } else if (viewerById.size > 400) {
           for (const [vid, vst] of viewerById.entries()) {
             if (!vst || !Object.keys(vst.actions).length) viewerById.delete(vid);
@@ -39001,6 +39078,7 @@
         if (prevTw && prevTw.feedbackAction && !tw.feedbackAction) {
           tw.feedbackAction = prevTw.feedbackAction;
         }
+        applyConfirmedPollsToTweet(tw, accountUid);
         tweetsById.set(tw.id, tw);
       }
 
@@ -39169,6 +39247,8 @@
       syncSnapshot,
       setViewerState,
       reconcile,
+      recordConfirmedPoll,
+      clearConfirmedPolls,
       revision: () => revision,
       getFeedKey: () => feedKey,
       getAccountUid: () => accountUid,
@@ -40871,7 +40951,7 @@
     return matches.size === 1 ? matches.values().next().value : null;
   }
 
-  function createMasonryActions({ store, getSpaContext, getActionContext, onDismissTweet, onUndoDismissTweet, onBeforeOverlay = null }) {
+  function createMasonryActions({ store, getSpaContext, getActionContext, onDismissTweet, onUndoDismissTweet, onPollConfirmed = null, onBeforeOverlay = null }) {
     const queue = createViewerQueue(store, sendViewerIntent);
     const inFlightFeedbackKeys = new Set();
     let activePopoverCleanup = null;
@@ -41852,6 +41932,11 @@
       const resolveLiveTweet = () =>
         (tweetId && typeof store?.getTweet === 'function' ? store.getTweet(tweetId) : null) || targetTweet;
       const initialLive = resolveLiveTweet();
+      const callerCardUri = String(targetTweet?.poll?.cardUri || '');
+      const liveCardUri = String(initialLive?.poll?.cardUri || '');
+      if (callerCardUri && liveCardUri && callerCardUri !== liveCardUri) {
+        return { ok: false };
+      }
       const poll = (initialLive && initialLive.poll) || (targetTweet && targetTweet.poll);
       const idx = Number(choiceIndex);
       if (!tweetId || !poll || !Array.isArray(poll.choices) || !Number.isInteger(idx) || idx < 1 || idx > poll.choices.length) {
@@ -41954,6 +42039,22 @@
         if (poll !== latestPoll) applyPollResult(poll);
         if (targetTweet && targetTweet.poll && targetTweet.poll !== latestPoll && targetTweet.poll !== poll) {
           applyPollResult(targetTweet.poll);
+        }
+        const confirmedPayload = {
+          accountUid: uid,
+          tweetId,
+          cardUri: expectedCardUri,
+          selectedChoiceIndex: hasValidSel ? selVal : 0,
+          isFinal: serverFinal,
+          counts: nextCounts,
+        };
+        if (typeof store?.recordConfirmedPoll === 'function') {
+          store.recordConfirmedPoll(uid, tweetId, confirmedPayload);
+        }
+        if (typeof onPollConfirmed === 'function') {
+          try {
+            onPollConfirmed(confirmedPayload);
+          } catch (_) {}
         }
         notifyPollUpdated(tweetId);
         return { ok: true, poll: latestPoll || poll, ended: Boolean(!hasValidSel && serverFinal) };
@@ -44215,7 +44316,12 @@
             }
             if (tweet.quoted.poll) {
               const qPollEl = buildPollCard(tweet.quoted, { compact: true });
-              if (qPollEl) q.appendChild(qPollEl);
+              if (qPollEl) {
+                if (typeof opts.registerCleanup === 'function' && typeof qPollEl._xenhDestroy === 'function') {
+                  opts.registerCleanup(qPollEl._xenhDestroy);
+                }
+                q.appendChild(qPollEl);
+              }
             }
             if (tweet.quoted.communityNote) {
               const qCnEl = buildCommunityNoteBox(tweet.quoted, navigate, { inQuote: true });
@@ -46403,6 +46509,7 @@
           cardRenderer.buildQuote(tweet, navigateAndClose, true, {
             entryKey: currentEntryKey,
             registerTextBlock: (tb) => tb && sessionCleanups.push(tb.destroy),
+            registerCleanup: (fn) => typeof fn === 'function' && sessionCleanups.push(fn),
           })
         );
       }
@@ -46824,6 +46931,11 @@
                   if (!tb) return;
                   if (registerCleanup) registerCleanup(tb.destroy);
                   else sessionCleanups.push(tb.destroy);
+                },
+                registerCleanup: (fn) => {
+                  if (typeof fn !== 'function') return;
+                  if (registerCleanup) registerCleanup(fn);
+                  else sessionCleanups.push(fn);
                 },
               })
             );
@@ -47919,7 +48031,7 @@
       }, 120);
     };
 
-    const computeTweetContentSig = (tw) => {
+    const computeTweetContentSig = (tw, depth = 0) => {
       if (!tw) return '';
       const vis = tw.visibility;
       const mediaSig = Array.isArray(tw.media)
@@ -47950,26 +48062,7 @@
       const cardSig = card ? `${card.url || ''}|${card.title || ''}|${card.imgUrl || ''}|${card.thumb || ''}` : '';
       const tr = tw.translation;
       const trSig = tr ? `${tr.text || ''}|${tr.targetLang || ''}` : '';
-      const q = tw.quoted;
-      const qCnEntSig =
-        q && q.communityNote && Array.isArray(q.communityNote.entities)
-          ? q.communityNote.entities
-              .map((e) => `${e?.fromIndex ?? ''}:${e?.toIndex ?? ''}:${e?.url || ''}:${e?.displayUrl || ''}:${e?.screenName || ''}`)
-              .join(',')
-          : '';
-      const qSig = q
-        ? `${q.id || ''}|${q.text || ''}|${canShowTweet(q) ? 1 : 0}|${q.authorProtected ? 1 : 0}|${q.possiblySensitive ? 1 : 0}|${q.viewsCount ?? ''}|${
-            Array.isArray(q.media)
-              ? q.media.map((m) => `${m?.type || ''}|${m?.displayUrl || ''}|${m?.poster || ''}|${m?.videoUrl || ''}|${m?.balancedVideoUrl || ''}`).join(',')
-              : ''
-          }|${
-            q.poll
-              ? `${q.poll.isFinal ? 1 : 0}:${q.poll.selectedChoiceIndex || 0}:${(q.poll.choices || [])
-                  .map((c) => `${c.label}:${c.count}`)
-                  .join(',')}`
-              : ''
-          }|${q.communityNote ? `${q.communityNote.noteId || ''}:${q.communityNote.text || ''}:${qCnEntSig}` : ''}`
-        : '';
+      const qSig = depth < 1 && tw.quoted ? computeTweetContentSig(tw.quoted, depth + 1) : '';
       return [
         tw.id || '',
         tw.text || '',
@@ -50406,9 +50499,13 @@
     if (authorId) item.author_id = authorId;
     const sortIdx = String((metaOverride && metaOverride.sortIndex) || (entry && entry.sortIndex) || '');
     if (sortIdx) item.sort_index = sortIdx;
-    const rtId = String((metaOverride && metaOverride.retweetingTweetId) || (entry && entry.retweetingTweetId) || '');
+    const rtId = metaOverride
+      ? String(metaOverride.retweetingTweetId || '')
+      : String((entry && entry.retweetingTweetId) || '');
     if (rtId && rtId !== tid) item.retweeting_tweet_id = rtId;
-    const sd = (metaOverride && metaOverride.suggestionDetails) || (entry && entry.suggestionDetails) || null;
+    const sd = metaOverride
+      ? (metaOverride.suggestionDetails || null)
+      : ((entry && entry.suggestionDetails) || null);
     if (sd && (sd.controller_data || sd.suggestion_type)) {
       item.suggestion_details = {
         ...(sd.controller_data ? { controller_data: sd.controller_data } : {}),
@@ -50932,13 +51029,27 @@
   // and single-module media feeds growing in place are never prematurely marked reachedEnd.
   function measureRelayTimelineState(source, refs, prev = null) {
     if (!source || !refs) {
-      return { refsLen: 0, lastRef: '', contentCount: 0, moduleRefs: [], moduleItemsCount: 0 };
+      return { refsLen: 0, lastRef: '', prevRefsSnapshot: [], contentCount: 0, moduleRefs: [], moduleItemsCount: 0 };
     }
     const len = refs.length;
-    const canIncremental =
-      Boolean(prev) &&
-      len >= prev.refsLen &&
-      (prev.refsLen === 0 || refs[prev.refsLen - 1] === prev.lastRef);
+    let prefixIntact = false;
+    if (prev && len >= prev.refsLen) {
+      if (prev.refsLen === 0) {
+        prefixIntact = true;
+      } else if (refs[prev.refsLen - 1] === prev.lastRef) {
+        const snap = Array.isArray(prev.prevRefsSnapshot) ? prev.prevRefsSnapshot : null;
+        if (snap && snap.length === prev.refsLen) {
+          prefixIntact = true;
+          for (let i = 0; i < prev.refsLen; i++) {
+            if (refs[i] !== snap[i]) {
+              prefixIntact = false;
+              break;
+            }
+          }
+        }
+      }
+    }
+    const canIncremental = prefixIntact;
     let contentCount = canIncremental ? prev.contentCount : 0;
     const moduleRefs = canIncremental ? prev.moduleRefs.slice() : [];
     const startIdx = canIncremental ? prev.refsLen : 0;
@@ -50961,6 +51072,7 @@
     return {
       refsLen: len,
       lastRef: len > 0 ? refs[len - 1] : '',
+      prevRefsSnapshot: Array.from(refs),
       contentCount,
       moduleRefs,
       moduleItemsCount,
@@ -51458,7 +51570,8 @@
     const timelineSessions = new Map(); // feedKey -> sessionObj (LRU)
     const dismissedTweetIdsByFeed = new Map(); // feedKey -> Set<tweetId> (bounded)
     const deletedTweetIds = new Set(); // account-scoped deleted tweet IDs
-    const mutedAuthorIdsByAccount = new Map(); // accountUid -> Set<authorId>
+    const mutedAuthorIdsByAccount = new Map(); // accountUid -> Map<authorId, mutedAtMs>
+    const MUTE_RECONCILE_GRACE_MS = 15_000;
     const MAX_DISMISSED_PER_FEED = 400;
     const resolveAccountUidForFeed = (feedKey) => {
       const sess = feedKey ? timelineSessions.get(feedKey) : null;
@@ -51471,30 +51584,40 @@
       }
       return String(getLoggedInUserId() || '');
     };
-    const markAuthorMuted = (accountUid, authorId) => {
+    const markAuthorMuted = (accountUid, authorId, mutedAtMs = Date.now()) => {
       const uid = String(accountUid || '').trim();
       const aid = String(authorId || '').trim();
       if (!uid || !aid) return;
-      let set = mutedAuthorIdsByAccount.get(uid);
-      if (!set) {
-        set = new Set();
-        mutedAuthorIdsByAccount.set(uid, set);
+      let map = mutedAuthorIdsByAccount.get(uid);
+      if (!map) {
+        map = new Map();
+        mutedAuthorIdsByAccount.set(uid, map);
       }
-      set.add(aid);
+      map.set(aid, Number(mutedAtMs) || Date.now());
     };
     const unmarkAuthorMuted = (accountUid, authorId) => {
       const uid = String(accountUid || '').trim();
       const aid = String(authorId || '').trim();
       if (!uid || !aid) return;
-      const set = mutedAuthorIdsByAccount.get(uid);
-      if (set) set.delete(aid);
+      const map = mutedAuthorIdsByAccount.get(uid);
+      if (map) {
+        map.delete(aid);
+        if (map.size === 0) mutedAuthorIdsByAccount.delete(uid);
+      }
     };
-    const isAuthorMutedForFeed = (feedKey, authorId, authorHandle = '') => {
+    const isAuthorMutedForFeed = (feedKey, authorId, authorHandle = '', authorMuting = null) => {
       const aid = String(authorId || '').trim();
       if (!aid) return false;
       const uid = resolveAccountUidForFeed(feedKey);
-      const set = uid ? mutedAuthorIdsByAccount.get(uid) : null;
-      if (!set || !set.has(aid)) return false;
+      const map = uid ? mutedAuthorIdsByAccount.get(uid) : null;
+      if (!map || !map.has(aid)) return false;
+      if (authorMuting === false) {
+        const mutedAt = map.get(aid) || 0;
+        if (Date.now() - mutedAt > MUTE_RECONCILE_GRACE_MS) {
+          unmarkAuthorMuted(uid, aid);
+          return false;
+        }
+      }
       const sess = feedKey ? timelineSessions.get(feedKey) : null;
       const fk = String(feedKey || '').toLowerCase();
       const h = String(authorHandle || '').trim().toLowerCase();
@@ -51550,7 +51673,7 @@
           const sid = String(id);
           if (isTweetDismissedForFeed(feedKey, sid)) return false;
           const tw = twMap.get(sid);
-          if (tw && isAuthorMutedForFeed(feedKey, tw.authorId, tw.authorHandle)) return false;
+          if (tw && isAuthorMutedForFeed(feedKey, tw.authorId, tw.authorHandle, tw.authorMuting)) return false;
           return true;
         });
         if (keptIds.length === norm.entry.threadTweetIds.length) return norm;
@@ -51573,7 +51696,9 @@
       }
       const tid = String((norm.tweet && norm.tweet.id) || norm.entry.tweetId || '');
       if (tid && isTweetDismissedForFeed(feedKey, tid)) return null;
-      if (norm.tweet && isAuthorMutedForFeed(feedKey, norm.tweet.authorId, norm.tweet.authorHandle)) return null;
+      if (norm.tweet && isAuthorMutedForFeed(feedKey, norm.tweet.authorId, norm.tweet.authorHandle, norm.tweet.authorMuting)) {
+        return null;
+      }
       return norm;
     };
     let failedSections = new WeakMap(); // sectionEl -> { feedKey, attempts, retryAfter }
@@ -52594,6 +52719,9 @@
       }
       const nextRev = (Number(en.layoutRevision) || 0) + 1;
       const focalMeta = nextMeta[nextMeta.length - 1];
+      const nextSuggestionDetails = focalMeta
+        ? (focalMeta.suggestionDetails ?? null)
+        : (en.suggestionDetails ?? null);
       if (normalizedIds.length === 1) {
         return {
           ...en,
@@ -52602,7 +52730,7 @@
           mediaTweetId: focalId,
           nativeEntryId: focalMeta?.nativeEntryId || `tweet-${focalId}`,
           retweetingTweetId: focalMeta?.retweetingTweetId || '',
-          suggestionDetails: focalMeta?.suggestionDetails ?? en.suggestionDetails ?? null,
+          suggestionDetails: nextSuggestionDetails,
           threadTweetIds: undefined,
           threadEntryMeta: undefined,
           layoutRevision: nextRev,
@@ -52615,14 +52743,14 @@
         mediaTweetId: nextMediaTweetId,
         nativeEntryId: focalMeta?.nativeEntryId || `tweet-${focalId}`,
         retweetingTweetId: focalMeta?.retweetingTweetId || '',
-        suggestionDetails: focalMeta?.suggestionDetails ?? en.suggestionDetails ?? null,
+        suggestionDetails: nextSuggestionDetails,
         threadTweetIds: normalizedIds,
         threadEntryMeta: nextMeta,
         layoutRevision: nextRev,
       };
     };
 
-    const removeEntryIdsFromSession = (sess, entryIdSet) => {
+    const removeEntryIdsFromSession = (sess, entryIdSet, { releaseSeenIds = false } = {}) => {
       if (!sess || !Array.isArray(sess.entries) || !entryIdSet || entryIdSet.size === 0) return false;
       const matchesWholeEntry = (en) => {
         if (!en) return false;
@@ -52655,6 +52783,7 @@
         return false;
       };
       let removed = false;
+      const releasedIds = releaseSeenIds ? [] : null;
       const twById = buildSessionTweetMap(sess);
       const nextEntries = [];
       for (let i = 0; i < sess.entries.length; i++) {
@@ -52662,12 +52791,25 @@
         if (!en) continue;
         if (matchesWholeEntry(en)) {
           removed = true;
+          if (releasedIds) {
+            if (Array.isArray(en.threadTweetIds)) {
+              for (const id of en.threadTweetIds) releasedIds.push(String(id));
+            } else if (en.tweetId) {
+              releasedIds.push(String(en.tweetId));
+            }
+          }
           continue;
         }
         if (en.kind === 'thread' && Array.isArray(en.threadTweetIds) && en.threadTweetIds.length > 0) {
           const keptIds = en.threadTweetIds.filter((id) => !isThreadMemberRemoved(en, id));
           if (keptIds.length !== en.threadTweetIds.length) {
             removed = true;
+            if (releasedIds) {
+              const keptSet = new Set(keptIds.map(String));
+              for (const id of en.threadTweetIds) {
+                if (!keptSet.has(String(id))) releasedIds.push(String(id));
+              }
+            }
             if (keptIds.length > 0) {
               const rebuilt = rebuildPrunedThreadEntry(en, keptIds, twById);
               if (rebuilt) nextEntries.push(rebuilt);
@@ -52730,14 +52872,61 @@
             if (nextEntries[i] && nextEntries[i].key) sess.entryByKey.set(nextEntries[i].key, nextEntries[i]);
           }
         }
+        if (releasedIds && releasedIds.length > 0 && sess.seenIds instanceof Set) {
+          for (let ri = 0; ri < releasedIds.length; ri++) {
+            sess.seenIds.delete(releasedIds[ri]);
+          }
+        }
         sess.orderVersion = (sess.orderVersion || 0) + 1;
       }
       sess.updatedAt = Date.now();
       return removed;
     };
 
+    const syncConfirmedPollAcrossSessions = ({ accountUid, tweetId, cardUri = '', selectedChoiceIndex = 0, isFinal = false, counts = null } = {}) => {
+      const uid = String(accountUid || '').trim();
+      const tid = String(tweetId || '').trim();
+      if (!tid) return;
+      const patchPollObj = (p) => {
+        if (!p || !Array.isArray(p.choices)) return;
+        if (cardUri && p.cardUri && String(p.cardUri) !== String(cardUri)) return;
+        if (counts instanceof Map) {
+          for (let i = 0; i < p.choices.length; i++) {
+            const ch = p.choices[i];
+            if (counts.has(ch.index)) {
+              ch.count = Math.max(Number(ch.count) || 0, Number(counts.get(ch.index)) || 0);
+            }
+          }
+        }
+        if (selectedChoiceIndex > 0) p.selectedChoiceIndex = selectedChoiceIndex;
+        if (isFinal) p.isFinal = true;
+      };
+      const patchTweet = (tw) => {
+        if (!tw) return;
+        if (String(tw.id || '') === tid && tw.poll) patchPollObj(tw.poll);
+        if (tw.quoted && String(tw.quoted.id || '') === tid && tw.quoted.poll) patchPollObj(tw.quoted.poll);
+      };
+      for (const sess of timelineSessions.values()) {
+        if (!sess || (uid && sess.accountUid && sess.accountUid !== uid)) continue;
+        if (Array.isArray(sess.tweets)) {
+          for (let i = 0; i < sess.tweets.length; i++) patchTweet(sess.tweets[i]);
+        }
+        if (Array.isArray(sess.pendingTopItems)) {
+          for (let i = 0; i < sess.pendingTopItems.length; i++) {
+            const norm = sess.pendingTopItems[i];
+            if (!norm) continue;
+            if (norm.tweet) patchTweet(norm.tweet);
+            if (Array.isArray(norm.extraTweets)) {
+              for (let k = 0; k < norm.extraTweets.length; k++) patchTweet(norm.extraTweets[k]);
+            }
+          }
+        }
+      }
+    };
+
     const actions = createMasonryActions({
       store,
+      onPollConfirmed: syncConfirmedPollAcrossSessions,
       onBeforeOverlay: () => media.pauseAll(),
       getSpaContext: () => {
         if (activeMode === 'likes' && activeLikesCtx) {
@@ -54000,9 +54189,35 @@
       return out;
     };
 
+    const reportedImpressionKeys = new Set(); // `${feedKey}|${entryId}|${tweetId}`
+    const reportedLingerKeys = new Set();
+    const reportedFlushKeys = new Set();
+    const filterUnreportedRecords = (records, seenSet, feedKey) => {
+      if (!Array.isArray(records) || records.length === 0) return [];
+      const fk = String(feedKey || '');
+      const delta = [];
+      for (let i = 0; i < records.length; i++) {
+        const rec = records[i];
+        if (!rec) continue;
+        const rk = `${fk}|${rec.entryId}|${rec.tweetId}`;
+        if (seenSet.has(rk)) continue;
+        if (seenSet.size >= 2000) {
+          const oldest = seenSet.values().next().value;
+          if (oldest !== undefined) seenSet.delete(oldest);
+        }
+        seenSet.add(rk);
+        delta.push(rec);
+      }
+      return delta;
+    };
+
     const reportHomeCardImpression = (payload) => {
       if (activeMode !== 'timeline' || !activeTimelineCtx || activeTimelineCtx.route?.kind !== 'home') return;
-      const records = collectImpressionRecordsForCard(payload);
+      const records = filterUnreportedRecords(
+        collectImpressionRecordsForCard(payload),
+        reportedImpressionKeys,
+        activeTimelineCtx.feedKey
+      );
       if (records.length === 0) return;
       const sink = findRelayImpressionSink(activeTimelineCtx.nativeSec);
       if (sink) {
@@ -54015,7 +54230,12 @@
 
     const reportHomeCardLinger = (payload) => {
       if (activeMode !== 'timeline' || !activeTimelineCtx || activeTimelineCtx.route?.kind !== 'home') return;
-      const records = collectImpressionRecordsForCard(payload);
+      const targetSet = payload?.phase === 'linger' ? reportedLingerKeys : reportedFlushKeys;
+      const records = filterUnreportedRecords(
+        collectImpressionRecordsForCard(payload),
+        targetSet,
+        activeTimelineCtx.feedKey
+      );
       if (records.length === 0) return;
       const sink = findRelayImpressionSink(activeTimelineCtx.nativeSec);
       if (sink) {
@@ -54055,6 +54275,7 @@
       const prevRefs = sess.relayRefs;
       const page = relayTimelinePage(adapter, 'tl:' + sess.feedKey, prevRefs);
       let prunedNative = false;
+      let hadMiddleReplacement = false;
       if (prevRefs && prevRefs.size > 0 && sess.entries.length > 0) {
         const curRefSet = new Set(rawRefs);
         const removedEids = new Set();
@@ -54067,7 +54288,11 @@
           }
         }
         if (removedEids.size > 0) {
-          prunedNative = removeEntryIdsFromSession(sess, removedEids);
+          prunedNative = removeEntryIdsFromSession(sess, removedEids, { releaseSeenIds: true });
+          const hasNewRef = rawRefs.some((r) => !prevRefs.has(r));
+          if (prunedNative && hasNewRef) {
+            hadMiddleReplacement = true;
+          }
         }
       }
       if (!page || (!page.items.length && !sess.entries.length && !prunedNative)) return false;
@@ -54080,8 +54305,9 @@
       sess.relayMeasure = measure;
       sess.relayContentCount = measure.contentCount;
       sess.relayModuleItemsCount = measure.moduleItemsCount;
-      const top = forceTop || Boolean(!cursor && sess.entries.length && sess.routeKind === 'home' &&
-        page.bottomCursor === sess.bottomCursor);
+      const top =
+        forceTop ||
+        Boolean(!hadMiddleReplacement && !cursor && sess.entries.length && sess.routeKind === 'home' && page.bottomCursor === sess.bottomCursor);
       if (top && page.items.length > 0 && recentCreatedTweetIds.size > 0) {
         const ownFresh = [];
         const restItems = [];
@@ -54111,7 +54337,38 @@
       }
       // Pass viewerRevision: 0 so cached Relay records never overwrite confirmed Masonry viewer actions.
       ingestParsedPayload(sess, page, cursor, { isTopPoll: top, viewerRevision: 0, rawContentAdded });
-      if (prunedNative && activeMode === 'timeline' && activeTimelineCtx?.feedKey === sess.feedKey) {
+      if (hadMiddleReplacement && rawRefs.length > 0 && sess.entries.length > 1) {
+        const orderByEid = new Map();
+        for (let i = 0; i < rawRefs.length; i++) {
+          const rec = adapter.source.get(rawRefs[i]);
+          const eid = String(rec?.entry_id || '');
+          if (eid && !orderByEid.has(eid)) orderByEid.set(eid, i);
+        }
+        const entryOrder = (en, fallbackIdx) => {
+          if (!en) return 1e9 + fallbackIdx;
+          if (en.pinned) return -1e6 + fallbackIdx;
+          const mod = en.moduleId ? orderByEid.get(String(en.moduleId)) : undefined;
+          if (mod !== undefined) return mod;
+          const nat = en.nativeEntryId ? orderByEid.get(String(en.nativeEntryId)) : undefined;
+          if (nat !== undefined) return nat;
+          const twEid = en.tweetId ? orderByEid.get(`tweet-${en.tweetId}`) : undefined;
+          if (twEid !== undefined) return twEid;
+          const rtEid = en.retweetingTweetId ? orderByEid.get(`tweet-${en.retweetingTweetId}`) : undefined;
+          if (rtEid !== undefined) return rtEid;
+          return 1e8 + fallbackIdx;
+        };
+        const indexed = sess.entries.map((en, idx) => ({ en, ord: entryOrder(en, idx), idx }));
+        indexed.sort((a, b) => (a.ord !== b.ord ? a.ord - b.ord : a.idx - b.idx));
+        sess.entries = indexed.map((x) => x.en);
+        if (sess.entryByKey instanceof Map) {
+          sess.entryByKey.clear();
+          for (let i = 0; i < sess.entries.length; i++) {
+            if (sess.entries[i] && sess.entries[i].key) sess.entryByKey.set(sess.entries[i].key, sess.entries[i]);
+          }
+        }
+        sess.orderVersion = (sess.orderVersion || 0) + 1;
+      }
+      if ((prunedNative || hadMiddleReplacement) && activeMode === 'timeline' && activeTimelineCtx?.feedKey === sess.feedKey) {
         pushTimelineSessionToStore(sess, { forceReplace: true });
       }
       return true;
@@ -54737,10 +54994,15 @@
     };
 
     const wantsObserveMutationUrl = (urlStr) => {
-      if (!urlStr || !state.config.enableMasonryFeed) return false;
+      if (!urlStr) return false;
+      if (MASONRY_MUTE_REST_RE.test(urlStr)) {
+        return Boolean(state.config.enableMasonryFeed || mutedAuthorIdsByAccount.size > 0);
+      }
+      if (!state.config.enableMasonryFeed) return false;
       if (timelineSessions.size === 0 && activeMode !== 'timeline' && activeMode !== 'likes') return false;
       return MASONRY_MUTATION_GQL_RE.test(urlStr);
     };
+    const MASONRY_MUTE_REST_RE = /\/1\.1\/mutes\/users\/(create|destroy)\.json(?:[?#]|$)/i;
 
     const reconcileViewerAcrossSessions = (accountUid, tweetId, field, wanted) => {
       const tid = String(tweetId || '').trim();
@@ -54835,9 +55097,10 @@
 
     const observeMutationResponse = (urlStr, raw, sendBody, reqCtx = null) => {
       if (!wantsObserveMutationUrl(urlStr)) return;
-      const m = urlStr.match(MASONRY_MUTATION_GQL_RE);
-      const opName = m ? m[1] : '';
-      if (!opName) return;
+      const muteMatch = urlStr.match(MASONRY_MUTE_REST_RE);
+      const m = muteMatch ? null : urlStr.match(MASONRY_MUTATION_GQL_RE);
+      const opName = muteMatch ? '' : (m ? m[1] : '');
+      if (!muteMatch && !opName) return;
       const curUid = String(getLoggedInUserId() || '').trim();
       const curGen =
         typeof state !== 'undefined' && state && typeof state.accountSwitchGeneration === 'number'
@@ -54863,6 +55126,24 @@
         return;
       }
       if (!json || typeof json !== 'object') return;
+      if (muteMatch) {
+        if (hasGraphqlErrors(json)) return;
+        const targetUid = String(
+          json.id_str ||
+            json.id ||
+            (typeof extractTargetUserIdFromRequest === 'function'
+              ? extractTargetUserIdFromRequest(urlStr, sendBody || '')
+              : '') ||
+            ''
+        ).trim();
+        if (!targetUid) return;
+        if (muteMatch[1].toLowerCase() === 'destroy') {
+          unmarkAuthorMuted(uid, targetUid);
+        } else {
+          markAuthorMuted(uid, targetUid);
+        }
+        return;
+      }
       const parsedVars = parseGqlRequestVariables(urlStr, sendBody);
       const vars = parsedVars || {};
 
@@ -56851,6 +57132,10 @@
       failedSections = new WeakMap();
       dismissedTweetIdsByFeed.clear();
       deletedTweetIds.clear();
+      mutedAuthorIdsByAccount.clear();
+      reportedImpressionKeys.clear();
+      reportedLingerKeys.clear();
+      reportedFlushKeys.clear();
       actions.cancelReply();
       actions.queue.clear();
       actions.clearUserRelationOverrides();
@@ -57001,7 +57286,11 @@
         if (changedKey === 'enableMasonryFeed' || changedKey === 'all') {
           // Discard cached sessions on Masonry toggle so re-enabling always hydrates the latest native feed
           timelineSessions.clear();
-          if (!state.config.enableMasonryFeed) classicSeenByUid.clear();
+          if (!state.config.enableMasonryFeed) {
+            classicSeenByUid.clear();
+            mutedAuthorIdsByAccount.clear();
+            store.clearConfirmedPolls?.();
+          }
         } else if (changedKey === 'masonryPages') {
           for (const [fk, s] of Array.from(timelineSessions.entries())) {
             if (s && s.pageKey && !isPageEnabled(s.pageKey)) timelineSessions.delete(fk);

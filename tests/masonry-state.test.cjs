@@ -2074,6 +2074,8 @@ test('round-2 audit regressions: real buildThreadAggregateNorm focal removal, pe
   assert.equal(evalSeenOk(200, 'text', '{}', null), false);
   assert.equal(evalSeenOk(200, 'text', JSON.stringify({ errors: [{ message: 'err' }], data: { home: {} } }), null), false);
   assert.equal(evalSeenOk(200, 'text', JSON.stringify({ errors: [{ message: 'err' }] }), null), false);
+  assert.equal(evalSeenOk(200, 'text', JSON.stringify({ data: { home: { home_timeline_urt: {} } } }), null), false);
+  assert.equal(evalSeenOk(200, 'text', JSON.stringify({ data: { home: { home_timeline_urt: true } } }), null), false);
   assert.equal(
     evalSeenOk(200, 'text', JSON.stringify({ data: { home: { home_timeline_urt: { instructions: [] } } } }), null),
     true
@@ -2152,4 +2154,327 @@ test('round-2 audit regressions: real buildThreadAggregateNorm focal removal, pe
   assert.deepEqual(refreshed, ['feed', 'lightbox']);
   assert.equal(tickerApi.activeLivePolls.size, 0);
   assert.equal(tickerApi.getCleared(), 1);
+});
+
+test('round-3 audit regressions: cross-session poll sync, Relay middle replace E2E, module remeasure, quote poll cleanup, null suggestionDetails, native unmute, member impression dedupe, and recursive quote sig (R3 P1-01, P2-01..06, P3-02)', async () => {
+  // 1. R3 P1-01: Cross-session poll persistence (Following -> For You vote -> back to cached Following) + pre-send cardUri mismatch guard
+  const pollCrossApi = new Function(`
+    const viewerActions = { favorited: ['favoriteCount'], bookmarked: ['bookmarkCount'], retweeted: ['retweetCount'] };
+    const state = { accountSwitchGeneration: 1 };
+    const getLoggedInUserId = () => '22';
+    const isWriteAccountStillActive = (uid, gen) => uid === '22' && gen === 1;
+    const showToast = () => {};
+    const t = (k) => k;
+    const location = { hostname: 'x.com' };
+    const hasGraphqlErrors = (d) => Boolean(d && Array.isArray(d.errors) && d.errors.length > 0);
+    let apiCalls = 0;
+    const xApi = async () => {
+      apiCalls++;
+      return {
+        ok: true,
+        data: {
+          card: {
+            binding_values: {
+              choice1_count: { string_value: '5' },
+              choice2_count: { string_value: '2' },
+              selected_choice: { string_value: '1' },
+            },
+          },
+        },
+      };
+    };
+    const timelineSessions = new Map();
+    ${region('  function readCardBindingMap(', '  function extractTweetPoll(')}
+    ${region('  function createFeedStore()', '  function createMasonryLayoutEngine(')}
+    const store = createFeedStore();
+    ${region('    const syncConfirmedPollAcrossSessions =', '    const actions = createMasonryActions({')}
+    const onPollConfirmed = syncConfirmedPollAcrossSessions;
+    ${region('    const inFlightPollVotes = new Set();', '    return {\n      reply, cancelReply,')}
+    return { store, votePoll, timelineSessions, getCalls: () => apiCalls };
+  `)();
+
+  const mkPollTweet = (cardUri = 'card://9001') => ({
+    id: '9001',
+    text: 'vote!',
+    media: [],
+    poll: {
+      cardUri,
+      cardName: 'poll2choice_text_only',
+      isFinal: false,
+      selectedChoiceIndex: 0,
+      choices: [
+        { index: 1, label: 'Yes', count: 4 },
+        { index: 2, label: 'No', count: 2 },
+      ],
+    },
+  });
+  const sessFollowing = {
+    feedKey: 'home:following:22',
+    accountUid: '22',
+    orderVersion: 1,
+    entries: [{ key: 'e1', kind: 'tweet', tweetId: '9001' }],
+    tweets: [mkPollTweet()],
+    viewers: [{ id: '9001' }],
+    pendingTopItems: [],
+    bottomCursor: '',
+    loading: false,
+    reachedEnd: false,
+    error: '',
+    errorKind: '',
+    homeRefresh: '',
+  };
+  const sessForYou = {
+    feedKey: 'home:for_you:22',
+    accountUid: '22',
+    orderVersion: 1,
+    entries: [{ key: 'e1', kind: 'tweet', tweetId: '9001' }],
+    tweets: [mkPollTweet()],
+    viewers: [{ id: '9001' }],
+    pendingTopItems: [],
+    bottomCursor: '',
+    loading: false,
+    reachedEnd: false,
+    error: '',
+    errorKind: '',
+    homeRefresh: '',
+  };
+  pollCrossApi.timelineSessions.set(sessFollowing.feedKey, sessFollowing);
+  pollCrossApi.timelineSessions.set(sessForYou.feedKey, sessForYou);
+
+  // Load Following, switch to For You, vote in For You
+  pollCrossApi.store.syncSession(sessFollowing, true);
+  pollCrossApi.store.syncSession(sessForYou, true);
+  // Pre-send cardUri mismatch guard rejects without API call
+  const badCardRes = await pollCrossApi.votePoll(mkPollTweet('card://OTHER'), 1, { expectedAccountUid: '22', expectedAccountGen: 1 });
+  assert.equal(badCardRes.ok, false);
+  assert.equal(pollCrossApi.getCalls(), 0);
+  // Valid vote in For You
+  const voteRes = await pollCrossApi.votePoll(sessForYou.tweets[0], 1, { expectedAccountUid: '22', expectedAccountGen: 1 });
+  assert.equal(voteRes.ok, true);
+  assert.equal(pollCrossApi.getCalls(), 1);
+  // Switch BACK to cached Following -> MUST retain selectedChoiceIndex=1 and reject repeat vote!
+  pollCrossApi.store.syncSession(sessFollowing, true);
+  assert.equal(sessFollowing.tweets[0].poll.selectedChoiceIndex, 1);
+  assert.equal(pollCrossApi.store.getTweet('9001').poll.selectedChoiceIndex, 1);
+  const dupRes = await pollCrossApi.votePoll(pollCrossApi.store.getTweet('9001'), 1, { expectedAccountUid: '22', expectedAccountGen: 1 });
+  assert.equal(dupRes.ok, false);
+  assert.equal(pollCrossApi.getCalls(), 1);
+
+  // 2. R3 P2-01 + P2-02: End-to-end Relay middle replacement [1,2,3] -> [1,4,3] -> [1,2,3] & interior module remeasurement
+  const relayE2e = new Function(`
+    const state = { config: { enableMasonryFeed: true }, uid: '11' };
+    const location = new URL('https://x.com/explore');
+    const getLoggedInUserId = () => state.uid, t = (s) => s, showToast = () => {};
+    const isInlineLikesViewRequested = () => false, parseProfileRoute = () => null;
+    const getAccountCooldownUntil = () => 0;
+    const store = { getAccountUid: () => '11', reconcile: () => {}, revision: () => 0 };
+    const MAX_CACHED_SESSIONS = 5;
+    const pushTimelineSessionToStore = () => {};
+    const getPageObjectKeys = (o) => Object.keys(o);
+    const syncNewPostsNotice = () => {};
+    const scheduleScan = () => {};
+    const syncTimelinePage = () => {};
+    const insertBatch = () => {};
+    const collectNormTweetIds = (norm) => norm?.entry?.threadTweetIds?.length ? norm.entry.threadTweetIds.map(String) : norm?.tweet?.id ? [String(norm.tweet.id)] : [];
+    const appendNormTweetsAndViewers = (sess, norm) => { sess.tweets.push(...(norm.extraTweets || [norm.tweet])); };
+    const ensureSessionEntryMap = (sess) => {
+      if (!(sess.entryByKey instanceof Map)) sess.entryByKey = new Map();
+      return sess.entryByKey;
+    };
+    const mergeExistingSessionEntry = () => false;
+    const relayTimelinePage = (adapter, prefix, prevRefs) => {
+      const refs = Array.from(adapter.record.entries.__refs);
+      const fresh = prevRefs ? refs.filter((r) => !prevRefs.has(r)) : refs;
+      const items = fresh
+        .map((r) => adapter.source.get(r))
+        .filter((rec) => rec && rec.tid)
+        .map((rec) => ({
+          entry: { key: prefix + ':t:' + rec.tid, kind: 'tweet', tweetId: rec.tid, nativeEntryId: rec.entry_id, sortIndex: rec.tid },
+          tweet: { id: rec.tid, media: [] },
+          viewer: { id: rec.tid },
+        }));
+      return { items, bottomCursor: 'bot', topCursor: 'top', atBottom: false, refs: new Set(refs) };
+    };
+    ${region('  function measureRelayTimelineState(', '  function countRelayContentEntries(')}
+    ${region('    const timelineSessions = new Map()', '    const actions = createMasonryActions(')}
+    ${region('    const ingestParsedPayload =', '    const ingestParsedTimelinePage =')}
+    ${region('    const readRelayPage =', '    const requestRelayBottom =')}
+    return { measureRelayTimelineState, readRelayPage, getOrCreateTimelineSession };
+  `)();
+
+  const src = new Map([
+    ['r1', { entry_id: 'tweet-1', tid: '1', content: { __ref: 'c1' } }],
+    ['c1', { __typename: 'TimelineTimelineItem' }],
+    ['r2', { entry_id: 'tweet-2', tid: '2', content: { __ref: 'c2' } }],
+    ['c2', { __typename: 'TimelineTimelineItem' }],
+    ['r3', { entry_id: 'tweet-3', tid: '3', content: { __ref: 'c3' } }],
+    ['c3', { __typename: 'TimelineTimelineItem' }],
+    ['r4', { entry_id: 'tweet-4', tid: '4', content: { __ref: 'c4' } }],
+    ['c4', { __typename: 'TimelineTimelineItem' }],
+  ]);
+  const sessR = relayE2e.getOrCreateTimelineSession('explore:11', '11', { kind: 'explore', pageKey: 'explore' });
+  const adapter = { id: 'rel-1', source: src, record: { entries: { __refs: ['r1', 'r2', 'r3'] }, bottom_cursor: 'bot', top_cursor: 'top' } };
+  relayE2e.readRelayPage(sessR, adapter);
+  assert.deepEqual(sessR.entries.map((e) => e.tweetId), ['1', '2', '3']);
+  adapter.record.entries.__refs = ['r1', 'r4', 'r3'];
+  relayE2e.readRelayPage(sessR, adapter);
+  assert.deepEqual(sessR.entries.map((e) => e.tweetId), ['1', '4', '3']);
+  adapter.record.entries.__refs = ['r1', 'r2', 'r3'];
+  relayE2e.readRelayPage(sessR, adapter);
+  assert.deepEqual(sessR.entries.map((e) => e.tweetId), ['1', '2', '3']);
+
+  // R3 P2-02: Interior module replacement updates moduleRefs and detects subsequent in-place module growth
+  const mSrc = new Map([
+    ['a', { content: { __ref: 'ca' } }],
+    ['ca', { __typename: 'TimelineTimelineItem' }],
+    ['b', { content: { __ref: 'cb' } }],
+    ['cb', { __typename: 'TimelineTimelineItem' }],
+    ['c', { content: { __ref: 'cc' } }],
+    ['cc', { __typename: 'TimelineTimelineItem' }],
+    ['d', { content: { __ref: 'cd' } }],
+    ['cd', { __typename: 'TimelineTimelineModule', items: { __refs: ['i1', 'i2'] } }],
+  ]);
+  const m1 = relayE2e.measureRelayTimelineState(mSrc, ['a', 'b', 'c'], null);
+  assert.equal(m1.moduleItemsCount, 0);
+  const m2 = relayE2e.measureRelayTimelineState(mSrc, ['a', 'd', 'c'], m1);
+  assert.equal(m2.moduleItemsCount, 2);
+  mSrc.get('cd').items.__refs.push('i3');
+  const m3 = relayE2e.measureRelayTimelineState(mSrc, ['a', 'd', 'c'], m2);
+  assert.equal(m3.moduleItemsCount, 3);
+
+  // 3. R3 P2-04: Explicit null suggestionDetails on surviving focal member MUST NOT inherit deleted focal's suggestionDetails
+  const metaApi = new Function(`
+    const collectNormTweetIds = () => [];
+    ${region('  function buildRelayImpressionItem(', '  function normalizeFeedbackAction(')}
+    ${region('    const buildSessionTweetMap =', '    const actions = createMasonryActions({')}
+    return { buildRelayImpressionItem, buildThreadAggregateNorm, removeEntryIdsFromSession };
+  `)();
+  const mkS = (id, sd) => ({
+    entry: { key: 'k' + id, kind: 'tweet', tweetId: id, mediaTweetId: id, nativeEntryId: 'child-' + id, suggestionDetails: sd, sortIndex: id },
+    tweet: { id, media: [] },
+    viewer: { id },
+  });
+  const aggNull = metaApi.buildThreadAggregateNorm([mkS('1', null), mkS('2', null), mkS('3', { suggestion_type: 'removed3' })], 'mod-9', '9', 'tl:h');
+  const sNull = { entries: [aggNull.entry], entryByKey: new Map(), tweets: aggNull.extraTweets, pendingTopItems: [], orderVersion: 0 };
+  metaApi.removeEntryIdsFromSession(sNull, new Set(['child-3']));
+  assert.equal(sNull.entries[0].nativeEntryId, 'child-2');
+  assert.equal(sNull.entries[0].suggestionDetails, null);
+  const imp1 = metaApi.buildRelayImpressionItem(sNull.entries[0], { id: '1' }, 0, sNull.entries[0].threadEntryMeta[0]);
+  assert.equal(imp1.suggestion_details, undefined);
+
+  // 4. R3 P2-05: Native /1.1/mutes/users/destroy.json clears mutedAuthorIdsByAccount & grace-window auto-heal
+  const muteSyncApi = new Function(`
+    const state = { config: { enableMasonryFeed: true }, accountSwitchGeneration: 1 };
+    const MASONRY_MUTATION_GQL_RE = /\\/graphql\\/[^/]+\\/(CreateTweet)(?:[/?#]|$)/i;
+    const viewerActions = { favorited: ['favoriteCount'] };
+    const getLoggedInUserId = () => '11';
+    const isWriteAccountStillActive = () => true;
+    const hasGraphqlErrors = () => false;
+    const clonePageDataToSandbox = (x) => x;
+    const parseGqlRequestVariables = () => ({});
+    const parseSingleTweetModel = () => null;
+    const isInlineLikesViewRequested = () => false, parseProfileRoute = () => null, getAccountCooldownUntil = () => 0;
+    const t = (s) => s, showToast = () => {}, scheduleScan = () => {}, syncTimelinePage = () => {}, syncNewPostsNotice = () => {};
+    const collectNormTweetIds = (n) => [n.tweet.id];
+    const appendNormTweetsAndViewers = () => {}, insertBatch = () => {}, pushTimelineSessionToStore = () => {};
+    const location = new URL('https://x.com/home');
+    const store = { getAccountUid: () => '11', reconcile: () => {}, revision: () => 0 };
+    const MAX_CACHED_SESSIONS = 5;
+    ${region('    const timelineSessions = new Map()', '    const actions = createMasonryActions(')}
+    ${region('    const wantsObserveMutationUrl =', '    const tickets = new Map();')}
+    return { markAuthorMuted, filterNormForDismissals, observeMutationResponse, wantsObserveMutationUrl };
+  `)();
+  const normMuted = { entry: { key: 'eA', kind: 'tweet', tweetId: '10' }, tweet: { id: '10', authorId: 'A', authorHandle: 'a', authorMuting: false } };
+  // Fresh mute (<15s) keeps author A filtered even if a stale snapshot has authorMuting: false
+  muteSyncApi.markAuthorMuted('11', 'A', Date.now());
+  assert.equal(muteSyncApi.filterNormForDismissals('home:for_you:11', normMuted), null);
+  // Native REST unmute immediately clears filter
+  const unmuteUrl = 'https://x.com/i/api/1.1/mutes/users/destroy.json';
+  assert.equal(muteSyncApi.wantsObserveMutationUrl(unmuteUrl), true);
+  muteSyncApi.observeMutationResponse(unmuteUrl, JSON.stringify({ id_str: 'A' }), 'user_id=A', { accountUid: '11', accountGen: 1 });
+  assert.ok(muteSyncApi.filterNormForDismissals('home:for_you:11', normMuted));
+  // Expired grace window (>15s) auto-heals when fresh payload explicitly reports authorMuting: false
+  muteSyncApi.markAuthorMuted('11', 'A', Date.now() - 20_000);
+  assert.ok(muteSyncApi.filterNormForDismissals('home:for_you:11', normMuted));
+
+  // 5. R3 P2-06: Member-level impression & linger dedupe sends ONLY newly added member [3] when thread grows [1,2] -> [1,2,3]
+  const impDedupeApi = new Function(`
+    const activeMode = 'timeline';
+    const activeTimelineCtx = { feedKey: 'home:for_you:11', route: { kind: 'home', accountUid: '11' }, nativeSec: {} };
+    const tweets = new Map([['1', { id: '1' }], ['2', { id: '2' }], ['3', { id: '3' }]]);
+    const store = { getTweet: (id) => tweets.get(String(id)) };
+    const dispatched = [];
+    const lingered = [];
+    const sink = {
+      dispatch: (p) => dispatched.push(p),
+      onLinger: (id, item) => lingered.push(id),
+    };
+    const findRelayImpressionSink = () => sink;
+    const cloneToPageSafe = (x) => x;
+    const getLoggedInUserId = () => '11';
+    const recordClassicHomeSeenIds = () => {};
+    ${region('  function buildRelayImpressionItem(', '  function buildThreadAggregateNorm(')}
+    ${region('    const collectImpressionRecordsForCard =', '    const readRelayPage =')}
+    return { reportHomeCardImpression, reportHomeCardLinger, dispatched, lingered };
+  `)();
+  const th2 = {
+    key: 'th:1',
+    kind: 'thread',
+    tweetId: '2',
+    threadTweetIds: ['1', '2'],
+    threadEntryMeta: [
+      { tweetId: '1', nativeEntryId: 'tweet-1' },
+      { tweetId: '2', nativeEntryId: 'tweet-2' },
+    ],
+  };
+  const th3 = {
+    key: 'th:1',
+    kind: 'thread',
+    tweetId: '3',
+    threadTweetIds: ['1', '2', '3'],
+    threadEntryMeta: [
+      { tweetId: '1', nativeEntryId: 'tweet-1' },
+      { tweetId: '2', nativeEntryId: 'tweet-2' },
+      { tweetId: '3', nativeEntryId: 'tweet-3' },
+    ],
+  };
+  impDedupeApi.reportHomeCardImpression({ entry: th2, tweet: { id: '2' }, position: 0 });
+  impDedupeApi.reportHomeCardImpression({ entry: th3, tweet: { id: '3' }, position: 0 });
+  assert.deepEqual(impDedupeApi.dispatched[0].impressions.map((x) => x.id), ['tweet-1', 'tweet-2']);
+  assert.deepEqual(impDedupeApi.dispatched[1].impressions.map((x) => x.id), ['tweet-3']);
+  impDedupeApi.reportHomeCardLinger({ entry: th2, tweet: { id: '2' }, position: 0, phase: 'linger' });
+  impDedupeApi.reportHomeCardLinger({ entry: th3, tweet: { id: '3' }, position: 0, phase: 'linger' });
+  assert.deepEqual(impDedupeApi.lingered, ['tweet-1', 'tweet-2', 'tweet-3']);
+
+  // 6. R3 P2-03 & P3-02: Lightbox quote poll cleanup hook & recursive quoted tweet content signature
+  const quoteRegion = region('    const buildQuote =', '    const buildAuthorInlineLine =');
+  assert.ok(quoteRegion.includes('opts.registerCleanup'));
+  assert.ok(quoteRegion.includes('qPollEl._xenhDestroy'));
+  const sigApi2 = new Function(`
+    const canShowTweet = () => true;
+    const tweets = new Map();
+    const store = { getTweet: (id) => tweets.get(id) };
+    ${region('    const computeTweetContentSig =', '    const mountedCards = new Map();')}
+    return { computeTweetContentSig };
+  `)();
+  const baseQ = {
+    id: '1',
+    quoted: {
+      id: '2',
+      authorName: 'Alice',
+      avatar: 'https://a/1.jpg',
+      communityNote: { noteId: 'n1', text: 'ctx', ctaUrl: '/i/birdwatch/n/1', destinationUrl: '/i/birdwatch/n/1', entities: [] },
+    },
+  };
+  const sQ1 = sigApi2.computeTweetContentSig(baseQ);
+  const sQ2 = sigApi2.computeTweetContentSig({
+    ...baseQ,
+    quoted: { ...baseQ.quoted, communityNote: { ...baseQ.quoted.communityNote, ctaUrl: '/i/birdwatch/n/2' } },
+  });
+  const sQ3 = sigApi2.computeTweetContentSig({
+    ...baseQ,
+    quoted: { ...baseQ.quoted, authorName: 'Alice Updated' },
+  });
+  assert.notEqual(sQ1, sQ2);
+  assert.notEqual(sQ1, sQ3);
 });

@@ -5,9 +5,17 @@ const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
+const cp = require('node:child_process');
+const readGitFile = (ref, file, optional = false) => {
+  if (optional) {
+    const check = cp.spawnSync('git', ['cat-file', '-e', `${ref}:${file}`], { stdio: 'ignore' });
+    if (check.status !== 0) return '';
+  }
+  return cp.execFileSync('git', ['show', `${ref}:${file}`], { encoding: 'utf8', maxBuffer: 8e6 });
+};
 const source = process.env.MASONRY_BASELINE
-  ? require('node:child_process').execFileSync('git',['show',process.env.MASONRY_BASELINE+':x-enhancer.user.js'],{encoding:'utf8',maxBuffer:8e6})
-  : fs.readFileSync(require.resolve('../x-enhancer.user.js'), 'utf8');
+  ? readGitFile(process.env.MASONRY_BASELINE, 'libs/x-enhancer-masonry.lib.js', true) + '\n' + readGitFile(process.env.MASONRY_BASELINE, 'x-enhancer.user.js', false)
+  : fs.readFileSync(require.resolve('../libs/x-enhancer-masonry.lib.js'), 'utf8') + '\n' + fs.readFileSync(require.resolve('../x-enhancer.user.js'), 'utf8');
 const digest = crypto.createHash('sha256').update(source).digest('hex');
 
 function installFixture(stress, size) {

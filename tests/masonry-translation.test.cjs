@@ -1,13 +1,18 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const source = require('node:fs').readFileSync(require.resolve('../x-enhancer.user.js'), 'utf8');
+const mainSource = require('node:fs').readFileSync(require.resolve('../x-enhancer.user.js'), 'utf8');
+const libSource = require('node:fs').readFileSync(require.resolve('../libs/x-enhancer-masonry.lib.js'), 'utf8');
 
 function region(start, end) {
-  const i = source.indexOf(start);
-  const j = source.indexOf(end, i + 1);
-  assert.ok(i !== -1 && j > i, `missing region: ${start} -> ${end}`);
-  return source.slice(i, j);
+  for (const src of [mainSource, libSource]) {
+    const i = src.indexOf(start);
+    if (i !== -1) {
+      const j = src.indexOf(end, i + 1);
+      if (j > i) return src.slice(i, j);
+    }
+  }
+  assert.fail(`missing region: ${start} -> ${end}`);
 }
 
 function loadTranslationApi() {

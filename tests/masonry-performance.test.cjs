@@ -1,15 +1,22 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const source = require('node:fs').readFileSync(require.resolve('../x-enhancer.user.js'),'utf8');
+const mainSource = require('node:fs').readFileSync(require.resolve('../x-enhancer.user.js'),'utf8');
+const libSource = require('node:fs').readFileSync(require.resolve('../libs/x-enhancer-masonry.lib.js'),'utf8');
 function region(start,end) {
-  const i=source.indexOf(start), j=source.indexOf(end,i+1);
-  assert.ok(i>=0 && i<j,start);
-  return source.slice(i,j);
+  for (const src of [mainSource, libSource]) {
+    const i=src.indexOf(start);
+    if (i>=0) {
+      const j=src.indexOf(end,i+1);
+      if (j>i) return src.slice(i,j);
+    }
+  }
+  assert.fail(`missing region: ${start} -> ${end}`);
 }
 const {createFeedStore,createMasonryLayoutEngine,insertBatch,computeMasonryAutoColumns,planMasonryColumns}=Function(
+  region('  function computeMasonryAutoColumns(', '  const revealedTweets =')+
   region('  function createFeedStore()', '  // ---- Adapter Layer')+
-  region('  const viewerActions =','  function createMasonryActions(')+
+  region('  const viewerActions =','  const MASONRY_TIMELINE_GQL_RE =')+
   region('    const appendNormTweetsAndViewers =','    const syncNewPostsNotice =')+
   'return {createFeedStore,createMasonryLayoutEngine,insertBatch,computeMasonryAutoColumns,planMasonryColumns}')();
 

@@ -1,12 +1,17 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const source = require('node:fs').readFileSync(require.resolve('../x-enhancer.user.js'), 'utf8');
+const mainSource = require('node:fs').readFileSync(require.resolve('../x-enhancer.user.js'), 'utf8');
+const libSource = require('node:fs').readFileSync(require.resolve('../libs/x-enhancer-masonry.lib.js'), 'utf8');
 function region(start, end) {
-  const i = source.indexOf(start);
-  const j = source.indexOf(end, i + 1);
-  assert.ok(i !== -1 && j > i, start);
-  return source.slice(i, j);
+  for (const src of [mainSource, libSource]) {
+    const i = src.indexOf(start);
+    if (i !== -1) {
+      const j = src.indexOf(end, i + 1);
+      if (j > i) return src.slice(i, j);
+    }
+  }
+  assert.fail(`missing region: ${start} -> ${end}`);
 }
 function fixture() {
   const state = {config:{hideExploreWhatsHappening:true, enableMasonryFeed:true},
@@ -21,9 +26,10 @@ function fixture() {
     const rawWin = globalThis, exportToPage = f => f;
     ${region('  function exploreBoundary(', '  function patchFollowListJson(')}
     ${region('  function createFeedStore()', '  function createMasonryLayoutEngine(')}
-    ${region('  const revealedTweets =', '  function normalizeLegacyTweetToMasonry(')}
-    ${region('  const viewerActions =', '  function createMasonryActions(')}
-    ${region('  const MASONRY_TIMELINE_GQL_RE =', '  function parseGqlRequestVariables(')}
+    ${region('  const revealedTweets =', '  const viewerActions =')}
+    ${region('  const viewerActions =', '  const MASONRY_TIMELINE_GQL_RE =')}
+    ${region('  const MASONRY_TIMELINE_GQL_RE =', '  let cachedClassicReduxRoot =')}
+    ${region('  const MASONRY_MUTATION_GQL_RE =', '  function parseGqlRequestVariables(')}
     const MAX_CACHED_SESSIONS = 5, store = createFeedStore();
     ${region('    const timelineSessions = new Map()', '    const actions = createMasonryActions(')}
     ${region('    const collectNormTweetIds =', '    const syncNewPostsNotice =')}
@@ -384,7 +390,7 @@ test('computeSubTabTargetScroll preserves header position or aligns feed start o
 
 test('soft blurred_image_interstitial respects autoShowSensitiveContent and native display_sensitive_media while hard interstitials stay locked', () => {
   const parseRegion = region('  function unwrapTweetResultObj(', '  function parseLikesTimelinePayload(');
-  const gateRegion = region('  const revealedTweets =', '  function normalizeLegacyTweetToMasonry(');
+  const gateRegion = region('  const revealedTweets =', '  const viewerActions =');
   const makeHarness = ({ classic = false, nativeDisplaySensitive = false } = {}) => {
     const state = { config: { autoShowSensitiveContent: false }, uid: 'A' };
     const fakeEl = {};
@@ -568,7 +574,7 @@ test('feedback action parser supports DontLike priority, encoded_feedback_reques
     const isPageArray = Array.isArray;
     const clonePageDataToSandbox = x => x;
     const getPageObjectKeys = Object.keys;
-    ${region('  function normalizeFeedbackAction(', '  let cachedClassicReduxRoot =')}
+    ${region('  function normalizeFeedbackAction(', '  function parseClassicReduxTimeline(')}
     return { normalizeFeedbackAction, buildFeedbackActionMap, pickDismissFeedbackActionFromMap };
   `)();
 
@@ -786,7 +792,7 @@ test('blocked user filter hides and restores Masonry store entries, and growing 
       bookmarked: ['bookmarkCount', 'CreateBookmark', 'DeleteBookmark'],
       retweeted: ['retweetCount', 'CreateRetweet', 'DeleteRetweet'],
     };
-    ${region('  function createFeedStore(', '  function computeMasonryAutoColumns(')}
+    ${region('  function createFeedStore(', '  function createMasonryLayoutEngine(')}
     const store = createFeedStore();
     const events = [];
     store.subscribe((ev) => events.push(ev));
@@ -1046,7 +1052,7 @@ test('round-2 audit regressions: menu/undo cross-account guard, top-refresh thre
       bookmarked: ['bookmarkCount', 'CreateBookmark', 'DeleteBookmark'],
       retweeted: ['retweetCount', 'CreateRetweet', 'DeleteRetweet'],
     };
-    ${region('  function createFeedStore(', '  function computeMasonryAutoColumns(')}
+    ${region('  function createFeedStore(', '  function createMasonryLayoutEngine(')}
     const store = createFeedStore();
     const events = [];
     store.subscribe((ev) => events.push(ev));
@@ -1187,7 +1193,7 @@ test('round-3 audit regressions: same-batch & multi-poll thread fragments, undo 
       bookmarked: ['bookmarkCount', 'CreateBookmark', 'DeleteBookmark'],
       retweeted: ['retweetCount', 'CreateRetweet', 'DeleteRetweet'],
     };
-    ${region('  function createFeedStore(', '  function computeMasonryAutoColumns(')}
+    ${region('  function createFeedStore(', '  function createMasonryLayoutEngine(')}
     const store = createFeedStore();
     const syncNewPostsNotice = () => {};
     const scheduleScan = () => {};

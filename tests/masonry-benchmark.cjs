@@ -1,12 +1,26 @@
 'use strict';
 // node tests/masonry-benchmark.cjs [baseline-commit]
 const assert = require('node:assert/strict');
+const cp = require('node:child_process');
+const readGitFile = (ref, file, optional = false) => {
+  if (optional) {
+    const check = cp.spawnSync('git', ['cat-file', '-e', `${ref}:${file}`], { stdio: 'ignore' });
+    if (check.status !== 0) return '';
+  }
+  return cp.execFileSync('git', ['show', `${ref}:${file}`], { encoding: 'utf8', maxBuffer: 8e6 });
+};
 const source = process.argv[2]
-  ? require('node:child_process').execFileSync('git',['show',process.argv[2]+':x-enhancer.user.js'],{encoding:'utf8',maxBuffer:8e6})
-  : require('node:fs').readFileSync(require.resolve('../x-enhancer.user.js'),'utf8');
+  ? readGitFile(process.argv[2], 'libs/x-enhancer-masonry.lib.js', true) + '\n' + readGitFile(process.argv[2], 'x-enhancer.user.js', false)
+  : require('node:fs').readFileSync(require.resolve('../libs/x-enhancer-masonry.lib.js'),'utf8') + '\n' + require('node:fs').readFileSync(require.resolve('../x-enhancer.user.js'),'utf8');
+const vaStart = source.indexOf('  const viewerActions =');
+const vaEndCandidates = [
+  source.indexOf('  const MASONRY_TIMELINE_GQL_RE =', vaStart + 1),
+  source.indexOf('  function createMasonryActions(', vaStart + 1),
+].filter(i => i > vaStart);
+const vaEnd = Math.min(...vaEndCandidates);
 const {createFeedStore,createMasonryLayoutEngine} = Function(
   source.slice(source.indexOf('  function createFeedStore()'),source.indexOf('  // ---- Adapter Layer')) +
-  source.slice(source.indexOf('  const viewerActions ='),source.indexOf('  function createMasonryActions(')) +
+  source.slice(vaStart, vaEnd) +
   'return {createFeedStore,createMasonryLayoutEngine}')();
 function stats(xs) {
   xs.sort((a,b)=>a-b);

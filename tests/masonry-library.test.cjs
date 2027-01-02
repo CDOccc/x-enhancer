@@ -207,6 +207,9 @@ function instrumentMainForProbe(src) {
         revealedTweets,
         state,
         isMasonryRuntimeEnabled,
+        isMasonryEnabledForProfile,
+        isCompactProfileHeaderEnabled,
+        syncCompactProfileHeader,
       });
     }
   } catch (_) {}
@@ -598,4 +601,67 @@ test('real executable integration: missing library preserves Compact Profile Hea
   probe.checkActiveAccountChanged();
   assert.equal(probe.getCachedRelayEnv(), null, 'cachedRelayEnv must reset on logout without library');
   assert.equal(probe.getCachedXwebQueryClient(), null, 'cachedXwebQueryClient must reset on logout without library');
+});
+
+test('compact profile header only activates when Masonry View is enabled for profile pages', () => {
+  // With Masonry library loaded
+  {
+    const env = makeFakeDomEnv({ enableMasonry: false });
+    let probe = null;
+    const ctx = vm.createContext({
+      ...env.sandboxGlobals,
+      __onMasonryProbe: (p) => { probe = p; },
+    });
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInContext(`(function () {\n${libSrc}\n${instrumentMainForProbe(mainSrc)}\n})();`, ctx);
+
+    // Default: compactProfileHeader=true, enableMasonryFeed=false -> MUST be disabled
+    assert.equal(probe.state.config.compactProfileHeader, true);
+    assert.equal(probe.state.config.enableMasonryFeed, false);
+    assert.equal(probe.isMasonryEnabledForProfile(), false);
+    assert.equal(probe.isCompactProfileHeaderEnabled(), false);
+
+    // syncCompactProfileHeader must NOT inject compact profile CSS when Masonry is off
+    probe.syncCompactProfileHeader();
+    assert.equal(env.head.children.some((c) => c.id === 'xenh-styles-compact-profile'), false);
+
+    // Masonry ON + profile page enabled + compactProfileHeader ON -> active
+    probe.state.config.enableMasonryFeed = true;
+    probe.state.config.masonryPages = { ...probe.state.config.masonryPages, profile: true };
+    assert.equal(probe.isMasonryEnabledForProfile(), true);
+    assert.equal(probe.isCompactProfileHeaderEnabled(), true);
+
+    // Masonry ON + profile page disabled -> inactive
+    probe.state.config.masonryPages = { ...probe.state.config.masonryPages, profile: false };
+    assert.equal(probe.isMasonryEnabledForProfile(), false);
+    assert.equal(probe.isCompactProfileHeaderEnabled(), false);
+
+    // Masonry ON + profile page enabled + compactProfileHeader OFF -> inactive
+    probe.state.config.masonryPages = { ...probe.state.config.masonryPages, profile: true };
+    probe.state.config.compactProfileHeader = false;
+    assert.equal(probe.isMasonryEnabledForProfile(), true);
+    assert.equal(probe.isCompactProfileHeaderEnabled(), false);
+  }
+
+  // Without Masonry library loaded -> always inactive even if both config flags are true
+  {
+    const env = makeFakeDomEnv();
+    let probe = null;
+    const ctx = vm.createContext({
+      ...env.sandboxGlobals,
+      __onMasonryProbe: (p) => { probe = p; },
+    });
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInContext(`(function () {\n${instrumentMainForProbe(mainSrc)}\n})();`, ctx);
+
+    probe.state.config.enableMasonryFeed = true;
+    probe.state.config.compactProfileHeader = true;
+    probe.state.config.masonryPages = { ...probe.state.config.masonryPages, profile: true };
+    assert.equal(probe.isMasonryEnabledForProfile(), false);
+    assert.equal(probe.isCompactProfileHeaderEnabled(), false);
+    probe.syncCompactProfileHeader();
+    assert.equal(env.head.children.some((c) => c.id === 'xenh-styles-compact-profile'), false);
+  }
 });

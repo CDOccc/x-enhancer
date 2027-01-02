@@ -56,7 +56,7 @@ A practical all-in-one userscript for **X (Twitter)** with an in-page control pa
 ### Profile & Follow Lists
 
 - **Compact Profile Header**
-  Organizes the profile intro into a compact horizontal layout with a right-feathered banner backdrop so more posts appear above the fold.
+  When Masonry View is enabled on profile pages, automatically organizes the profile intro into a compact horizontal layout with a right-feathered banner backdrop so more posts appear above the fold, while keeping X's native profile header when Masonry View is off.
 
 - **Flatten Media Sub-Tabs**
   Promotes Videos, Photos, and Live into top-level profile tabs and automatically hides empty ones.

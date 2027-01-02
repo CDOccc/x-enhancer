@@ -6,7 +6,7 @@
 // @name:ko            X (Twitter) 실용 확장 스위트
 // @name:es            X (Twitter) Suite de Mejoras
 // @namespace          https://greasyfork.org/users/1672847
-// @version            3.5.1
+// @version            3.5.2
 // @description        Practical X (Twitter) enhancement suite: multi-column Masonry View, HD media downloader with custom naming & multi-photo stitcher, ad blocker & multi-account sync, clean UI, compact profile header & media/likes tabs, follow filter & bio search, and rate-limit auto-retry.
 // @description:zh-CN  X (Twitter) 实用增强套件：多列瀑布视图、原图/视频下载（支持自定义命名、子目录归档与多图拼图）、广告自动拉黑与跨账号同步、界面净化、紧凑主页头部与展开媒体/恢复喜欢、关注筛选与简介搜索、限频自动重试。
 // @description:zh-TW  X (Twitter) 實用增強套件：多欄瀑布檢視、原圖/影片下載（支援自訂命名、子資料夾歸檔與多圖拼圖）、自動廣告封鎖與跨帳號同步、介面淨化、精簡個人檔案頁首與展開媒體/恢復喜歡、跟隨篩選與簡介搜尋、限流自動重試。
@@ -24,7 +24,7 @@
 // @match        https://mobile.twitter.com/*
 // @run-at       document-start
 // @noframes
-// @require      https://update.greasyfork.org/scripts/614380/2059050/X%20%28Twitter%29%20Enhancer%20Suite%20%E2%80%94%20Masonry%20View%20Library.js
+// @require      https://update.greasyfork.org/scripts/614380/2059083/X%20%28Twitter%29%20Enhancer%20Suite%20%E2%80%94%20Masonry%20View%20Library.js
 // @grant        unsafeWindow
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -45,7 +45,7 @@
 (function () {
   'use strict';
 
-  const SCRIPT_VERSION = '3.5.1';
+  const SCRIPT_VERSION = '3.5.2';
   const pageWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
   const rawWin = pageWin && pageWin.wrappedJSObject ? pageWin.wrappedJSObject : pageWin;
   const hasExportFunction = typeof exportFunction === 'function';
@@ -346,7 +346,7 @@
     enableFollowFilterBar: true,
     hideFollowing: false,
     enableFullListFix: true,
-    compactProfileHeader: true, // 默认开启：紧凑双栏个人主页头部，头图向右羽化融入背景
+    compactProfileHeader: true, // 默认开启（仅在个人主页开启瀑布视图时生效）：紧凑双栏个人主页头部，头图向右羽化融入背景
     expandProfileMediaTabs: true, // 默认开启：摊开个人主页「媒体」中的视频/照片/直播，无内容自动隐藏
     restoreProfileLikesTab: false, // 默认关闭：在自己个人主页「转帖」右侧恢复「喜欢」标签页
     profileLikesAutoplayVideos: true, // 默认开启：喜欢页视频刷到自动播放，滚出视口立即暂停并释放缓存
@@ -1586,7 +1586,13 @@
         runStep('refreshClassicExplore', refreshClassicExplore);
       }
     }
-    if (changedKey === 'compactProfileHeader' || changedKey === 'language' || changedKey === 'all') {
+    if (
+      changedKey === 'compactProfileHeader' ||
+      changedKey === 'enableMasonryFeed' ||
+      changedKey === 'masonryPages' ||
+      changedKey === 'language' ||
+      changedKey === 'all'
+    ) {
       runStep('syncCompactProfileHeader', syncCompactProfileHeader);
     }
     if (changedKey === 'expandProfileMediaTabs' || changedKey === 'all') {
@@ -2270,12 +2276,12 @@
       es: 'Encabezado de perfil compacto',
     },
     set_compactProfileHeader_d: {
-      'zh-CN': '将个人简介重构为紧凑左右双栏，并将头图向右羽化融入背景，显著提升首屏帖子阅读效率。',
-      'zh-TW': '將個人簡介重構為精簡左右雙欄，並將橫幅向右羽化融入背景，大幅提升首屏貼文閱讀效率。',
-      en: 'Restructures the profile header into a compact horizontal layout with a right-feathered banner backdrop for faster feed reading.',
-      ja: 'プロフィール上部をコンパクトな横並びレイアウトに再構成し、ヘッダー画像を右側へ自然に溶け込ませて閲覧効率を高めます。',
-      ko: '프로필 상단을 컴팩트한 가로 2단 레이아웃으로 재구성하고 배너를 오른쪽 배경에 자연스럽게 녹여 읽기 효율을 높입니다.',
-      es: 'Reorganiza el encabezado del perfil en un diseño horizontal compacto con el banner difuminado a la derecha para leer más rápido.',
+      'zh-CN': '仅在个人主页开启瀑布视图时生效：将个人简介重构为紧凑左右双栏，并将头图向右羽化融入背景，显著提升首屏帖子阅读效率。',
+      'zh-TW': '僅於個人檔案開啟瀑布檢視時生效：將個人簡介重構為精簡左右雙欄，並將橫幅向右羽化融入背景，大幅提升首屏貼文閱讀效率。',
+      en: 'Active only when Masonry View is enabled on profile pages. Restructures the profile header into a compact horizontal layout with a right-feathered banner backdrop for faster feed reading.',
+      ja: 'プロフィールでマソンリー表示が有効な場合のみ適用されます。プロフィール上部をコンパクトな横並びレイアウトに再構成し、ヘッダー画像を右側へ自然に溶け込ませて閲覧効率を高めます。',
+      ko: '프로필 페이지에서 매소너리 보기가 켜진 경우에만 적용됩니다. 프로필 상단을 컴팩트한 가로 2단 레이아웃으로 재구성하고 배너를 오른쪽 배경에 자연스럽게 녹여 읽기 효율을 높입니다.',
+      es: 'Solo se aplica cuando la Vista Masonry está activada en los perfiles. Reorganiza el encabezado del perfil en un diseño horizontal compacto con el banner difuminado a la derecha para leer más rápido.',
     },
     set_expandProfileMediaTabs_t: {
       'zh-CN': '展开媒体子标签',
@@ -37204,6 +37210,17 @@
     return Boolean(masonryFeature && state.config && state.config.enableMasonryFeed);
   }
 
+  function isMasonryEnabledForProfile() {
+    return Boolean(
+      isMasonryRuntimeEnabled() &&
+      (!state.config.masonryPages || state.config.masonryPages.profile !== false)
+    );
+  }
+
+  function isCompactProfileHeaderEnabled() {
+    return Boolean(state.config && state.config.compactProfileHeader && isMasonryEnabledForProfile());
+  }
+
   // Standalone engagement queue so Inline Likes Like/Bookmark remain 100% functional even without Masonry lib
   const fallbackViewerStore = {
     getAccountUid: () => '',
@@ -37400,6 +37417,7 @@
               key: 'compactProfileHeader',
               titleKey: 'set_compactProfileHeader_t',
               descKey: 'set_compactProfileHeader_d',
+              isDimmed: () => !isMasonryEnabledForProfile(),
             },
           ],
         },
@@ -39889,7 +39907,8 @@
   let cpTopActionsEl = null;
 
   function isProfileOrMediaModalRoute() {
-    if (parseProfileRoute()) return true;
+    const r = parseProfileRoute();
+    if (r) return r.sub !== 'affiliates';
     const m = (location.pathname || '').match(COMPACT_PROFILE_MEDIA_MODAL_RE);
     if (!m) return false;
     return !RESERVED_X_ROOTS.has(m[1].toLowerCase());
@@ -40205,7 +40224,7 @@
   let cpExitDeferredUntil = 0;
 
   function syncCompactProfileHeader({ deferExitCleanup = false } = {}) {
-    if (!state.config.compactProfileHeader) {
+    if (!isCompactProfileHeaderEnabled()) {
       cpExitDeferredUntil = 0;
       if (cpActiveRoot) clearCompactProfileHeader();
       return;
@@ -43198,6 +43217,7 @@
             }
 
             const itemDisabled = typeof item.isDisabled === 'function' && Boolean(item.isDisabled());
+            const itemDimmed = typeof item.isDimmed === 'function' && Boolean(item.isDimmed());
             const isJustToggled = !itemDisabled && recentToggleKey === item.key && !prefersReducedMotion();
             const checkedNow = Boolean(state.config[item.key]);
             const swBtn = createSwitchButton(isJustToggled ? !checkedNow : checkedNow, itemTitleText);
@@ -43205,6 +43225,8 @@
             if (itemDisabled) {
               swBtn.disabled = true;
               swBtn.setAttribute('aria-disabled', 'true');
+              row.style.opacity = '0.55';
+            } else if (itemDimmed) {
               row.style.opacity = '0.55';
             }
             if (isJustToggled) {
@@ -44689,13 +44711,14 @@
       );
       const profileRoute = parseProfileRoute();
       if (typeof syncCompactProfileHeader === 'function') {
-        if (isProfileOrMediaModalRoute()) {
-          if (cfg.compactProfileHeader && (hasMainAddedElement || !cpActiveRoot || !cpActiveRoot.isConnected)) {
+        const cpEnabled = isCompactProfileHeaderEnabled();
+        if (cpEnabled && isProfileOrMediaModalRoute()) {
+          if (hasMainAddedElement || !cpActiveRoot || !cpActiveRoot.isConnected) {
             try {
               syncCompactProfileHeader();
             } catch (_) {}
           }
-        } else if (cpActiveRoot && !cpActiveRoot.isConnected) {
+        } else if (cpActiveRoot && (!cpEnabled || !cpActiveRoot.isConnected)) {
           try {
             syncCompactProfileHeader();
           } catch (_) {}
